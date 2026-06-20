@@ -1,0 +1,64 @@
+@model DonHang
+@{
+    ViewData["Title"] = "Đặt hàng thành công - YUKI Gaming Store";
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    string PtLabel(string p) => p switch { "cod" => "Thanh toán khi nhận hàng (COD)", "momo" => "Ví MoMo", "vnpay" => "VNPAY", _ => p.ToUpper() };
+    var st = Model.TrangThaiDonHang;
+}
+
+<main class="success-page container-fluid px-4 px-xl-5">
+    <div class="success-page__inner" data-aos="zoom-in">
+        <div class="success-page__check"><i class="fa-solid fa-check"></i></div>
+        <span class="success-page__eyebrow">ĐƠN HÀNG #@Model.MaDonHang</span>
+        <h1 class="success-page__title">Đặt hàng thành công!</h1>
+        <p class="success-page__desc">Cảm ơn bạn đã tin tưởng YUKI. Đơn hàng đang được xử lý và sẽ sớm lên đường đến tay bạn.</p>
+
+        <div class="success-card">
+            <div class="success-card__row"><span><i class="fa-solid fa-hashtag"></i> Mã đơn hàng</span><strong>#@Model.MaDonHang</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-user"></i> Người nhận</span><strong>@Model.TenNguoiNhan · @Model.SdtNguoiNhan</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-location-dot"></i> Địa chỉ giao</span><strong>@Model.DiaChiGiaoHang, @Model.QuanHuyen, @Model.TinhThanh</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-truck-fast"></i> Giao hàng dự kiến</span><strong>2 - 4 ngày làm việc</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-credit-card"></i> Thanh toán</span><strong>@PtLabel(Model.PhuongThucThanhToan)</strong></div>
+            <div class="success-card__row success-card__row--total"><span>Tổng thanh toán</span><strong>@F(Model.TongTien)đ</strong></div>
+        </div>
+
+        <div class="success-page__steps">
+            <div class="success-step is-done"><span><i class="fa-solid fa-check"></i></span>Đã đặt hàng</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(new[]{"dang_chuan_bi","dang_giao","da_giao"}.Contains(st) ? "is-active" : "")"><span><i class="fa-solid fa-box"></i></span>Đang đóng gói</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(new[]{"dang_giao","da_giao"}.Contains(st) ? "is-active" : "")"><span><i class="fa-solid fa-truck"></i></span>Đang giao</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(st == "da_giao" ? "is-active" : "")"><span><i class="fa-solid fa-house-circle-check"></i></span>Đã nhận</div>
+        </div>
+
+        <div class="success-page__actions">
+            <a href="/" class="error-btn error-btn--primary"><i class="fa-solid fa-bag-shopping"></i> Tiếp tục mua sắm</a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <a href="/don-hang" class="error-btn error-btn--ghost"><i class="fa-solid fa-box"></i> Theo dõi đơn hàng</a>
+            }
+        </div>
+    </div>
+</main>
+
+<div class="tenz-modal" id="tenzModal" role="dialog" aria-modal="true">
+    <div class="tenz-modal__bg"></div>
+    <div class="tenz-modal__inner">
+        <div class="tenz-modal__badge">⚡ Order Confirmed · YUKI</div>
+        <p class="tenz-modal__slogan">Chuột đã trên tay,<br><span>Aim ngang TenZ thôi nào!!</span></p>
+        <button class="tenz-modal__close-btn" id="tenzModalClose"><i class="fa-solid fa-xmark"></i> ĐÓNG</button>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(function () {
+    var modal = document.getElementById('tenzModal'), closeBtn = document.getElementById('tenzModalClose');
+    setTimeout(function () { modal.style.display = 'flex'; requestAnimationFrame(function () { requestAnimationFrame(function () { modal.classList.add('tenz-modal--visible'); }); }); }, 400);
+    function closeModal() { modal.classList.remove('tenz-modal--visible'); setTimeout(function () { modal.style.display = 'none'; }, 500); }
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+})();
+</script>
+}

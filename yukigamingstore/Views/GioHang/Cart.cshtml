@@ -1,0 +1,172 @@
+@model List<CartItem>
+@{
+    ViewData["Title"] = "Giỏ hàng - YUKI Gaming Store";
+    long tamTinh = ViewBag.TamTinh;
+    long phiShip = ViewBag.PhiShip;
+    long giamGia = ViewBag.GiamGia;
+    long tongTien = ViewBag.TongTien;
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    double progress = Math.Min(100, (double)tamTinh / 500000 * 100);
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Giỏ hàng</li>
+    </ol>
+</nav>
+
+<main class="cart-page container-fluid px-4 px-xl-5">
+    <section class="cart-page__hero" data-aos="fade-up">
+        <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Checkout Lab</span>
+        <h1 class="cart-page__title">Giỏ hàng</h1>
+        <p class="cart-page__subtitle" id="cartPageProgressNote">
+            @if (tamTinh >= 500000)
+            {
+                <text>Bạn được giao hàng miễn phí!</text>
+            }
+            else
+            {
+                <text>Mua thêm @F(500000 - tamTinh)đ để được miễn phí ship</text>
+            }
+        </p>
+        <div class="cart-page__progress">
+            <span class="cart-page__progress-fill" id="cartPageProgressFill" style="width: @progress.ToString(System.Globalization.CultureInfo.InvariantCulture)%"></span>
+        </div>
+    </section>
+
+    <section class="cart-page__layout">
+        <div class="cart-page__list" data-aos="fade-right">
+            <div class="cart-page__head"><span>Sản phẩm</span><span>Số lượng</span><span>Tổng</span></div>
+
+            @foreach (var item in Model)
+            {
+                <article class="cart-page__item" data-cart-row data-item-id="@item.Id" data-price="@((long)item.Gia)">
+                    <a class="cart-page__media" href="/products/@item.Slug">
+                        <img src="@Asset(item.Anh)" alt="@item.Ten">
+                    </a>
+                    <div class="cart-page__info">
+                        <span class="cart-page__brand">@item.ThuongHieu</span>
+                        <h2 class="cart-page__name"><a href="/products/@item.Slug">@item.Ten</a></h2>
+                        @if (!string.IsNullOrEmpty(item.MauSac))
+                        {
+                            <p class="cart-page__meta">@item.MauSac</p>
+                        }
+                        <span class="cart-page__price">@F(item.Gia)đ</span>
+                    </div>
+                    <div class="cart-page__qty">
+                        <button type="button" class="cart-page__remove" data-xoa-item="@item.Id" aria-label="Xóa sản phẩm"><i class="fa-solid fa-trash-can"></i></button>
+                        <div class="cart-page__qty-box">
+                            <button type="button" class="cart-page__qty-btn" data-cart-minus data-item-id="@item.Id" aria-label="Giảm">-</button>
+                            <input class="cart-page__qty-input" type="text" value="@item.SoLuong" readonly data-item-id="@item.Id">
+                            <button type="button" class="cart-page__qty-btn" data-cart-plus data-item-id="@item.Id" aria-label="Tăng">+</button>
+                        </div>
+                    </div>
+                    <div class="cart-page__line-total">@F(item.ThanhTien)đ</div>
+                </article>
+            }
+
+            <div class="cart-page__empty" id="cartPageEmpty" @(Model.Count > 0 ? "style=display:none" : "")>
+                <i class="fa-solid fa-box-open"></i>
+                <strong>Giỏ hàng đang trống</strong>
+                <span>Quay lại cửa hàng và chọn vũ khí mới cho setup của bạn.</span>
+            </div>
+        </div>
+
+        <aside class="cart-page__summary" data-aos="fade-left">
+            <div class="cart-page__summary-glow"></div>
+            <h2 class="cart-page__summary-title">Tóm tắt đơn hàng</h2>
+            <div class="cart-page__summary-row"><span>Tạm tính</span><strong id="cartPageSubtotal">@F(tamTinh)đ</strong></div>
+            <div class="cart-page__summary-row">
+                <span>Phí vận chuyển</span>
+                <strong id="cartPageShip">
+                    @if (phiShip == 0)
+                    {
+                        <span class="txt-green">Miễn phí</span>
+                    }
+                    else
+                    {
+                        <text>@F(phiShip)đ</text>
+                    }
+                </strong>
+            </div>
+            <div class="cart-page__summary-row"><span>Ưu đãi</span><strong class="txt-red" id="cartPageDiscount">-@F(giamGia)đ</strong></div>
+            <div class="cart-page__total-row"><span>Tổng</span><strong id="cartPageTotal">@F(tongTien) VND</strong></div>
+            <p class="cart-page__tax">Đã bao gồm thuế. Phí ship sẽ được tính khi thanh toán nếu đơn không đạt mốc miễn phí.</p>
+
+            <label class="cart-page__label" for="cartNote">Ghi chú đơn hàng</label>
+            <textarea id="cartNote" class="cart-page__note" placeholder="Ví dụ: gói kỹ, giao sau 18h, cần tư vấn build..."></textarea>
+
+            <label class="cart-page__label" for="cartCoupon">Mã ưu đãi</label>
+            <div class="cart-page__coupon">
+                <input id="cartCoupon" type="text" placeholder="YUKISALE">
+                <button type="button" id="cartCouponBtn">Áp dụng</button>
+            </div>
+            <p class="cart-page__coupon-msg" id="cartCouponMsg"></p>
+
+            <a href="/thanh-toan" class="cart-page__checkout"><i class="fa-solid fa-lock"></i> Thanh toán</a>
+            <a href="/" class="cart-page__continue"><i class="fa-solid fa-arrow-left"></i> Tiếp tục mua sắm</a>
+        </aside>
+    </section>
+</main>
+
+@section Scripts {
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function ajaxCart(url, method, data, onSuccess) {
+        fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            body: data ? JSON.stringify(data) : null,
+        })
+        .then(async r => { const t = await r.text(); try { return { ok: r.ok, data: JSON.parse(t) }; } catch (e) { return { ok: false, data: { success: false, message: 'Server error' } }; } })
+        .then(res => { if (!res.ok) { alert('Lỗi: ' + (res.data.message || '')); return; } onSuccess(res.data); })
+        .catch(err => alert('Lỗi mạng: ' + err.message));
+    }
+    function formatVnd(n) { return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+    function updateTotals(tong) {
+        document.getElementById('cartPageSubtotal').textContent = formatVnd(tong.tam_tinh) + 'đ';
+        document.getElementById('cartPageDiscount').textContent = '-' + formatVnd(tong.giam_gia) + 'đ';
+        document.getElementById('cartPageTotal').textContent = formatVnd(tong.tong_tien) + ' VND';
+        document.getElementById('cartPageShip').innerHTML = tong.phi_ship === 0 ? '<span class="txt-green">Miễn phí</span>' : formatVnd(tong.phi_ship) + 'đ';
+    }
+    function updateBadge(c) { document.querySelectorAll('#cartBadge, #cartCount').forEach(b => b.textContent = c); }
+
+    document.querySelectorAll('[data-cart-plus]').forEach(btn => btn.addEventListener('click', function () {
+        const id = this.dataset.itemId, input = document.querySelector('.cart-page__qty-input[data-item-id="' + id + '"]');
+        const q = parseInt(input.value) + 1;
+        ajaxCart('/gio-hang/' + id, 'PATCH', { so_luong: q }, function (res) {
+            if (res.success) { input.value = q; const row = input.closest('[data-cart-row]'); const p = parseInt(row.dataset.price);
+                row.querySelector('.cart-page__line-total').textContent = formatVnd(p * q) + 'đ'; updateTotals(res.data.tong); updateBadge(res.data.cart_count); }
+        });
+    }));
+    document.querySelectorAll('[data-cart-minus]').forEach(btn => btn.addEventListener('click', function () {
+        const id = this.dataset.itemId, input = document.querySelector('.cart-page__qty-input[data-item-id="' + id + '"]');
+        const q = parseInt(input.value) - 1; if (q < 1) return;
+        ajaxCart('/gio-hang/' + id, 'PATCH', { so_luong: q }, function (res) {
+            if (res.success) { input.value = q; const row = input.closest('[data-cart-row]'); const p = parseInt(row.dataset.price);
+                row.querySelector('.cart-page__line-total').textContent = formatVnd(p * q) + 'đ'; updateTotals(res.data.tong); updateBadge(res.data.cart_count); }
+        });
+    }));
+    document.querySelectorAll('[data-xoa-item]').forEach(btn => btn.addEventListener('click', async function () {
+        const id = this.dataset.xoaItem, row = document.querySelector('[data-item-id="' + id + '"][data-cart-row]');
+        const name = row?.querySelector('.cart-page__name')?.textContent.trim();
+        const ok = window.skSktConfirm ? await window.skSktConfirm(name) : confirm('Xóa sản phẩm này?');
+        if (!ok) return;
+        ajaxCart('/gio-hang/' + id, 'DELETE', null, function (res) {
+            if (res.success) { if (row) row.remove(); updateTotals(res.data.tong); updateBadge(res.data.cart_count);
+                if (res.data.cart_count === 0) document.getElementById('cartPageEmpty').style.display = ''; }
+        });
+    }));
+    document.getElementById('cartCouponBtn').addEventListener('click', function () {
+        const code = document.getElementById('cartCoupon').value.trim(); if (!code) return;
+        ajaxCart('/gio-hang/coupon', 'POST', { ma_code: code }, function (res) {
+            const msg = document.getElementById('cartCouponMsg');
+            msg.textContent = res.message; msg.className = 'cart-page__coupon-msg ' + (res.success ? 'txt-green' : 'txt-red');
+            if (res.success && res.data) updateTotals(res.data);
+        });
+    });
+});
+</script>
+}

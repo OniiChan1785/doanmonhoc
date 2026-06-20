@@ -1,0 +1,31 @@
+## Build output
+bin/
+obj/
+
+## Visual Studio / Rider
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.rsuser
+*.userosscache
+*.sln.docstates
+
+## ASP.NET / .NET local files
+appsettings.Local.json
+appsettings.*.local.json
+*.db
+*.db-shm
+*.db-wal
+
+## Logs and diagnostics
+*.log
+logs/
+TestResults/
+coverage/
+
+## OS files
+.DS_Store
+Thumbs.db
+desktop.ini

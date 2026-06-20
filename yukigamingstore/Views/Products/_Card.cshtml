@@ -1,0 +1,35 @@
+@model SanPham
+@{
+    var discount = Model.DiscountPercent();
+}
+<a href="/products/@Model.Slug" class="p-card store-link-card" data-cat="@(Model.DanhMuc?.Slug)" data-price="@((long)Model.GiaBan)" data-name="@Model.Ten">
+    @if (discount != null)
+    {
+        <span class="p-card__tag p-card__tag--sale">-@discount%</span>
+    }
+    else if (Model.IsHot)
+    {
+        <span class="p-card__tag p-card__tag--hot">HOT</span>
+    }
+    <div class="p-card__media">
+        <img src="@Model.MainImagePath()" alt="@Model.Ten">
+        <span class="p-card__quick"><i class="fa-solid fa-eye"></i> Chi tiết</span>
+    </div>
+    <div class="p-card__body">
+        <span class="p-card__brand">@(Model.ThuongHieu?.Ten ?? "SKT")</span>
+        <h6 class="p-card__name">@Model.Ten</h6>
+        <p class="p-card__desc">@Model.MoTaNgan</p>
+        <span class="p-card__feature">
+            @(Model.DanhMuc?.Ten ?? "Gaming Gear") · @Model.DiemDanhGia.ToString("0.0") sao
+        </span>
+        <div class="p-card__bottom">
+            <div class="p-card__prices">
+                <span class="p-card__price">@Model.FormattedPrice()</span>
+                @if (Model.FormattedOldPrice() != null)
+                {
+                    <del class="p-card__old">@Model.FormattedOldPrice()</del>
+                }
+            </div>
+        </div>
+    </div>
+</a>

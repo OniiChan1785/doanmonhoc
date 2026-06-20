@@ -1,0 +1,70 @@
+@model List<DonHang>
+@{
+    ViewData["Title"] = "Lịch sử đơn hàng - YUKI Gaming Store";
+    string curStatus = ViewBag.Status ?? "";
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    var statusMap = new Dictionary<string, (string label, string cls, string icon)>
+    {
+        ["cho_xac_nhan"] = ("Chờ xác nhận", "order-status--pending", "fa-clock"),
+        ["dang_chuan_bi"] = ("Đang chuẩn bị", "order-status--pending", "fa-box"),
+        ["dang_giao"] = ("Đang giao", "order-status--shipping", "fa-truck"),
+        ["da_giao"] = ("Đã giao", "order-status--done", "fa-check"),
+        ["da_huy"] = ("Đã hủy", "order-status--cancel", "fa-xmark"),
+    };
+    var filters = new (string key, string label)[] {
+        ("", "Tất cả"), ("cho_xac_nhan", "Chờ xác nhận"), ("dang_giao", "Đang giao"), ("da_giao", "Đã giao"), ("da_huy", "Đã hủy")
+    };
+}
+
+<main class="order-history container-fluid px-4 px-xl-5">
+    <header class="order-history__head" data-aos="fade-up">
+        <span class="order-history__eyebrow"><i class="fa-solid fa-box"></i> YUKI Order Center</span>
+        <h1 class="order-history__title">Lịch sử đơn hàng</h1>
+        <p class="order-history__subtitle">Theo dõi và quản lý tất cả đơn hàng của bạn</p>
+    </header>
+
+    <div class="order-history__filters">
+        @foreach (var f in filters)
+        {
+            <a href="/don-hang@(string.IsNullOrEmpty(f.key) ? "" : "?status=" + f.key)" class="order-history__filter @(curStatus == f.key ? "is-active" : "")">@f.label</a>
+        }
+    </div>
+
+    <div class="order-history__list">
+        @if (Model.Any())
+        {
+            foreach (var don in Model)
+            {
+                var s = statusMap.TryGetValue(don.TrangThaiDonHang, out var v) ? v : ("Đang xử lý", "order-status--pending", "fa-clock");
+                <article class="order-card" data-aos="fade-up">
+                    <div class="order-card__col">
+                        <div class="order-card__code">@don.MaDonHang</div>
+                        <div class="order-card__date"><i class="fa-regular fa-calendar"></i> @(don.CreatedAt?.ToString("dd/MM/yyyy"))</div>
+                    </div>
+                    <div class="order-card__col">
+                        <div class="order-card__label">Sản phẩm</div>
+                        <div class="order-card__value">@don.ChiTiets.Sum(c => c.SoLuong) sản phẩm</div>
+                    </div>
+                    <div class="order-card__col order-card__col--total">
+                        <div class="order-card__label">Tổng tiền</div>
+                        <div class="order-card__total">@F(don.TongTien)đ</div>
+                    </div>
+                    <div class="order-card__col">
+                        <span class="order-status @s.Item2"><i class="fa-solid @s.Item3"></i> @s.Item1</span>
+                    </div>
+                    <div class="order-card__col order-card__col--action">
+                        <a href="/don-hang/@don.MaDonHang" class="btn-outline" style="padding:10px 20px;font-size:12px">Xem chi tiết</a>
+                    </div>
+                </article>
+            }
+        }
+        else
+        {
+            <div class="text-center text-secondary py-5">
+                <i class="fa-solid fa-box-open" style="font-size:3rem;opacity:.3"></i>
+                <p class="mt-3">Chưa có đơn hàng nào.</p>
+                <a href="/products" class="btn-main mt-2"><span>Mua sắm ngay</span></a>
+            </div>
+        }
+    </div>
+</main>

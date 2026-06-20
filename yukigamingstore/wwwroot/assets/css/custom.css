@@ -1,0 +1,84 @@
+/* ===== CSS cho các TÍNH NĂNG MỚI (không sửa style.css gốc) ===== */
+
+/* Chuông thông báo: chỉ icon, click mới mở dropdown */
+.notif-menu { position: relative; }
+.notif-menu__panel {
+    position: absolute; top: 130%; right: 0; width: 340px;
+    background: #161925; border: 1px solid rgba(255,255,255,.10);
+    border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.55);
+    opacity: 0; visibility: hidden; transform: translateY(10px);
+    transition: .22s ease; z-index: 1300; overflow: hidden;
+}
+.notif-menu.is-open .notif-menu__panel { opacity: 1; visibility: visible; transform: translateY(0); }
+.notif-menu__head {
+    padding: 14px 16px; font-weight: 700; color: #fff; font-size: .95rem;
+    border-bottom: 1px solid rgba(255,255,255,.08);
+    display: flex; align-items: center; justify-content: space-between;
+}
+.notif-menu__head a { font-size: .75rem; color: #e51c43; text-decoration: none; font-weight: 600; }
+.notif-menu__list { max-height: 400px; overflow-y: auto; }
+.notif-menu__empty { padding: 34px 16px; text-align: center; color: #8a90a2; margin: 0; font-size: .88rem; }
+.notif-item {
+    display: block; padding: 12px 16px; text-decoration: none;
+    border-bottom: 1px solid rgba(255,255,255,.05); color: #cdd2e0;
+}
+.notif-item:last-child { border-bottom: 0; }
+.notif-item:hover { background: rgba(255,255,255,.04); }
+.notif-item--unread { background: rgba(229,28,67,.07); }
+.notif-item__title { font-weight: 600; color: #fff; font-size: .9rem; margin: 0 0 3px; }
+.notif-item__body { font-size: .8rem; color: #aab0c0; margin: 0 0 3px; line-height: 1.35; }
+.notif-item__time { font-size: .72rem; color: #7c8294; }
+
+/* Thanh so sánh sản phẩm (compare bar) - dùng ở bước sau */
+.compare-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200;
+    background: #12141d; border-top: 1px solid rgba(255,255,255,.12);
+    box-shadow: 0 -8px 30px rgba(0,0,0,.5); transform: translateY(110%);
+    transition: .3s ease;
+}
+.compare-bar.is-open { transform: translateY(0); }
+
+/* ===== DARK / LIGHT MODE ===== */
+/* Light mode: override các biến theme (style.css dùng biến :root) */
+body.light-mode {
+    --bg-dark: #eef1f6;
+    --bg-panel: #ffffff;
+    --bg-card: rgba(255,255,255,0.94);
+    --bg-glass: rgba(255,255,255,0.92);
+    --input-bg: #eef0f5;
+    --text-main: #14171f;
+    --text-muted: #5a6273;
+    --text-dim: #9aa1b2;
+    background: #eef1f6;
+    color: #14171f;
+}
+/* Một số mảng nền tối cố định -> chỉnh cho sáng */
+body.light-mode .announcement-bar { background: #1c1f2b; }
+body.light-mode .m-panel,
+body.light-mode .shop-filter,
+body.light-mode .cart-page__summary,
+body.light-mode .contact-form-card,
+body.light-mode .contact-info,
+body.light-mode .p-card,
+body.light-mode .deal-card,
+body.light-mode .top-card,
+body.light-mode .review-card,
+body.light-mode .notif-menu__panel,
+body.light-mode .user-menu__panel {
+    background: #ffffff;
+    border-color: rgba(0,0,0,.08);
+}
+body.light-mode .site-footer { background: #e4e7ee; }
+body.light-mode .p-card__name,
+body.light-mode .cart-page__name,
+body.light-mode .detail-info__title { color: #14171f; }
+
+/* Nút FAB bật/tắt dark mode — góc phải bên dưới */
+.theme-fab {
+    position: fixed; right: 22px; bottom: 22px; z-index: 1400;
+    width: 52px; height: 52px; border-radius: 50%;
+    border: 1px solid var(--red-dim); background: var(--bg-panel); color: var(--text-main);
+    display: flex; align-items: center; justify-content: center; font-size: 1.25rem;
+    cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.45); transition: .25s;
+}
+.theme-fab:hover { transform: translateY(-3px); border-color: var(--red); color: var(--red); }

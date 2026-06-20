@@ -1,0 +1,150 @@
+@model ProductListViewModel
+@{
+    ViewData["Title"] = "Sản Phẩm - YUKI Gaming Store";
+    var f = Model.Filters;
+    var catIcons = new Dictionary<string, string> {
+        ["keyboard"] = "fa-keyboard", ["mice"] = "fa-computer-mouse",
+        ["mousepad"] = "fa-grip", ["accessory"] = "fa-plug"
+    };
+    var allParams = new Dictionary<string, string?> {
+        ["q"] = f.Q, ["category"] = f.Category, ["brand"] = f.Brand,
+        ["price_min"] = f.PriceMin?.ToString(), ["price_max"] = f.PriceMax?.ToString(),
+        ["sort"] = f.Sort == "default" ? null : f.Sort
+    };
+    string BuildUrl(params (string k, string? v)[] over)
+    {
+        var d = new Dictionary<string, string?>(allParams);
+        foreach (var o in over) d[o.k] = o.v;
+        var qs = string.Join("&", d.Where(x => !string.IsNullOrEmpty(x.Value))
+            .Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+        return "/products" + (qs.Length > 0 ? "?" + qs : "");
+    }
+    var priceRanges = new[] {
+        ("Tất cả mức giá", (long?)null, (long?)null),
+        ("Dưới 1 triệu", (long?)null, (long?)1000000),
+        ("1 - 3 triệu", (long?)1000000, (long?)3000000),
+        ("3 - 5 triệu", (long?)3000000, (long?)5000000),
+        ("Trên 5 triệu", (long?)5000000, (long?)null),
+    };
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Sản phẩm</li>
+    </ol>
+</nav>
+
+<main class="shop container-fluid px-4 px-xl-5">
+    <header class="shop__head" data-aos="fade-up">
+        <h1 class="shop__title">Kho Vũ Khí Gaming</h1>
+        <p class="shop__sub">Chuột, bàn phím, lót chuột & phụ kiện chính hãng — tuyển chọn cho game thủ.</p>
+    </header>
+
+    <div class="row g-4">
+        <aside class="col-lg-3" data-aos="fade-right">
+            <div class="shop-filter">
+                <h5 class="shop-filter__title"><i class="fa-solid fa-filter"></i> Danh Mục</h5>
+                <ul class="shop-filter__cats list-unstyled">
+                    <li>
+                        <a class="shop-cat @(string.IsNullOrEmpty(f.Category) ? "is-active" : "")" href="@BuildUrl(("category", null))">
+                            Tất cả <span>@Model.TotalAllProducts</span>
+                        </a>
+                    </li>
+                    @foreach (var c in Model.Categories)
+                    {
+                        var ico = !string.IsNullOrEmpty(c.Icon) ? c.Icon : (catIcons.TryGetValue(c.Slug, out var m) ? m : "fa-layer-group");
+                        <li>
+                            <a class="shop-cat @(f.Category == c.Slug ? "is-active" : "")" href="@BuildUrl(("category", c.Slug))">
+                                <i class="fa-solid @ico"></i> @c.Ten <span>@c.Count</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+
+                <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng Giá</h5>
+                <ul class="shop-filter__cats list-unstyled">
+                    @foreach (var r in priceRanges)
+                    {
+                        var active = f.PriceMin == r.Item2 && f.PriceMax == r.Item3;
+                        <li>
+                            <a class="shop-cat @(active ? "is-active" : "")"
+                               href="@BuildUrl(("price_min", r.Item2?.ToString()), ("price_max", r.Item3?.ToString()))">@r.Item1</a>
+                        </li>
+                    }
+                </ul>
+
+                <div class="shop-filter__promo">
+                    <i class="fa-solid fa-gift"></i>
+                    <p>Nhập mã <strong>YUKISALE</strong> giảm 10% toàn bộ đơn hàng!</p>
+                </div>
+            </div>
+        </aside>
+
+        <section class="col-lg-9" data-aos="fade-up" data-aos-delay="60">
+            <form method="GET" action="/products" class="shop-toolbar">
+                @if (!string.IsNullOrEmpty(f.Q)) { <input type="hidden" name="q" value="@f.Q"> }
+                @if (!string.IsNullOrEmpty(f.Category)) { <input type="hidden" name="category" value="@f.Category"> }
+                @if (!string.IsNullOrEmpty(f.Brand)) { <input type="hidden" name="brand" value="@f.Brand"> }
+                @if (f.PriceMin.HasValue) { <input type="hidden" name="price_min" value="@f.PriceMin"> }
+                @if (f.PriceMax.HasValue) { <input type="hidden" name="price_max" value="@f.PriceMax"> }
+                <span class="shop-toolbar__count">Hiển thị <strong>@Model.Products.TotalItems</strong> sản phẩm</span>
+                <div class="shop-toolbar__sort">
+                    <i class="fa-solid fa-arrow-down-wide-short"></i>
+                    <select name="sort" onchange="this.form.submit()">
+                        <option value="default" selected="@(f.Sort == "default")">Mặc định</option>
+                        <option value="price-asc" selected="@(f.Sort == "price-asc")">Giá: Thấp đến cao</option>
+                        <option value="price-desc" selected="@(f.Sort == "price-desc")">Giá: Cao đến thấp</option>
+                        <option value="name" selected="@(f.Sort == "name")">Tên A đến Z</option>
+                        <option value="rating" selected="@(f.Sort == "rating")">Đánh giá cao</option>
+                        <option value="best-seller" selected="@(f.Sort == "best-seller")">Bán chạy</option>
+                        <option value="newest" selected="@(f.Sort == "newest")">Mới nhất</option>
+                    </select>
+                </div>
+            </form>
+
+            @if (Model.Products.Items.Any())
+            {
+                <div class="shop-grid">
+                    @foreach (var p in Model.Products.Items)
+                    {
+                        <partial name="_Card" model="p" />
+                    }
+                </div>
+                @if (Model.Products.TotalPages > 1)
+                {
+                    <div class="store-pagination">
+                        <ul class="pagination">
+                            @if (Model.Products.HasPrev)
+                            {
+                                <li class="page-item"><a class="page-link" href="@BuildUrl(("page", (Model.Products.Page - 1).ToString()))">«</a></li>
+                            }
+                            @for (int i = 1; i <= Model.Products.TotalPages; i++)
+                            {
+                                <li class="page-item @(i == Model.Products.Page ? "active" : "")">
+                                    <a class="page-link" href="@BuildUrl(("page", i.ToString()))">@i</a>
+                                </li>
+                            }
+                            @if (Model.Products.HasNext)
+                            {
+                                <li class="page-item"><a class="page-link" href="@BuildUrl(("page", (Model.Products.Page + 1).ToString()))">»</a></li>
+                            }
+                        </ul>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="shop-empty is-show">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <strong>Không tìm thấy sản phẩm</strong>
+                    <span>Thử chọn danh mục hoặc mức giá khác.</span>
+                </div>
+            }
+        </section>
+    </div>
+</main>
+
+@section Scripts {
+    <script>AOS.init({ duration: 700, once: true });</script>
+}

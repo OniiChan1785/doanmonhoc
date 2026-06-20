@@ -1,0 +1,334 @@
+@model ProductDetailViewModel
+@{
+    var p = Model.Product;
+    ViewData["Title"] = p.Ten + " - YUKI Gaming Store";
+    var images = p.HinhAnhs.OrderByDescending(h => h.IsMain).ThenBy(h => h.ThuTu).ToList();
+    var imgIndex = new Dictionary<long, int>();
+    for (int i = 0; i < images.Count; i++) imgIndex[images[i].Id] = i;
+    var variants = p.BienThes.Where(b => b.IsActive).ToList();
+    var specs = p.ThongSos.OrderBy(s => s.ThuTu).ToList();
+    var reviews = p.DanhGias.Where(d => d.IsActive).OrderByDescending(d => d.NgayTao).ToList();
+    bool isAuth = User.Identity?.IsAuthenticated == true;
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li><a href="/products">Sản phẩm</a></li>
+        <li><a href="/products?category=@(p.DanhMuc?.Slug)">@(p.DanhMuc?.Ten)</a></li>
+        <li class="breadcrumb-bar__active">@p.Ten</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 detail-page">
+    @if (TempData["ProductMsg"] != null)
+    {
+        <div class="store-alert">@TempData["ProductMsg"]</div>
+    }
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="detail-gallery">
+                @if (p.DiscountPercent() != null)
+                {
+                    <div class="detail-gallery__badge">-@p.DiscountPercent()%</div>
+                }
+                <div class="detail-gallery__main owl-carousel" id="galleryMain">
+                    @if (images.Any())
+                    {
+                        foreach (var img in images)
+                        {
+                            <div class="detail-gallery__slide"><img src="@Asset(img.DuongDan)" alt="@p.Ten"></div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="detail-gallery__slide"><img src="/assets/images/library/logo.png" alt="@p.Ten"></div>
+                    }
+                </div>
+                <div class="detail-gallery__thumbs" id="galleryThumbs">
+                    @if (images.Any())
+                    {
+                        for (int i = 0; i < images.Count; i++)
+                        {
+                            <button class="detail-gallery__thumb @(i == 0 ? "is-active" : "")" data-idx="@i"><img src="@Asset(images[i].DuongDan)" alt="@p.Ten"></button>
+                        }
+                    }
+                    else
+                    {
+                        <button class="detail-gallery__thumb is-active" data-idx="0"><img src="/assets/images/library/logo.png" alt="@p.Ten"></button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="detail-info">
+                <span class="detail-info__brand">@(p.ThuongHieu?.Ten ?? "SKT")</span>
+                <h1 class="detail-info__title">@p.Ten</h1>
+                <p class="detail-info__subtitle">@p.MoTaNgan</p>
+
+                <div class="detail-info__rating">
+                    <div class="stars">
+                        @for (int i = 1; i <= 5; i++)
+                        {
+                            <i class="@(i <= Math.Round(p.DiemDanhGia) ? "fa-solid" : "fa-regular") fa-star"></i>
+                        }
+                    </div>
+                    <span class="detail-info__rating-text">@p.DiemDanhGia.ToString("0.0") (@p.SoLuongDanhGia đánh giá)</span>
+                </div>
+
+                <div class="detail-info__price-box">
+                    <span class="detail-info__price">@p.FormattedPrice()</span>
+                    @if (p.FormattedOldPrice() != null)
+                    {
+                        <del class="detail-info__old-price">@p.FormattedOldPrice()</del>
+                        <span class="detail-info__save">Tiết kiệm @Vnd((p.GiaGoc ?? 0) - p.GiaBan)</span>
+                    }
+                </div>
+
+                <div class="detail-info__stock">
+                    <i class="fa-solid fa-circle-check"></i>
+                    @(p.SoLuongTon > 0 ? "Còn hàng" : "Hết hàng")
+                    <span id="detailStockText">(@p.SoLuongTon sản phẩm)</span>
+                </div>
+
+                <div class="detail-info__features">
+                    <div class="feature-chip"><i class="fa-solid fa-layer-group"></i> @(p.DanhMuc?.Ten)</div>
+                    <div class="feature-chip"><i class="fa-solid fa-eye"></i> @p.LuotXem lượt xem</div>
+                    <div class="feature-chip"><i class="fa-solid fa-fire"></i> @p.LuotBan đã bán</div>
+                    @if (p.IsHot)
+                    {
+                        <div class="feature-chip"><i class="fa-solid fa-bolt"></i> HOT</div>
+                    }
+                </div>
+
+                @if (variants.Count > 1)
+                {
+                    <div class="detail-info__variants" id="detailVariants" data-base-price="@((long)p.GiaBan)">
+                        <p class="detail-info__variant-label">Màu sắc: <span class="detail-info__variant-current" id="selectedVariantName"></span></p>
+                        <div class="detail-info__swatches">
+                            @for (int vi = 0; vi < variants.Count; vi++)
+                            {
+                                var v = variants[vi];
+                                var idx = (v.HinhAnhId.HasValue && imgIndex.ContainsKey(v.HinhAnhId.Value)) ? imgIndex[v.HinhAnhId.Value].ToString() : "";
+                                <button type="button" class="detail-swatch @(vi == 0 ? "is-active" : "") @(v.SoLuongTon <= 0 ? "is-soldout" : "")"
+                                        data-variant="@v.TenBienThe" data-hex="@(v.MaHex ?? "#222")" data-pricediff="@((long)v.GiaChenhLech)"
+                                        data-stock="@v.SoLuongTon" data-img-index="@idx" title="@v.TenBienThe" @(v.SoLuongTon <= 0 ? "disabled" : "")>
+                                    <span class="detail-swatch__dot" style="background:@(v.MaHex ?? "#222")"></span>
+                                    <span class="detail-swatch__name">@v.TenBienThe</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <div class="detail-info__actions">
+                    <div class="detail-qty">
+                        <button class="detail-qty__btn" id="detailQtyMinus" type="button">-</button>
+                        <input type="text" value="1" readonly class="detail-qty__input" id="detailQtyInput">
+                        <button class="detail-qty__btn" id="detailQtyPlus" type="button">+</button>
+                    </div>
+                    <button class="detail-btn detail-btn--cart" id="detailAddCart" type="button" data-product-id="@p.Id">
+                        <i class="fa-solid fa-cart-plus"></i> Thêm vào giỏ
+                    </button>
+                    @if (isAuth)
+                    {
+                        @if (Model.IsWishlisted)
+                        {
+                            <form action="/wishlist/@Model.WishlistId/xoa" method="POST" class="m-0">
+                                <input type="hidden" name="slug" value="@p.Slug">
+                                <button class="detail-btn detail-btn--buy" type="submit"><i class="fa-solid fa-heart-crack"></i> Bỏ yêu thích</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <form action="/products/@p.Slug/wishlist" method="POST" class="m-0">
+                                <button class="detail-btn detail-btn--buy" type="submit"><i class="fa-regular fa-heart"></i> Yêu thích</button>
+                            </form>
+                        }
+                    }
+                    else
+                    {
+                        <a class="detail-btn detail-btn--buy text-decoration-none" href="/dang-nhap"><i class="fa-regular fa-heart"></i> Yêu thích</a>
+                    }
+                    <a class="detail-btn detail-btn--buy text-decoration-none" href="/products">Mua tiếp</a>
+                </div>
+
+                <div class="detail-info__policies">
+                    <div class="policy-item"><i class="fa-solid fa-truck-fast"></i><span>Miễn phí giao hàng từ 500K</span></div>
+                    <div class="policy-item"><i class="fa-solid fa-shield-halved"></i><span>Bảo hành chính hãng</span></div>
+                    <div class="policy-item"><i class="fa-solid fa-rotate-left"></i><span>Đổi trả trong 7 ngày</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (specs.Any() || !string.IsNullOrEmpty(p.MoTaDayDu))
+    {
+        <section class="review-section mt-5" data-aos="fade-up">
+            <h3 class="review-section__title"><i class="fa-solid fa-circle-info"></i> Mô tả & thông số</h3>
+            @if (!string.IsNullOrEmpty(p.MoTaDayDu))
+            {
+                <p class="review-card__text mb-3">@p.MoTaDayDu</p>
+            }
+            @if (specs.Any())
+            {
+                <div class="review-list">
+                    @foreach (var s in specs)
+                    {
+                        <div class="review-card d-flex justify-content-between gap-3">
+                            <strong class="review-card__author">@s.Ten</strong>
+                            <span class="review-card__text">@s.GiaTri</span>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    }
+
+    <section class="review-section mt-5" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-comments"></i> Đánh giá khách hàng</h3>
+        <div class="review-list">
+            @if (reviews.Any())
+            {
+                foreach (var r in reviews)
+                {
+                    <div class="review-card">
+                        <div class="review-card__head">
+                            <div class="review-card__avatar">@((r.TaiKhoan?.HoTen ?? "SKT").Substring(0, Math.Min(2, (r.TaiKhoan?.HoTen ?? "SKT").Length)))</div>
+                            <div class="review-card__meta">
+                                <strong class="review-card__author">@(r.TaiKhoan?.HoTen ?? "Khách hàng")</strong>
+                                <small class="review-card__date">@r.NgayTao.ToString("dd/MM/yyyy") @(r.IsVerifiedPurchase ? "· Đã mua hàng" : "")</small>
+                            </div>
+                            <div class="review-card__stars">
+                                @for (int i = 1; i <= 5; i++)
+                                {
+                                    <i class="@(i <= r.SoSao ? "fa-solid" : "fa-regular") fa-star"></i>
+                                }
+                            </div>
+                        </div>
+                        <p class="review-card__text">@(string.IsNullOrEmpty(r.NoiDung) ? "Khách hàng chưa để lại nội dung." : r.NoiDung)</p>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="review-card"><p class="review-card__text">Chưa có đánh giá cho sản phẩm này.</p></div>
+            }
+        </div>
+
+        @if (isAuth)
+        {
+            @if (Model.HasReviewed)
+            {
+                <div class="review-form">
+                    <h5 class="review-form__title">Viết đánh giá của bạn</h5>
+                    <p class="review-card__text"><i class="fa-solid fa-circle-check me-1"></i> Bạn đã đánh giá sản phẩm này. Cảm ơn bạn!</p>
+                </div>
+            }
+            else
+            {
+                <form class="review-form" action="/products/@p.Slug/reviews" method="POST">
+                    <h5 class="review-form__title">Viết đánh giá của bạn</h5>
+                    <div class="review-form__row">
+                        <div class="review-form__rating-pick">
+                            <span>Đánh giá:</span>
+                            <div class="star-pick" id="starPick">
+                                <i class="fa-solid fa-star" data-val="1"></i>
+                                <i class="fa-solid fa-star" data-val="2"></i>
+                                <i class="fa-solid fa-star" data-val="3"></i>
+                                <i class="fa-solid fa-star" data-val="4"></i>
+                                <i class="fa-solid fa-star" data-val="5"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="hidden" name="so_sao" id="reviewSoSao" value="5">
+                    <textarea class="review-form__textarea" name="noi_dung" rows="4" placeholder="Chia sẻ trải nghiệm của bạn về sản phẩm..."></textarea>
+                    <button type="submit" class="review-form__submit"><i class="fa-solid fa-paper-plane"></i> Gửi đánh giá</button>
+                </form>
+            }
+        }
+        else
+        {
+            <div class="review-form">
+                <h5 class="review-form__title">Viết đánh giá của bạn</h5>
+                <p class="review-card__text">Vui lòng <a href="/dang-nhap">đăng nhập</a> để đánh giá sản phẩm.</p>
+            </div>
+        }
+    </section>
+
+    @if (Model.Related.Any())
+    {
+        <section class="related-section mt-5 mb-5" data-aos="fade-up">
+            <h3 class="related-section__title"><i class="fa-solid fa-layer-group"></i> Sản Phẩm Tương Tự</h3>
+            <div class="related-carousel owl-carousel">
+                @foreach (var rp in Model.Related)
+                {
+                    <partial name="_Card" model="rp" />
+                }
+            </div>
+        </section>
+    }
+</main>
+
+@section Scripts {
+<script>
+(function () {
+    var pick = document.getElementById('starPick'), input = document.getElementById('reviewSoSao');
+    if (pick && input) {
+        var stars = pick.querySelectorAll('i');
+        function paint(val) { stars.forEach(function (s, i) { s.classList.toggle('is-active', i < val); }); }
+        stars.forEach(function (s) { s.addEventListener('click', function () { var v = parseInt(s.dataset.val) || 5; input.value = v; paint(v); }); });
+        paint(parseInt(input.value) || 5);
+    }
+})();
+(function () {
+    var wrap = document.getElementById('detailVariants');
+    var swatches = wrap ? Array.prototype.slice.call(wrap.querySelectorAll('.detail-swatch')) : [];
+    var nameEl = document.getElementById('selectedVariantName');
+    var priceEl = document.querySelector('.detail-info__price');
+    var stockEl = document.getElementById('detailStockText');
+    var basePrice = wrap ? (parseInt(wrap.dataset.basePrice) || 0) : 0;
+    function fmt(n) { return Number(n).toLocaleString('vi-VN') + 'đ'; }
+    function switchGalleryImage(idx) { var thumbs = document.querySelectorAll('.detail-gallery__thumb'); if (thumbs[idx]) thumbs[idx].click(); }
+    function select(sw, isInit) {
+        swatches.forEach(function (s) { s.classList.remove('is-active'); });
+        sw.classList.add('is-active');
+        if (nameEl) nameEl.textContent = sw.dataset.variant || '';
+        var diff = parseInt(sw.dataset.pricediff) || 0;
+        if (priceEl && basePrice) priceEl.textContent = fmt(basePrice + diff);
+        if (stockEl) stockEl.textContent = '(' + (parseInt(sw.dataset.stock) || 0) + ' sản phẩm)';
+        var imgIdx = sw.dataset.imgIndex;
+        if (!isInit && imgIdx !== '' && imgIdx != null) switchGalleryImage(parseInt(imgIdx));
+    }
+    if (swatches.length) {
+        var init = swatches.filter(function (s) { return !s.disabled; })[0] || swatches[0];
+        select(init, true);
+        swatches.forEach(function (sw) { sw.addEventListener('click', function () { if (!sw.disabled) select(sw); }); });
+    }
+    var addBtn = document.getElementById('detailAddCart');
+    var qtyInput = document.getElementById('detailQtyInput');
+    var productId = addBtn ? parseInt(addBtn.dataset.productId) : null;
+    function openDrawer() { var d = document.getElementById('cartDrawer'); if (!d) return; d.classList.add('is-open'); d.setAttribute('aria-hidden', 'false'); document.body.classList.add('is-locked'); }
+    function updateCartUI(data) {
+        document.querySelectorAll('#cartBadge, #cartCount').forEach(function (b) { b.style.display = data.cart_count > 0 ? '' : 'none'; b.textContent = data.cart_count; });
+        var empty = document.getElementById('cartDrawerEmpty'); if (empty) empty.remove();
+    }
+    if (addBtn) {
+        addBtn.addEventListener('click', function () {
+            var active = wrap ? wrap.querySelector('.detail-swatch.is-active') : null;
+            var mauSac = active ? active.dataset.variant : null;
+            var qty = qtyInput ? (parseInt(qtyInput.value) || 1) : 1;
+            fetch('/gio-hang', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin', body: JSON.stringify({ san_pham_id: productId, so_luong: qty, mau_sac: mauSac }) })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (!res || !res.success) { alert((res && res.message) || 'Không thêm được sản phẩm'); return; } updateCartUI(res.data); setTimeout(openDrawer, 350); })
+            .catch(function () { alert('Có lỗi khi thêm vào giỏ, vui lòng thử lại.'); });
+        });
+    }
+    var qp = document.getElementById('detailQtyPlus'), qm = document.getElementById('detailQtyMinus');
+    if (qp) qp.addEventListener('click', function () { qtyInput.value = (parseInt(qtyInput.value) || 1) + 1; });
+    if (qm) qm.addEventListener('click', function () { var v = (parseInt(qtyInput.value) || 1) - 1; qtyInput.value = v < 1 ? 1 : v; });
+})();
+</script>
+}

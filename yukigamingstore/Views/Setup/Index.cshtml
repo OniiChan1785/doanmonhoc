@@ -1,0 +1,96 @@
+@model List<Setup>
+@{
+    ViewData["Title"] = "Setups gaming - YUKI Gaming Store";
+    var defaults = new[] {
+        ("Cyberpunk Desk", "Cyberpunk", "assets/images/setups/setup-1.jpg"),
+        ("Minimal Aim Station", "Minimalist", "assets/images/setups/setup-2.jpg"),
+        ("White Build", "White Build", "assets/images/setups/setup-3.jpg"),
+    };
+}
+
+@section Styles {
+<style>
+    .setups-page { padding: 34px 0 58px; }
+    .setups-head { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: end; margin-bottom: 24px; }
+    .setups-head h1 { color: #fff; font-size: clamp(2.2rem, 5vw, 4.2rem); margin: 0 0 10px; }
+    .setups-head p { color: #cbd5e1; line-height: 1.75; margin: 0; max-width: 760px; }
+    .setups-filter { border: 1px solid rgba(255,255,255,.08); background: rgba(12,14,20,.78); border-radius: 8px; padding: 14px; display: grid; gap: 10px; }
+    .setups-filter a { color: #cbd5e1; text-decoration: none; border-radius: 6px; padding: 9px 10px; display: flex; justify-content: space-between; gap: 10px; }
+    .setups-filter a:hover { color: #fff; background: rgba(255,0,60,.14); }
+    .setups-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .setup-card { position: relative; min-height: 360px; overflow: hidden; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: #090b10; }
+    .setup-card img { width: 100%; height: 100%; min-height: 360px; object-fit: cover; transition: transform .35s ease; }
+    .setup-card:hover img { transform: scale(1.04); }
+    .setup-card__body { position: absolute; inset: auto 0 0; padding: 18px; background: linear-gradient(180deg, rgba(5,7,12,0), rgba(5,7,12,.92)); }
+    .setup-card__tag { display: inline-flex; align-items: center; gap: 6px; color: #67e8f9; background: rgba(0,229,255,.12); border: 1px solid rgba(0,229,255,.18); border-radius: 999px; padding: 5px 9px; font-size: .78rem; font-weight: 800; margin-bottom: 10px; }
+    .setup-card__title { color: #fff; font-size: 1.2rem; margin: 0 0 8px; }
+    .setup-card__text { color: #cbd5e1; margin: 0 0 12px; font-size: .92rem; line-height: 1.55; }
+    .setups-cta { margin-top: 24px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; border: 1px solid rgba(255,255,255,.08); background: rgba(12,14,20,.78); border-radius: 8px; padding: 20px; }
+    .setups-cta h2 { color: #fff; font-size: 1.25rem; margin: 0 0 6px; }
+    .setups-cta p { color: #94a3b8; margin: 0; }
+    @@media (max-width: 1100px) { .setups-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .setups-head { grid-template-columns: 1fr; } }
+    @@media (max-width: 680px) { .setups-grid, .setups-cta { grid-template-columns: 1fr; } .setup-card, .setup-card img { min-height: 300px; } }
+</style>
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Setups</li>
+    </ol>
+</nav>
+
+<main class="setups-page container-fluid px-4 px-xl-5">
+    <section class="setups-head">
+        <div>
+            <h1>Setups gaming</h1>
+            <p>Các góc máy được chọn theo phong cách và mục đích sử dụng: FPS, làm việc, stream, minimal desk hoặc white build.</p>
+        </div>
+        <div class="setups-filter">
+            <a href="/products?category=mice"><span>Chuột gaming</span><i class="fa-solid fa-arrow-right"></i></a>
+            <a href="/products?category=keyboard"><span>Bàn phím cơ</span><i class="fa-solid fa-arrow-right"></i></a>
+            <a href="/products?category=mousepad"><span>Lót chuột</span><i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+    </section>
+
+    <section class="setups-grid">
+        @if (Model.Any())
+        {
+            foreach (var s in Model)
+            {
+                <article class="setup-card">
+                    <img src="@Asset(s.AnhChinh)" alt="@s.TenSetup">
+                    <div class="setup-card__body">
+                        <span class="setup-card__tag"><i class="fa-solid fa-desktop"></i> @(s.TenGameThu ?? "Setup")</span>
+                        <h2 class="setup-card__title">@s.TenSetup</h2>
+                        <p class="setup-card__text">@(string.IsNullOrEmpty(s.MoTa) ? "Gợi ý combo theo màu sắc, không gian bàn và nhóm gear đang có sẵn trong store." : s.MoTa)</p>
+                        <a class="store-btn store-btn--ghost" href="/products">Xem gear</a>
+                    </div>
+                </article>
+            }
+        }
+        else
+        {
+            foreach (var d in defaults)
+            {
+                <article class="setup-card">
+                    <img src="@Asset(d.Item3)" alt="@d.Item1">
+                    <div class="setup-card__body">
+                        <span class="setup-card__tag"><i class="fa-solid fa-desktop"></i> @d.Item2</span>
+                        <h2 class="setup-card__title">@d.Item1</h2>
+                        <p class="setup-card__text">Gợi ý combo theo màu sắc, không gian bàn và nhóm gear đang có sẵn trong store.</p>
+                        <a class="store-btn store-btn--ghost" href="/products">Xem gear</a>
+                    </div>
+                </article>
+            }
+        }
+    </section>
+
+    <section class="setups-cta">
+        <div>
+            <h2>Cần build setup riêng?</h2>
+            <p>Gửi phong cách, ngân sách và game bạn chơi để YUKI gợi ý combo phù hợp.</p>
+        </div>
+        <a class="store-btn" href="/lien-he"><i class="fa-solid fa-headset"></i> Liên hệ tư vấn</a>
+    </section>
+</main>

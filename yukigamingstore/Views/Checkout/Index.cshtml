@@ -1,0 +1,216 @@
+@model List<CartItem>
+@{
+    ViewData["Title"] = "Thanh toán - YUKI Gaming Store";
+    long tamTinh = ViewBag.TamTinh; long phiShip = ViewBag.PhiShip; long giamGia = ViewBag.GiamGia; long tongTien = ViewBag.TongTien;
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li><a href="/gio-hang">Giỏ hàng</a></li>
+        <li class="breadcrumb-bar__active">Thanh toán</li>
+    </ol>
+</nav>
+
+<main class="checkout-page container-fluid px-4 px-xl-5">
+    <header class="checkout-head" data-aos="fade-up">
+        <span class="checkout-head__eyebrow"><i class="fa-solid fa-lock"></i> THANH TOÁN AN TOÀN</span>
+        <h1 class="checkout-head__title">Hoàn Tất Đơn Hàng</h1>
+    </header>
+
+    <div class="checkout-steps" data-aos="fade-up" data-aos-delay="60">
+        <div class="checkout-step is-done"><span class="checkout-step__num"><i class="fa-solid fa-check"></i></span> Giỏ hàng</div>
+        <div class="checkout-step__line is-done"></div>
+        <div class="checkout-step is-active"><span class="checkout-step__num">2</span> Thông tin &amp; Thanh toán</div>
+        <div class="checkout-step__line"></div>
+        <div class="checkout-step"><span class="checkout-step__num">3</span> Hoàn tất</div>
+    </div>
+
+    <form action="/thanh-toan" method="POST" id="checkoutForm">
+        <div class="row g-4">
+            <div class="col-lg-7" data-aos="fade-right">
+                <section class="co-panel mb-4">
+                    <h3 class="co-panel__title"><i class="fa-solid fa-truck-fast"></i> Thông Tin Giao Hàng</h3>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="co-label">Họ và tên</label>
+                            <div class="co-field"><i class="fa-regular fa-user"></i>
+                                <input type="text" name="ten_nguoi_nhan" value="@ViewBag.HoTen" placeholder="Nguyễn Văn A" required></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="co-label">Số điện thoại</label>
+                            <div class="co-field"><i class="fa-solid fa-phone"></i>
+                                <input type="tel" name="sdt_nguoi_nhan" placeholder="0901 234 567" required></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="co-label">Email</label>
+                            <div class="co-field"><i class="fa-regular fa-envelope"></i>
+                                <input type="email" name="email" value="@ViewBag.Email" placeholder="email@example.com"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="co-label">Tỉnh / Thành phố</label>
+                            <div class="co-field"><i class="fa-solid fa-city"></i>
+                                <select name="tinh_thanh" required>
+                                    <option value="">-- Chọn --</option>
+                                    @foreach (var tinh in new[] { "TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng", "Cần Thơ", "Hải Phòng" })
+                                    {
+                                        <option value="@tinh">@tinh</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="co-label">Quận / Huyện</label>
+                            <div class="co-field"><i class="fa-solid fa-map-pin"></i>
+                                <select name="quan_huyen" required>
+                                    <option value="">-- Chọn --</option>
+                                    @foreach (var quan in new[] { "Quận 1", "Quận 3", "Quận 7", "Thủ Đức", "Bình Thạnh", "Tân Bình" })
+                                    {
+                                        <option value="@quan">@quan</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="co-label">Địa chỉ cụ thể</label>
+                            <div class="co-field"><i class="fa-solid fa-location-dot"></i>
+                                <input type="text" name="dia_chi_giao_hang" placeholder="Số nhà, tên đường, phường..." required></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="co-label">Ghi chú đơn hàng (tuỳ chọn)</label>
+                            <textarea class="co-textarea" name="ghi_chu" rows="3" placeholder="Ví dụ: giao giờ hành chính, gọi trước khi giao..."></textarea>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="co-panel mb-4">
+                    <h3 class="co-panel__title"><i class="fa-solid fa-box"></i> Phương Thức Vận Chuyển</h3>
+                    <div class="co-options">
+                        <label class="co-option is-selected">
+                            <input type="radio" name="phi_ship" value="@phiShip" checked>
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon"><i class="fa-solid fa-truck"></i></span>
+                            <span class="co-option__info"><strong>Giao hàng tiêu chuẩn</strong><small>2 - 4 ngày · @(phiShip == 0 ? "Miễn phí" : "Phí " + F(phiShip) + "đ")</small></span>
+                            <span class="co-option__price">@(phiShip == 0 ? "Miễn phí" : F(phiShip) + "đ")</span>
+                        </label>
+                        <label class="co-option">
+                            <input type="radio" name="phi_ship" value="40000">
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon"><i class="fa-solid fa-bolt"></i></span>
+                            <span class="co-option__info"><strong>Giao hàng hỏa tốc</strong><small>Trong 2 giờ · Nội thành</small></span>
+                            <span class="co-option__price">+40.000đ</span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="co-panel">
+                    <h3 class="co-panel__title"><i class="fa-solid fa-credit-card"></i> Phương Thức Thanh Toán</h3>
+                    <div class="co-options">
+                        <label class="co-option is-selected">
+                            <input type="radio" name="phuong_thuc_thanh_toan" value="cod" checked>
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon co-option__icon--green"><i class="fa-solid fa-money-bill-wave"></i></span>
+                            <span class="co-option__info"><strong>Thanh toán khi nhận hàng (COD)</strong><small>Trả tiền mặt khi nhận sản phẩm</small></span>
+                        </label>
+                        <label class="co-option">
+                            <input type="radio" name="phuong_thuc_thanh_toan" value="momo">
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon co-option__icon--momo"><i class="fa-solid fa-wallet"></i></span>
+                            <span class="co-option__info"><strong>Ví MoMo</strong><small>Quét mã QR thanh toán nhanh</small></span>
+                        </label>
+                    </div>
+                </section>
+            </div>
+
+            <div class="col-lg-5" data-aos="fade-left">
+                <aside class="co-summary">
+                    <div class="co-summary__glow"></div>
+                    <h3 class="co-summary__title">Đơn Hàng Của Bạn</h3>
+                    <div class="co-summary__items">
+                        @foreach (var item in Model)
+                        {
+                            <div class="co-sum-item" data-price="@((long)item.Gia)">
+                                <div class="co-sum-item__img">
+                                    <img src="@Asset(item.Anh)" alt="@item.Ten">
+                                    <span class="co-sum-item__qty">@item.SoLuong</span>
+                                </div>
+                                <div class="co-sum-item__info">
+                                    <p class="co-sum-item__name">@item.Ten</p>
+                                    @if (!string.IsNullOrEmpty(item.MauSac))
+                                    {
+                                        <span class="co-sum-item__meta">@item.MauSac</span>
+                                    }
+                                </div>
+                                <span class="co-sum-item__price">@F(item.ThanhTien)đ</span>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="co-coupon">
+                        <input type="text" id="coCoupon" placeholder="Mã ưu đãi (YUKISALE)">
+                        <button type="button" id="coCouponBtn">Áp dụng</button>
+                    </div>
+                    <p class="co-coupon-msg" id="coCouponMsg"></p>
+
+                    <div class="co-summary__row"><span>Tạm tính</span><strong>@F(tamTinh)đ</strong></div>
+                    <div class="co-summary__row"><span>Phí vận chuyển</span>
+                        <strong id="coShip">@(phiShip == 0 ? Html.Raw("<span class=\"txt-green\">Miễn phí</span>") : Html.Raw(F(phiShip) + "đ"))</strong>
+                    </div>
+                    @if (giamGia > 0)
+                    {
+                        <div class="co-summary__row"><span>Ưu đãi</span><strong class="txt-red">-@F(giamGia)đ</strong></div>
+                    }
+                    <div class="co-summary__total"><span>Tổng cộng</span><strong id="coTotal">@F(tongTien)đ</strong></div>
+
+                    <button type="submit" class="co-place-btn"><i class="fa-solid fa-lock"></i> ĐẶT HÀNG NGAY</button>
+                    <a href="/gio-hang" class="co-back-link"><i class="fa-solid fa-arrow-left"></i> Quay lại giỏ hàng</a>
+
+                    <div class="co-trust">
+                        <span><i class="fa-solid fa-shield-halved"></i> Bảo mật SSL</span>
+                        <span><i class="fa-solid fa-rotate-left"></i> Đổi trả 7 ngày</span>
+                        <span><i class="fa-solid fa-medal"></i> Chính hãng 100%</span>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </form>
+</main>
+
+@section Scripts {
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.co-options').forEach(group => {
+        group.addEventListener('change', function (e) {
+            if (e.target.type !== 'radio') return;
+            group.querySelectorAll('.co-option').forEach(o => o.classList.remove('is-selected'));
+            e.target.closest('.co-option').classList.add('is-selected');
+            if (e.target.name === 'phi_ship') recompute();
+        });
+    });
+    var TAM_TINH = @tamTinh, GIAM_GIA = @giamGia;
+    function fmt(n) { return n.toLocaleString('vi-VN') + 'đ'; }
+    function recompute() {
+        var sel = document.querySelector('input[name="phi_ship"]:checked');
+        var ship = sel ? (parseInt(sel.value, 10) || 0) : 0;
+        document.getElementById('coShip').innerHTML = ship === 0 ? '<span class="txt-green">Miễn phí</span>' : fmt(ship);
+        document.getElementById('coTotal').textContent = fmt(Math.max(0, TAM_TINH + ship - GIAM_GIA));
+    }
+    recompute();
+    var btn = document.getElementById('coCouponBtn');
+    if (btn) btn.addEventListener('click', function () {
+        var code = (document.getElementById('coCoupon').value || '').trim();
+        var msg = document.getElementById('coCouponMsg');
+        if (!code) { msg.textContent = 'Vui lòng nhập mã'; msg.className = 'co-coupon-msg txt-red'; return; }
+        btn.disabled = true;
+        fetch('/gio-hang/coupon', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ ma_code: code }) })
+        .then(r => r.json()).then(function (res) {
+            var ok = res.success !== false;
+            msg.textContent = res.message || (ok ? 'Áp dụng thành công' : 'Mã không hợp lệ');
+            msg.className = 'co-coupon-msg ' + (ok ? 'txt-green' : 'txt-red');
+            if (ok) setTimeout(function () { location.reload(); }, 700); else btn.disabled = false;
+        }).catch(function () { msg.textContent = 'Có lỗi, thử lại'; msg.className = 'co-coupon-msg txt-red'; btn.disabled = false; });
+    });
+});
+</script>
+}

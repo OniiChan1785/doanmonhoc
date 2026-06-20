@@ -1,0 +1,111 @@
+@model DonHang
+@{
+    ViewData["Title"] = "Đơn hàng " + Model.MaDonHang + " - YUKI Gaming Store";
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    var statusMap = new Dictionary<string, (string label, string cls, string icon)>
+    {
+        ["cho_xac_nhan"] = ("Chờ xác nhận", "order-status--pending", "fa-clock"),
+        ["dang_chuan_bi"] = ("Đang chuẩn bị", "order-status--pending", "fa-box"),
+        ["dang_giao"] = ("Đang giao", "order-status--shipping", "fa-truck"),
+        ["da_giao"] = ("Đã giao", "order-status--done", "fa-check"),
+        ["da_huy"] = ("Đã hủy", "order-status--cancel", "fa-xmark"),
+    };
+    var s = statusMap.TryGetValue(Model.TrangThaiDonHang, out var v) ? v : ("Đang xử lý", "order-status--pending", "fa-clock");
+    var levels = new Dictionary<string, int> { ["cho_xac_nhan"] = 1, ["dang_chuan_bi"] = 2, ["dang_giao"] = 3, ["da_giao"] = 4 };
+    int level = levels.TryGetValue(Model.TrangThaiDonHang, out var lv) ? lv : 1;
+    bool daHuy = Model.TrangThaiDonHang == "da_huy";
+    bool coTheHuy = Model.TrangThaiDonHang is "cho_xac_nhan" or "dang_chuan_bi";
+    string PtLabel(string p) => p switch { "cod" => "COD - Thanh toán khi nhận hàng", "momo" => "Ví MoMo", "vnpay" => "VNPAY", _ => p.ToUpper() };
+}
+
+<main class="order-detail container-fluid px-4 px-xl-5">
+    @if (TempData["OrderMsg"] != null)
+    {
+        <div class="alert alert-success my-3 py-2 small"><i class="fa-solid fa-circle-check me-1"></i>@TempData["OrderMsg"]</div>
+    }
+    @if (TempData["OrderErr"] != null)
+    {
+        <div class="alert alert-danger my-3 py-2 small"><i class="fa-solid fa-circle-exclamation me-1"></i>@TempData["OrderErr"]</div>
+    }
+
+    <header class="order-detail__head" data-aos="fade-up">
+        <div>
+            <h1 class="order-detail__code">Đơn hàng @Model.MaDonHang</h1>
+            <p class="order-detail__date"><i class="fa-regular fa-calendar"></i> Đặt ngày @(Model.CreatedAt?.ToString("dd/MM/yyyy HH:mm"))</p>
+        </div>
+        <span class="order-status @s.Item2"><i class="fa-solid @s.Item3"></i> @s.Item1</span>
+    </header>
+
+    @if (!daHuy)
+    {
+        <div class="success-page__steps" data-aos="fade-up" style="margin-bottom:32px">
+            <div class="success-step @(level >= 1 ? "is-done" : "")"><span><i class="fa-solid fa-check"></i></span>Đã đặt hàng</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(level > 2 ? "is-done" : (level == 2 ? "is-active" : ""))"><span><i class="fa-solid fa-box"></i></span>Đang đóng gói</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(level > 3 ? "is-done" : (level == 3 ? "is-active" : ""))"><span><i class="fa-solid fa-truck"></i></span>Đang giao</div>
+            <div class="success-step__line"></div>
+            <div class="success-step @(level >= 4 ? "is-done" : "")"><span><i class="fa-solid fa-house-circle-check"></i></span>Đã nhận</div>
+        </div>
+    }
+
+    <div class="order-detail__grid">
+        <div data-aos="fade-right">
+            <section class="order-detail__panel">
+                <h3 class="order-detail__panel-title"><i class="fa-solid fa-box-open"></i> Sản phẩm trong đơn</h3>
+                @foreach (var item in Model.ChiTiets)
+                {
+                    <div class="order-detail__item">
+                        <img class="order-detail__item-img" src="@Asset(item.AnhSanPham)" alt="@item.TenSanPham">
+                        <div class="order-detail__item-info">
+                            <div class="order-detail__item-name">@item.TenSanPham</div>
+                            @if (!string.IsNullOrEmpty(item.MauSac))
+                            {
+                                <div class="order-detail__item-meta">@item.MauSac</div>
+                            }
+                        </div>
+                        <div class="order-detail__item-qty">@F(item.DonGia)đ × @item.SoLuong</div>
+                        <div class="order-detail__item-total">@F(item.ThanhTien)đ</div>
+                    </div>
+                }
+            </section>
+
+            <section class="order-detail__panel">
+                <h3 class="order-detail__panel-title"><i class="fa-solid fa-truck-fast"></i> Thông tin giao hàng</h3>
+                <div class="order-detail__info-row"><i class="fa-regular fa-user"></i><span class="order-detail__info-label">Người nhận</span><span class="order-detail__info-value">@Model.TenNguoiNhan</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-phone"></i><span class="order-detail__info-label">Số điện thoại</span><span class="order-detail__info-value">@Model.SdtNguoiNhan</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-location-dot"></i><span class="order-detail__info-label">Địa chỉ</span><span class="order-detail__info-value">@string.Join(", ", new[] { Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh }.Where(x => !string.IsNullOrEmpty(x)))</span></div>
+                @if (!string.IsNullOrEmpty(Model.GhiChu))
+                {
+                    <div class="order-detail__info-row"><i class="fa-solid fa-note-sticky"></i><span class="order-detail__info-label">Ghi chú</span><span class="order-detail__info-value">@Model.GhiChu</span></div>
+                }
+            </section>
+        </div>
+
+        <aside data-aos="fade-left">
+            <section class="order-detail__panel">
+                <h3 class="order-detail__panel-title"><i class="fa-solid fa-receipt"></i> Tóm tắt thanh toán</h3>
+                <div class="order-detail__sum-row"><span>Tạm tính</span><strong>@F(Model.TamTinh)đ</strong></div>
+                <div class="order-detail__sum-row"><span>Phí vận chuyển</span><strong class="@(Model.PhiShip > 0 ? "" : "txt-green")">@(Model.PhiShip > 0 ? F(Model.PhiShip) + "đ" : "Miễn phí")</strong></div>
+                @if (Model.GiamGia > 0)
+                {
+                    <div class="order-detail__sum-row"><span>Giảm giá</span><strong class="txt-red">-@F(Model.GiamGia)đ</strong></div>
+                }
+                <div class="order-detail__sum-total"><span>Tổng cộng</span><strong>@F(Model.TongTien)đ</strong></div>
+            </section>
+
+            <section class="order-detail__panel">
+                <h3 class="order-detail__panel-title"><i class="fa-solid fa-credit-card"></i> Phương thức</h3>
+                <div class="order-detail__info-row"><i class="fa-solid fa-money-bill-wave"></i><span class="order-detail__info-value">@PtLabel(Model.PhuongThucThanhToan)</span></div>
+                @if (coTheHuy)
+                {
+                    <form action="/don-hang/@Model.MaDonHang/huy" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn hàng này?')">
+                        <button type="submit" class="order-detail__cancel-btn"><i class="fa-solid fa-xmark"></i> Hủy đơn hàng</button>
+                    </form>
+                }
+            </section>
+
+            <a href="/don-hang" class="btn-outline w-100 mt-2 text-center"><span>← Về danh sách đơn</span></a>
+        </aside>
+    </div>
+</main>

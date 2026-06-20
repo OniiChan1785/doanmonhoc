@@ -1,0 +1,186 @@
+@model HomeViewModel
+@{
+    ViewData["Title"] = "YUKI Gaming Store - Đỉnh Cao Trải Nghiệm";
+}
+
+@* #region HERO *@
+<section class="hero-slider">
+    <div class="hero-slider__bg" id="heroBg"></div>
+    <div class="hero-slider__content">
+        <h1 id="heroTitle"></h1>
+        <p id="heroDesc"></p>
+        <a href="/products" class="btn-main"><span>Khám phá ngay</span></a>
+    </div>
+    <div class="hero-slider__track" id="heroTrack">
+        @if (Model.Banners.Any())
+        {
+            foreach (var banner in Model.Banners)
+            {
+                <div class="hero-card" data-title="@banner.TieuDe" data-desc="@banner.MoTa"
+                     style="background-image: url('@Asset(banner.HinhAnh)')"></div>
+            }
+        }
+        else
+        {
+            <div class="hero-card" data-title="Gaming Gear Đỉnh Cao"
+                 data-desc="Trang bị vũ khí — chinh phục mọi chiến trường"
+                 style="background-image: url('/assets/images/slider/1.jpg')"></div>
+        }
+    </div>
+    <div class="hero-nav"><button id="prevBtn">&#8249;</button><button id="nextBtn">&#8250;</button></div>
+</section>
+@* #endregion *@
+
+<main class="container-fluid main-wrap px-4 px-xl-5">
+    <div class="row g-4">
+
+        @* COL 1 — Sidebar *@
+        <aside class="col-lg-3">
+            <div class="m-panel mb-4" data-aos="fade-right">
+                <h5 class="m-panel__title">DANH MỤC SẢN PHẨM</h5>
+                <ul class="cat-menu list-unstyled m-0">
+                    @foreach (var dm in Model.Categories)
+                    {
+                        <li>
+                            <a href="/products?category=@dm.Slug" class="cat-menu__link">
+                                <span>@dm.Ten</span><i class="fa-solid fa-angle-right"></i>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </div>
+
+            <div class="m-panel mb-4" data-aos="fade-right" data-aos-delay="100">
+                <h5 class="m-panel__title">TOP BÁN CHẠY</h5>
+                <div class="top-list">
+                    @foreach (var sp in Model.TopSellers)
+                    {
+                        <a href="/products/@sp.Slug" class="top-card" style="text-decoration:none;color:inherit">
+                            <div class="top-card__img"><img src="@sp.MainImagePath()" alt="@sp.Ten"></div>
+                            <div class="top-card__info">
+                                <p class="top-card__name">@sp.Ten</p>
+                                <span class="top-card__price">@sp.FormattedPrice()</span>
+                            </div>
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <a href="/products?category=keyboard" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="200">
+                <img src="/assets/images/banners/keyboard-banner.jpg" alt="" class="ad-block__img">
+                <div class="ad-block__overlay">
+                    <span class="ad-block__tag">PROMOTION</span>
+                    <h6 class="ad-block__title">TUẦN LỄ LOGITECH G</h6>
+                    <p class="ad-block__sub">Giảm đến 40% phụ kiện</p>
+                </div>
+            </a>
+            <a href="/products?tag=sale" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="300">
+                <img src="/assets/images/banners/mouse-banner.jpg" alt="" class="ad-block__img">
+                <div class="ad-block__overlay">
+                    <span class="ad-block__tag">FLASH DEAL</span>
+                    <h6 class="ad-block__title">GIẢM 50% PHÍM CƠ</h6>
+                    <p class="ad-block__sub">Số lượng có hạn trong ngày</p>
+                </div>
+            </a>
+        </aside>
+
+        @* COL 2 — Sale + Featured *@
+        <section class="col-lg-9">
+
+            <div class="sale-box mb-4" data-aos="fade-up">
+                <div class="sale-box__header">
+                    <div class="sale-box__title"><i class="fa-solid fa-fire"></i> SALE TRONG NGÀY</div>
+                    <div class="sale-box__timer">
+                        <span id="timerH">02</span>:<span id="timerM">41</span>:<span id="timerS">15</span>
+                    </div>
+                    <div class="sale-box__nav">
+                        <button class="owl-prev-custom" id="salePrev"><i class="fa-solid fa-arrow-left"></i></button>
+                        <button class="owl-next-custom" id="saleNext"><i class="fa-solid fa-arrow-right"></i></button>
+                    </div>
+                </div>
+                <div class="sale-carousel owl-carousel">
+                    @foreach (var sp in Model.SaleProducts)
+                    {
+                        <a href="/products/@sp.Slug" class="deal-card">
+                            @if (sp.DiscountPercent() != null)
+                            {
+                                <span class="deal-card__badge">-@sp.DiscountPercent()%</span>
+                            }
+                            <div class="deal-card__img">
+                                <img src="@sp.MainImagePath()" alt="@sp.Ten">
+                                <span class="deal-card__sale-stamp">SALE</span>
+                            </div>
+                            <p class="deal-card__name">@sp.Ten</p>
+                            <span class="deal-card__price">@sp.FormattedPrice()</span>
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <div class="featured-grid" data-aos="fade-up" data-aos-delay="80">
+                @if (Model.FeaturedProducts.Any())
+                {
+                    foreach (var sp in Model.FeaturedProducts)
+                    {
+                        <article class="p-card">
+                            @if (sp.IsSale && sp.DiscountPercent() != null)
+                            {
+                                <span class="p-card__tag p-card__tag--sale">-@sp.DiscountPercent()%</span>
+                            }
+                            else if (sp.IsHot)
+                            {
+                                <span class="p-card__tag p-card__tag--hot">HOT</span>
+                            }
+                            <div class="p-card__media">
+                                <a href="/products/@sp.Slug"><img src="@sp.MainImagePath()" alt="@sp.Ten"></a>
+                                <button class="p-card__quick" data-product-id="@sp.Id"><i class="fa-solid fa-plus"></i> Chọn nhanh</button>
+                            </div>
+                            <div class="p-card__body">
+                                <span class="p-card__brand">@((sp.ThuongHieu?.Ten ?? "").ToUpper())</span>
+                                <h6 class="p-card__name">
+                                    <a href="/products/@sp.Slug" style="color:inherit;text-decoration:none">@sp.Ten</a>
+                                </h6>
+                                <p class="p-card__desc">@Limit(sp.MoTaNgan, 50)</p>
+                                <div class="p-card__bottom">
+                                    <div class="p-card__prices">
+                                        <span class="p-card__price">@sp.FormattedPrice()</span>
+                                        @if (sp.FormattedOldPrice() != null)
+                                        {
+                                            <del class="p-card__old">@sp.FormattedOldPrice()</del>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </article>
+                    }
+                }
+                else
+                {
+                    <div class="col-12 text-center py-5" style="grid-column: 1 / -1;">
+                        <p class="text-secondary mb-3">Chưa có sản phẩm nào.</p>
+                        <a href="/products" class="btn-outline"><span>Xem sản phẩm</span></a>
+                    </div>
+                }
+            </div>
+
+        </section>
+    </div>
+
+    @* Partners *@
+    <div class="partners mt-5" data-aos="fade-up">
+        <h5 class="partners__title">CÁC HÃNG HỢP TÁC</h5>
+        <div class="partners__row">
+            @for (int i = 1; i <= 12; i++)
+            {
+                var n = i.ToString("D2");
+                <div class="partners__item" data-aos="zoom-in" data-aos-delay="@((i - 1) * 60)">
+                    <img src="/assets/images/brands/brand-@(n).jpg" alt="">
+                </div>
+            }
+        </div>
+    </div>
+</main>
+
+@section Scripts {
+    <script>AOS.init({ duration: 700, once: true });</script>
+}
