@@ -37,6 +37,30 @@ public static class ViewHelpers
         return (int)Math.Round((double)((p.GiaGoc.Value - p.GiaBan) / p.GiaGoc.Value) * 100);
     }
 
+    public static string MainImagePath(this SanPham2nd p) => Asset(p.AnhChinh);
+
+    public static List<string> GalleryImages(this SanPham2nd p)
+    {
+        var images = new List<string>();
+        if (!string.IsNullOrWhiteSpace(p.AnhChinh)) images.Add(p.AnhChinh);
+        if (!string.IsNullOrWhiteSpace(p.AnhPhu))
+        {
+            images.AddRange(p.AnhPhu.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+        return images.Distinct().ToList();
+    }
+
+    public static string FormattedPrice(this SanPham2nd p) => Vnd(p.GiaBan);
+
+    public static string? FormattedOldPrice(this SanPham2nd p)
+        => (p.GiaGoc.HasValue && p.GiaGoc.Value > p.GiaBan) ? Vnd(p.GiaGoc.Value) : null;
+
+    public static int? DiscountPercent(this SanPham2nd p)
+    {
+        if (!p.GiaGoc.HasValue || p.GiaGoc.Value <= p.GiaBan) return null;
+        return (int)Math.Round((double)((p.GiaGoc.Value - p.GiaBan) / p.GiaGoc.Value) * 100);
+    }
+
     public static string Limit(string? s, int n)
     {
         if (string.IsNullOrEmpty(s)) return "";

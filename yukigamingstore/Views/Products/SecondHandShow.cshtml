@@ -1,0 +1,163 @@
+@model SecondHandProductDetailViewModel
+@{
+    var p = Model.Product;
+    ViewData["Title"] = p.Ten + " - YUKI Gaming Store";
+    var images = p.GalleryImages();
+    if (!images.Any()) images.Add("assets/images/library/logo.png");
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li><a href="/products-2nd">Sản phẩm 2ND</a></li>
+        <li><a href="/products-2nd?category=@p.DanhMucSlug">@p.DanhMucTen</a></li>
+        <li class="breadcrumb-bar__active">@p.Ten</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 detail-page second-detail">
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="detail-gallery">
+                @if (p.DiscountPercent() != null)
+                {
+                    <div class="detail-gallery__badge">-@p.DiscountPercent()%</div>
+                }
+                <div class="detail-gallery__main owl-carousel" id="galleryMain">
+                    @foreach (var img in images)
+                    {
+                        <div class="detail-gallery__slide"><img src="@Asset(img)" alt="@p.Ten"></div>
+                    }
+                </div>
+                <div class="detail-gallery__thumbs" id="galleryThumbs">
+                    @for (var i = 0; i < images.Count; i++)
+                    {
+                        <button class="detail-gallery__thumb @(i == 0 ? "is-active" : "")" data-idx="@i">
+                            <img src="@Asset(images[i])" alt="@p.Ten">
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="detail-info">
+                <span class="detail-info__brand">@(p.ThuongHieu ?? "YUKI 2ND")</span>
+                <h1 class="detail-info__title">@p.Ten</h1>
+                <p class="detail-info__subtitle">@p.MoTaNgan</p>
+
+                <div class="detail-info__rating">
+                    <div class="stars">
+                        @for (int i = 1; i <= 5; i++)
+                        {
+                            <i class="@(i <= Math.Round(p.DiemDanhGia) ? "fa-solid" : "fa-regular") fa-star"></i>
+                        }
+                    </div>
+                    <span class="detail-info__rating-text">@p.DiemDanhGia.ToString("0.0") (@p.SoLuongDanhGia đánh giá)</span>
+                </div>
+
+                <div class="detail-info__price-box">
+                    <span class="detail-info__price">@p.FormattedPrice()</span>
+                    @if (p.FormattedOldPrice() != null)
+                    {
+                        <del class="detail-info__old-price">@p.FormattedOldPrice()</del>
+                        <span class="detail-info__save">Tiết kiệm @Vnd((p.GiaGoc ?? 0) - p.GiaBan)</span>
+                    }
+                </div>
+
+                <div class="detail-info__stock">
+                    <i class="fa-solid fa-circle-check"></i>
+                    @(p.SoLuongTon > 0 ? "Còn hàng" : "Hết hàng")
+                    <span>(@p.SoLuongTon sản phẩm 2ND)</span>
+                </div>
+
+                <div class="detail-info__features">
+                    <div class="feature-chip"><i class="fa-solid fa-layer-group"></i> @p.DanhMucTen</div>
+                    <div class="feature-chip"><i class="fa-solid fa-shield-halved"></i> @(p.TinhTrang ?? "Đã kiểm tra")</div>
+                    <div class="feature-chip"><i class="fa-solid fa-eye"></i> @p.LuotXem lượt xem</div>
+                    @if (!string.IsNullOrWhiteSpace(p.Tag))
+                    {
+                        <div class="feature-chip"><i class="fa-solid fa-tag"></i> @p.Tag</div>
+                    }
+                </div>
+
+                <div class="second-detail__notice">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <span>Hàng 2ND có tình trạng thực tế theo ảnh. Shop đã kiểm tra ngoại hình và chức năng cơ bản trước khi đăng bán.</span>
+                </div>
+
+                <div class="detail-info__actions">
+                    <a class="detail-btn detail-btn--cart text-decoration-none" href="/lien-he">
+                        <i class="fa-solid fa-message"></i> Liên hệ mua sản phẩm
+                    </a>
+                    <a class="detail-btn detail-btn--buy text-decoration-none" href="/products-2nd">Quay lại kho 2ND</a>
+                </div>
+
+                <div class="detail-info__policies">
+                    <div class="policy-item"><i class="fa-solid fa-magnifying-glass"></i><span>Ảnh thật từ kho 2ND</span></div>
+                    <div class="policy-item"><i class="fa-solid fa-screwdriver-wrench"></i><span>Đã test chức năng cơ bản</span></div>
+                    <div class="policy-item"><i class="fa-solid fa-handshake"></i><span>Tư vấn tình trạng trước khi mua</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(p.MoTaDayDu))
+    {
+        <section class="review-section mt-5" data-aos="fade-up">
+            <h3 class="review-section__title"><i class="fa-solid fa-circle-info"></i> Mô tả sản phẩm 2ND</h3>
+            <p class="review-card__text mb-0">@p.MoTaDayDu</p>
+        </section>
+    }
+
+    @if (Model.Related.Any())
+    {
+        <section class="related-section mt-5 mb-5" data-aos="fade-up">
+            <h3 class="related-section__title"><i class="fa-solid fa-layer-group"></i> Sản phẩm 2ND tương tự</h3>
+            <div class="second-related-grid">
+                @foreach (var item in Model.Related)
+                {
+                    <a href="/products-2nd/@item.Slug" class="second-related-card">
+                        <img src="@item.MainImagePath()" alt="@item.Ten">
+                        <span>@item.DanhMucTen</span>
+                        <strong>@item.Ten</strong>
+                        <em>@item.FormattedPrice()</em>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+</main>
+
+@section Styles {
+    <style>
+        .second-detail__notice { display: flex; gap: 10px; margin: 20px 0; padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.04); color: var(--text-muted); }
+        .second-detail__notice i { color: var(--red); margin-top: 3px; }
+        .second-related-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+        .second-related-card { display: block; border: 1px solid rgba(255,255,255,.08); background: var(--bg-card); border-radius: 8px; overflow: hidden; text-decoration: none; color: inherit; transition: transform .2s, border-color .2s; }
+        .second-related-card:hover { transform: translateY(-4px); border-color: rgba(255,0,60,.45); }
+        .second-related-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: #fff; padding: 10px; }
+        .second-related-card span { display: block; padding: 12px 12px 0; color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+        .second-related-card strong { display: block; padding: 5px 12px 0; min-height: 48px; color: #fff; font-size: 14px; line-height: 1.35; }
+        .second-related-card em { display: block; padding: 8px 12px 14px; color: var(--red); font-style: normal; font-family: var(--font-h); font-weight: 900; }
+        @@media (max-width: 900px) { .second-related-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    </style>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var thumbs = document.querySelectorAll('.detail-gallery__thumb');
+            thumbs.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    thumbs.forEach(function (b) { b.classList.remove('is-active'); });
+                    btn.classList.add('is-active');
+                    var idx = parseInt(btn.dataset.idx) || 0;
+                    var carousel = $('#galleryMain');
+                    if (carousel && carousel.trigger) carousel.trigger('to.owl.carousel', [idx, 250, true]);
+                });
+            });
+            if (window.AOS) AOS.init({ duration: 700, once: true });
+        })();
+    </script>
+}

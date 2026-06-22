@@ -6,104 +6,321 @@
     var brands = (List<ThuongHieu>)ViewBag.Brands;
     var imagePath = (string)(ViewBag.ImagePath ?? "");
     var isEdit = Model.Id > 0;
+    var variants = (List<YukiGamingStore.Controllers.AdminController.ProductVariantInput>)(ViewBag.Variants ?? new List<YukiGamingStore.Controllers.AdminController.ProductVariantInput>());
+    var images = Model.HinhAnhs?.OrderByDescending(x => x.IsMain).ThenBy(x => x.ThuTu).ToList() ?? new List<HinhAnhSanPham>();
 }
 
 <h1 class="admin-page-title">@ViewBag.FormTitle</h1>
-<p class="admin-page-sub">Nhập thông tin sản phẩm theo mô hình MVC: Controller nhận form, Model lưu DB, View hiển thị form.</p>
+<p class="admin-page-sub">
+    <a href="/admin/san-pham" class="admin-table__muted">Sản phẩm</a> /
+    @(isEdit ? Model.Ten : "Thêm mới") - form MVC dựng theo giao diện quản trị PHP cũ.
+</p>
 
-<form class="admin-panel" method="post" action="@ViewBag.FormAction">
-    <div class="admin-form-grid">
-        <div class="admin-field">
-            <label class="admin-field__label">Tên sản phẩm</label>
-            <input class="admin-field__input" name="Ten" value="@Model.Ten" required />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Slug</label>
-            <input class="admin-field__input" name="Slug" value="@Model.Slug" placeholder="vd: ban-phim-2nd" />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Danh mục</label>
-            <select class="admin-field__select" name="DanhMucId" required>
-                @foreach (var c in categories)
-                {
-                    <option value="@c.Id" selected="@(Model.DanhMucId == c.Id)">@c.Ten</option>
-                }
-            </select>
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Thương hiệu</label>
-            <select class="admin-field__select" name="ThuongHieuId">
-                <option value="">Không chọn</option>
-                @foreach (var b in brands)
-                {
-                    <option value="@b.Id" selected="@(Model.ThuongHieuId == b.Id)">@b.Ten</option>
-                }
-            </select>
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Giá bán</label>
-            <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="0" required />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Giá gốc</label>
-            <input class="admin-field__input" type="number" name="GiaGoc" value="@Model.GiaGoc?.ToString("0")" min="0" />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Số lượng tồn</label>
-            <input class="admin-field__input" type="number" name="SoLuongTon" value="@Model.SoLuongTon" min="0" />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Điểm đánh giá</label>
-            <input class="admin-field__input" type="number" name="DiemDanhGia" value="@Model.DiemDanhGia.ToString("0.0")" min="0" max="5" step="0.1" />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Số lượt đánh giá</label>
-            <input class="admin-field__input" type="number" name="SoLuongDanhGia" value="@Model.SoLuongDanhGia" min="0" />
-        </div>
-        <div class="admin-field">
-            <label class="admin-field__label">Ảnh chính</label>
-            <input class="admin-field__input" name="imagePath" value="@imagePath" placeholder="assets/images/library/example.jpg" />
-            <small class="admin-table__muted">Dùng đường dẫn trong wwwroot, ví dụ: assets/images/library/logo.png</small>
-        </div>
-    </div>
+<form method="post" action="@ViewBag.FormAction" enctype="multipart/form-data" class="admin-form-grid product-form">
+    <div>
+        <div class="admin-panel mb-3">
+            <h3 class="admin-panel__title mb-3">Thông tin cơ bản</h3>
+            <div class="admin-field">
+                <label class="admin-field__label">Tên sản phẩm</label>
+                <input class="admin-field__input" name="Ten" value="@Model.Ten" required />
+            </div>
 
-    <div class="admin-field">
-        <label class="admin-field__label">Mô tả ngắn</label>
-        <textarea class="admin-field__textarea" name="MoTaNgan">@Model.MoTaNgan</textarea>
-    </div>
-    <div class="admin-field">
-        <label class="admin-field__label">Mô tả đầy đủ</label>
-        <textarea class="admin-field__textarea" name="MoTaDayDu">@Model.MoTaDayDu</textarea>
-    </div>
+            <div class="admin-field__row">
+                <div class="admin-field">
+                    <label class="admin-field__label">Slug (tự sinh nếu trống)</label>
+                    <input class="admin-field__input" name="Slug" value="@Model.Slug" placeholder="vd: chuot-gaming-2nd" />
+                </div>
+                <div class="admin-field">
+                    <label class="admin-field__label">Thương hiệu</label>
+                    <select class="admin-field__select" name="ThuongHieuId">
+                        <option value="">- Không -</option>
+                        @foreach (var b in brands)
+                        {
+                            <option value="@b.Id" selected="@(Model.ThuongHieuId == b.Id)">@b.Ten</option>
+                        }
+                    </select>
+                </div>
+            </div>
 
-    <div class="perm-panel">
-        <div class="perm-panel__head">
-            <div>
-                <div class="perm-panel__title"><i class="fa-solid fa-sliders"></i> Trạng thái hiển thị</div>
-                <div class="perm-panel__sub">Các checkbox này được bind về thuộc tính bool của Model.</div>
+            <div class="admin-field">
+                <label class="admin-field__label">Mô tả ngắn</label>
+                <textarea class="admin-field__textarea" name="MoTaNgan">@Model.MoTaNgan</textarea>
+            </div>
+            <div class="admin-field">
+                <label class="admin-field__label">Mô tả chi tiết</label>
+                <textarea class="admin-field__textarea" name="MoTaDayDu" rows="6">@Model.MoTaDayDu</textarea>
             </div>
         </div>
-        <div class="perm-grid">
-            <label class="perm-item @(Model.IsActive ? "is-on" : "")">
-                <span class="perm-item__ico"><i class="fa-solid fa-eye"></i></span>
-                <span class="perm-item__label">Đang bán</span>
-                <span class="perm-switch"><input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /><span class="perm-switch__slider"></span></span>
-            </label>
-            <label class="perm-item @(Model.IsHot ? "is-on" : "")">
-                <span class="perm-item__ico"><i class="fa-solid fa-fire"></i></span>
-                <span class="perm-item__label">Sản phẩm hot</span>
-                <span class="perm-switch"><input type="checkbox" name="IsHot" value="true" checked="@Model.IsHot" /><span class="perm-switch__slider"></span></span>
-            </label>
-            <label class="perm-item @(Model.IsSale ? "is-on" : "")">
-                <span class="perm-item__ico"><i class="fa-solid fa-tag"></i></span>
-                <span class="perm-item__label">Đang sale</span>
-                <span class="perm-switch"><input type="checkbox" name="IsSale" value="true" checked="@Model.IsSale" /><span class="perm-switch__slider"></span></span>
-            </label>
+
+        <div class="admin-panel mb-3">
+            <h3 class="admin-panel__title mb-3">Hình ảnh sản phẩm</h3>
+
+            @if (images.Any())
+            {
+                <div class="product-image-list">
+                    @foreach (var img in images)
+                    {
+                        <label class="product-image-tile">
+                            <img src="/@img.DuongDan.TrimStart('/')" alt="@Model.Ten" />
+                            @if (img.IsMain)
+                            {
+                                <span class="product-image-tile__main">Chính</span>
+                            }
+                            <span class="product-image-tile__remove">
+                                <input type="checkbox" name="xoaAnh" value="@img.Id" title="Xóa ảnh này" />
+                            </span>
+                        </label>
+                    }
+                </div>
+                <p class="admin-table__muted small mb-3">Tick ô góc phải mỗi ảnh để xóa khi lưu.</p>
+            }
+
+            <div class="admin-field">
+                <label class="admin-field__label">Ảnh chính bằng đường dẫn</label>
+                <input class="admin-field__input" name="imagePath" value="@imagePath" placeholder="assets/images/products/2nd/mice2nd/akitsu/ak1.jpg" />
+                <small class="admin-table__muted">Có thể dùng đường dẫn ảnh trong wwwroot, hoặc upload thêm ảnh bên dưới.</small>
+            </div>
+
+            <div class="admin-field">
+                <label class="admin-field__label">Thêm ảnh sản phẩm</label>
+                <div id="imgDropzone" class="img-dropzone">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <p><strong>Kéo & thả ảnh vào đây</strong><br><span>hoặc bấm để chọn nhiều ảnh</span></p>
+                    <input type="file" name="hinhAnh" id="imgInput" multiple accept="image/*" hidden />
+                </div>
+                <div id="imgPreview" class="img-preview"></div>
+            </div>
         </div>
     </div>
 
-    <div class="admin-form__actions">
-        <a class="admin-btn admin-btn--ghost" href="/admin/san-pham">Quay lại</a>
-        <button class="admin-btn admin-btn--primary" type="submit">@(isEdit ? "Cập nhật sản phẩm" : "Thêm sản phẩm")</button>
+    <div>
+        <div class="admin-panel mb-3">
+            <h3 class="admin-panel__title mb-3">Giá & Kho</h3>
+            <div class="admin-field">
+                <label class="admin-field__label">Giá bán (đ)</label>
+                <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="0" required />
+            </div>
+            <div class="admin-field">
+                <label class="admin-field__label">Giá gốc - gạch ngang (đ)</label>
+                <input class="admin-field__input" type="number" name="GiaGoc" value="@Model.GiaGoc?.ToString("0")" min="0" />
+            </div>
+            <div class="admin-field">
+                <label class="admin-field__label">Số lượng tồn</label>
+                <input class="admin-field__input" type="number" name="SoLuongTon" value="@Model.SoLuongTon" min="0" required />
+            </div>
+            <div class="admin-field__row">
+                <div class="admin-field">
+                    <label class="admin-field__label">Điểm đánh giá</label>
+                    <input class="admin-field__input" type="number" name="DiemDanhGia" value="@Model.DiemDanhGia.ToString("0.0")" min="0" max="5" step="0.1" />
+                </div>
+                <div class="admin-field">
+                    <label class="admin-field__label">Số lượt đánh giá</label>
+                    <input class="admin-field__input" type="number" name="SoLuongDanhGia" value="@Model.SoLuongDanhGia" min="0" />
+                </div>
+            </div>
+        </div>
+
+        <div class="admin-panel mb-3">
+            <h3 class="admin-panel__title mb-2">Biến thể màu sắc</h3>
+            <p class="admin-table__muted small mb-3">Dùng cho sản phẩm nhiều màu. Khách sẽ chọn màu khi đặt hàng.</p>
+
+            <div class="variant-list__head">
+                <span style="flex:0 0 38px">Màu</span>
+                <span style="flex:1">Tên màu</span>
+                <span style="flex:0 0 90px">Ảnh</span>
+                <span style="flex:0 0 90px">Chênh giá</span>
+                <span style="flex:0 0 64px">Tồn</span>
+                <span style="flex:0 0 44px">Hiện</span>
+                <span style="flex:0 0 30px"></span>
+            </div>
+
+            <div id="variantRows">
+                @for (var i = 0; i < variants.Count; i++)
+                {
+                    var bt = variants[i];
+                    <div class="variant-row" data-variant-row>
+                        <input type="hidden" name="variants[@i].Id" value="@bt.Id" />
+                        <input type="color" name="variants[@i].MaHex" value="@(string.IsNullOrWhiteSpace(bt.MaHex) ? "#1a1a1a" : bt.MaHex)" class="variant-row__color" />
+                        <input type="text" name="variants[@i].TenBienThe" value="@bt.TenBienThe" placeholder="VD: Đen, Trắng, Bạc..." class="admin-field__input variant-row__name" />
+                        <select name="variants[@i].HinhAnhId" class="admin-field__select variant-row__img">
+                            <option value="">- Ảnh -</option>
+                            @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
+                            {
+                                <option value="@images[imgIndex].Id" selected="@(bt.HinhAnhId == images[imgIndex].Id)">Ảnh @(imgIndex + 1)</option>
+                            }
+                        </select>
+                        <input type="number" name="variants[@i].GiaChenhLech" value="@bt.GiaChenhLech.ToString("0")" class="admin-field__input variant-row__price" />
+                        <input type="number" name="variants[@i].SoLuongTon" value="@bt.SoLuongTon" min="0" class="admin-field__input variant-row__stock" />
+                        <label class="variant-row__active"><input type="checkbox" name="variants[@i].IsActive" value="true" checked="@bt.IsActive" /></label>
+                        <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
+                    </div>
+                }
+            </div>
+
+            <button type="button" class="admin-btn admin-btn--ghost mt-2" id="addVariantBtn"><i class="fa-solid fa-plus"></i> Thêm màu</button>
+
+            <template id="variantTpl">
+                <div class="variant-row" data-variant-row>
+                    <input type="hidden" name="variants[__IDX__].Id" value="" />
+                    <input type="color" name="variants[__IDX__].MaHex" value="#1a1a1a" class="variant-row__color" />
+                    <input type="text" name="variants[__IDX__].TenBienThe" value="" placeholder="VD: Đen, Trắng, Bạc..." class="admin-field__input variant-row__name" />
+                    <select name="variants[__IDX__].HinhAnhId" class="admin-field__select variant-row__img">
+                        <option value="">- Ảnh -</option>
+                        @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
+                        {
+                            <option value="@images[imgIndex].Id">Ảnh @(imgIndex + 1)</option>
+                        }
+                    </select>
+                    <input type="number" name="variants[__IDX__].GiaChenhLech" value="0" class="admin-field__input variant-row__price" />
+                    <input type="number" name="variants[__IDX__].SoLuongTon" value="0" min="0" class="admin-field__input variant-row__stock" />
+                    <label class="variant-row__active"><input type="checkbox" name="variants[__IDX__].IsActive" value="true" checked /></label>
+                    <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
+                </div>
+            </template>
+        </div>
+
+        <div class="admin-panel mb-3">
+            <h3 class="admin-panel__title mb-3">Phân loại & Trạng thái</h3>
+            <div class="admin-field">
+                <label class="admin-field__label">Danh mục</label>
+                <select class="admin-field__select" name="DanhMucId" required>
+                    <option value="">- Chọn -</option>
+                    @foreach (var c in categories)
+                    {
+                        <option value="@c.Id" selected="@(Model.DanhMucId == c.Id)">@c.Ten</option>
+                    }
+                </select>
+            </div>
+            <div class="perm-grid product-status-grid">
+                <label class="perm-item @(Model.IsActive ? "is-on" : "")">
+                    <span class="perm-item__ico"><i class="fa-solid fa-eye"></i></span>
+                    <span class="perm-item__label">Hiển thị</span>
+                    <span class="perm-switch"><input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /><span class="perm-switch__slider"></span></span>
+                </label>
+                <label class="perm-item @(Model.IsHot ? "is-on" : "")">
+                    <span class="perm-item__ico"><i class="fa-solid fa-fire"></i></span>
+                    <span class="perm-item__label">Sản phẩm HOT</span>
+                    <span class="perm-switch"><input type="checkbox" name="IsHot" value="true" checked="@Model.IsHot" /><span class="perm-switch__slider"></span></span>
+                </label>
+                <label class="perm-item @(Model.IsSale ? "is-on" : "")">
+                    <span class="perm-item__ico"><i class="fa-solid fa-tag"></i></span>
+                    <span class="perm-item__label">Đang SALE</span>
+                    <span class="perm-switch"><input type="checkbox" name="IsSale" value="true" checked="@Model.IsSale" /><span class="perm-switch__slider"></span></span>
+                </label>
+            </div>
+        </div>
+
+        <div class="admin-form__actions product-form__actions">
+            <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> @(isEdit ? "Cập nhật sản phẩm" : "Lưu sản phẩm")</button>
+            <a class="admin-btn admin-btn--ghost" href="/admin/san-pham">Hủy</a>
+        </div>
     </div>
 </form>
+
+@section Styles {
+    <style>
+        .product-form { align-items: start; }
+        .product-image-list, .img-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        .product-image-tile, .img-preview__item { position: relative; width: 84px; height: 84px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); background: #fff; }
+        .product-image-tile img, .img-preview__item img { width: 100%; height: 100%; object-fit: contain; }
+        .product-image-tile__main { position: absolute; top: 2px; left: 2px; background: var(--red); color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 3px; }
+        .product-image-tile__remove, .img-preview__rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.72); color: #fff; border-radius: 4px; }
+        .product-image-tile__remove { padding: 2px 4px; }
+        .img-dropzone { border: 2px dashed rgba(255,255,255,.18); border-radius: 10px; padding: 24px 16px; text-align: center; cursor: pointer; transition: .2s; color: var(--text-muted); }
+        .img-dropzone:hover, .img-dropzone.is-drag { border-color: var(--red); background: rgba(255,0,60,.06); color: #fff; }
+        .img-dropzone i { font-size: 1.7rem; color: var(--red); }
+        .img-dropzone p { margin: 8px 0 0; font-size: .85rem; }
+        .img-dropzone span { font-size: .78rem; opacity: .7; }
+        .img-preview { margin-top: 10px; }
+        .img-preview__rm { width: 20px; height: 20px; border: 0; cursor: pointer; line-height: 18px; font-size: 14px; padding: 0; }
+        .variant-list__head { display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; font-size: .72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+        .variant-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .variant-row__color { flex: 0 0 38px; width: 38px; height: 38px; padding: 2px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: transparent; cursor: pointer; }
+        .variant-row__name { flex: 1; margin: 0; }
+        .variant-row__img { flex: 0 0 90px; margin: 0; padding: 6px; }
+        .variant-row__price { flex: 0 0 90px; margin: 0; }
+        .variant-row__stock { flex: 0 0 64px; margin: 0; }
+        .variant-row__active { flex: 0 0 44px; display: flex; justify-content: center; align-items: center; margin: 0; }
+        .variant-row__rm { flex: 0 0 30px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: rgba(255,0,60,.14); color: var(--red); cursor: pointer; font-size: 20px; line-height: 1; transition: .15s; }
+        .variant-row__rm:hover { background: var(--red); color: #fff; }
+        .product-status-grid { grid-template-columns: 1fr; gap: 10px; }
+        .product-form__actions { justify-content: flex-end; }
+        @@media (max-width: 900px) {
+            .variant-list__head { display: none; }
+            .variant-row { flex-wrap: wrap; padding: 10px; border: 1px solid var(--admin-line); border-radius: 8px; }
+            .variant-row__name { flex: 1 1 170px; }
+            .variant-row__img, .variant-row__price, .variant-row__stock { flex: 1 1 120px; }
+        }
+    </style>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var dz = document.getElementById('imgDropzone');
+            var input = document.getElementById('imgInput');
+            var preview = document.getElementById('imgPreview');
+            if (!dz || !input || !preview) return;
+            var store = new DataTransfer();
+
+            function render() {
+                preview.innerHTML = '';
+                Array.from(store.files).forEach(function (file, idx) {
+                    var item = document.createElement('div');
+                    item.className = 'img-preview__item';
+                    item.innerHTML = '<img src="' + URL.createObjectURL(file) + '" alt=""><button type="button" class="img-preview__rm" data-idx="' + idx + '">&times;</button>';
+                    preview.appendChild(item);
+                });
+            }
+
+            function addFiles(files) {
+                Array.from(files).forEach(function (file) {
+                    if (file.type.indexOf('image/') === 0) store.items.add(file);
+                });
+                input.files = store.files;
+                render();
+            }
+
+            dz.addEventListener('click', function () { input.click(); });
+            input.addEventListener('change', function () { addFiles(input.files); });
+            ['dragover', 'dragenter'].forEach(function (ev) {
+                dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('is-drag'); });
+            });
+            ['dragleave', 'dragend'].forEach(function (ev) {
+                dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('is-drag'); });
+            });
+            dz.addEventListener('drop', function (e) {
+                e.preventDefault();
+                dz.classList.remove('is-drag');
+                addFiles(e.dataTransfer.files);
+            });
+            preview.addEventListener('click', function (e) {
+                var btn = e.target.closest('.img-preview__rm');
+                if (!btn) return;
+                var idx = parseInt(btn.dataset.idx);
+                var next = new DataTransfer();
+                Array.from(store.files).forEach(function (file, i) { if (i !== idx) next.items.add(file); });
+                store = next;
+                input.files = store.files;
+                render();
+            });
+        })();
+
+        (function () {
+            var rows = document.getElementById('variantRows');
+            var addBtn = document.getElementById('addVariantBtn');
+            var tpl = document.getElementById('variantTpl');
+            if (!rows || !addBtn || !tpl) return;
+            var nextIdx = rows.querySelectorAll('[data-variant-row]').length;
+
+            addBtn.addEventListener('click', function () {
+                rows.insertAdjacentHTML('beforeend', tpl.innerHTML.replace(/__IDX__/g, nextIdx++));
+            });
+
+            rows.addEventListener('click', function (e) {
+                var rm = e.target.closest('[data-rm-variant]');
+                if (rm) rm.closest('[data-variant-row]')?.remove();
+            });
+        })();
+    </script>
+}

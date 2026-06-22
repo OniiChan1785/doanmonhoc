@@ -13,6 +13,7 @@ public class YukiDbContext : DbContext
     public DbSet<DanhMuc> DanhMucs => Set<DanhMuc>();
     public DbSet<ThuongHieu> ThuongHieus => Set<ThuongHieu>();
     public DbSet<SanPham> SanPhams => Set<SanPham>();
+    public DbSet<SanPham2nd> SanPham2nds => Set<SanPham2nd>();
     public DbSet<HinhAnhSanPham> HinhAnhSanPhams => Set<HinhAnhSanPham>();
     public DbSet<BienTheSanPham> BienTheSanPhams => Set<BienTheSanPham>();
     public DbSet<ThongSoSanPham> ThongSoSanPhams => Set<ThongSoSanPham>();

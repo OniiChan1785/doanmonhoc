@@ -1,0 +1,212 @@
+@model SecondHandProductListViewModel
+@{
+    ViewData["Title"] = "Sản phẩm 2ND - YUKI Gaming Store";
+    var f = Model.Filters;
+    var catIcons = new Dictionary<string, string> {
+        ["keyboard2nd"] = "fa-keyboard", ["mice2nd"] = "fa-computer-mouse",
+        ["mousepad2nd"] = "fa-grip", ["accessory2nd"] = "fa-plug"
+    };
+    var allParams = new Dictionary<string, string?> {
+        ["q"] = f.Q, ["category"] = f.Category, ["brand"] = f.Brand,
+        ["price_min"] = f.PriceMin?.ToString(), ["price_max"] = f.PriceMax?.ToString(),
+        ["sort"] = f.Sort == "default" ? null : f.Sort
+    };
+    string BuildUrl(params (string k, string? v)[] over)
+    {
+        var d = new Dictionary<string, string?>(allParams);
+        foreach (var o in over) d[o.k] = o.v;
+        var qs = string.Join("&", d.Where(x => !string.IsNullOrEmpty(x.Value))
+            .Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value!)}"));
+        return "/products-2nd" + (qs.Length > 0 ? "?" + qs : "");
+    }
+    var priceRanges = new[] {
+        ("Tất cả mức giá", (long?)null, (long?)null),
+        ("Dưới 1 triệu", (long?)null, (long?)1000000),
+        ("1 - 3 triệu", (long?)1000000, (long?)3000000),
+        ("3 - 5 triệu", (long?)3000000, (long?)5000000),
+        ("Trên 5 triệu", (long?)5000000, (long?)null),
+    };
+}
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Sản phẩm 2ND</li>
+    </ol>
+</nav>
+
+<main class="shop container-fluid px-4 px-xl-5">
+    <header class="shop__head" data-aos="fade-up">
+        <h1 class="shop__title">Kho Sản Phẩm 2ND</h1>
+        <p class="shop__sub">Chuột, bàn phím, lót chuột và phụ kiện 2ND được tuyển chọn cho game thủ muốn tối ưu chi phí.</p>
+        <div class="second-hand-chips">
+            <span>Đã kiểm tra ngoại hình</span>
+            <span>Giá mềm hơn hàng mới</span>
+            <span>Phù hợp setup học tập và gaming</span>
+        </div>
+    </header>
+
+    <section class="second-hand-section" data-aos="fade-up">
+        <div class="second-hand-head">
+            <div>
+                <span class="second-hand-eyebrow">Mới thêm vào kho</span>
+                <h2>Sản phẩm 2ND nổi bật</h2>
+            </div>
+        </div>
+        <div class="second-hand-grid">
+            @foreach (var item in Model.Featured)
+            {
+                <a class="second-hand-card" href="/products-2nd/@item.Slug">
+                    <div class="second-hand-card__media">
+                        <span class="second-hand-card__tag">@item.Tag</span>
+                        <img src="@item.MainImagePath()" alt="@item.Ten" />
+                    </div>
+                    <div class="second-hand-card__body">
+                        <span>@item.DanhMucTen</span>
+                        <h3>@item.Ten</h3>
+                        <div class="second-hand-card__foot">
+                            <strong>@item.FormattedPrice()</strong>
+                            <small>2ND</small>
+                        </div>
+                    </div>
+                </a>
+            }
+        </div>
+    </section>
+
+    <div class="row g-4">
+        <aside class="col-lg-3" data-aos="fade-right">
+            <div class="shop-filter">
+                <h5 class="shop-filter__title"><i class="fa-solid fa-filter"></i> Danh mục 2ND</h5>
+                <ul class="shop-filter__cats list-unstyled">
+                    <li>
+                        <a class="shop-cat @(string.IsNullOrEmpty(f.Category) ? "is-active" : "")" href="@BuildUrl(("category", null))">
+                            Tất cả <span>@Model.TotalAllProducts</span>
+                        </a>
+                    </li>
+                    @foreach (var c in Model.Categories)
+                    {
+                        var ico = !string.IsNullOrEmpty(c.Icon) ? c.Icon : (catIcons.TryGetValue(c.Slug, out var m) ? m : "fa-layer-group");
+                        <li>
+                            <a class="shop-cat @(f.Category == c.Slug ? "is-active" : "")" href="@BuildUrl(("category", c.Slug))">
+                                <i class="fa-solid @ico"></i> @c.Ten <span>@c.Count</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+
+                <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng giá</h5>
+                <ul class="shop-filter__cats list-unstyled">
+                    @foreach (var r in priceRanges)
+                    {
+                        var active = f.PriceMin == r.Item2 && f.PriceMax == r.Item3;
+                        <li>
+                            <a class="shop-cat @(active ? "is-active" : "")"
+                               href="@BuildUrl(("price_min", r.Item2?.ToString()), ("price_max", r.Item3?.ToString()))">@r.Item1</a>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </aside>
+
+        <section class="col-lg-9" data-aos="fade-up" data-aos-delay="60">
+            <form method="GET" action="/products-2nd" class="shop-toolbar">
+                @if (!string.IsNullOrEmpty(f.Q)) { <input type="hidden" name="q" value="@f.Q"> }
+                @if (!string.IsNullOrEmpty(f.Category)) { <input type="hidden" name="category" value="@f.Category"> }
+                @if (!string.IsNullOrEmpty(f.Brand)) { <input type="hidden" name="brand" value="@f.Brand"> }
+                @if (f.PriceMin.HasValue) { <input type="hidden" name="price_min" value="@f.PriceMin"> }
+                @if (f.PriceMax.HasValue) { <input type="hidden" name="price_max" value="@f.PriceMax"> }
+                <span class="shop-toolbar__count">Hiển thị <strong>@Model.Products.TotalItems</strong> sản phẩm 2ND</span>
+                <div class="shop-toolbar__sort">
+                    <i class="fa-solid fa-arrow-down-wide-short"></i>
+                    <select name="sort" onchange="this.form.submit()">
+                        <option value="default" selected="@(f.Sort == "default")">Mặc định</option>
+                        <option value="price-asc" selected="@(f.Sort == "price-asc")">Giá: Thấp đến cao</option>
+                        <option value="price-desc" selected="@(f.Sort == "price-desc")">Giá: Cao đến thấp</option>
+                        <option value="name" selected="@(f.Sort == "name")">Tên A đến Z</option>
+                        <option value="rating" selected="@(f.Sort == "rating")">Đánh giá cao</option>
+                        <option value="newest" selected="@(f.Sort == "newest")">Mới nhất</option>
+                    </select>
+                </div>
+            </form>
+
+            @if (Model.Products.Items.Any())
+            {
+                <div class="shop-grid">
+                    @foreach (var p in Model.Products.Items)
+                    {
+                        <a href="/products-2nd/@p.Slug" class="p-card store-link-card second-product-card" data-cat="@p.DanhMucSlug" data-price="@((long)p.GiaBan)" data-name="@p.Ten">
+                            @if (p.DiscountPercent() != null)
+                            {
+                                <span class="p-card__tag p-card__tag--sale">-@p.DiscountPercent()%</span>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(p.Tag))
+                            {
+                                <span class="p-card__tag p-card__tag--hot">@p.Tag</span>
+                            }
+                            <div class="p-card__img">
+                                <img src="@p.MainImagePath()" alt="@p.Ten">
+                                <span class="p-card__quick"><i class="fa-solid fa-eye"></i> Chi tiết</span>
+                            </div>
+                            <div class="p-card__body">
+                                <span class="p-card__brand">@(p.ThuongHieu ?? "YUKI 2ND")</span>
+                                <h6 class="p-card__name">@p.Ten</h6>
+                                <p class="p-card__desc">@Limit(p.MoTaNgan, 64)</p>
+                                <div class="p-card__meta">@p.DanhMucTen · @p.DiemDanhGia.ToString("0.0") sao</div>
+                                <div class="p-card__bottom">
+                                    <div>
+                                        <span class="p-card__price">@p.FormattedPrice()</span>
+                                        @if (p.FormattedOldPrice() != null)
+                                        {
+                                            <del class="p-card__old">@p.FormattedOldPrice()</del>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="shop-empty is-show">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <strong>Không tìm thấy sản phẩm 2ND</strong>
+                    <span>Thử chọn danh mục hoặc mức giá khác.</span>
+                </div>
+            }
+        </section>
+    </div>
+</main>
+
+@section Styles {
+    <style>
+        .second-hand-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+        .second-hand-chips span { border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--text-muted); border-radius: 999px; padding: 8px 13px; font-size: 13px; font-weight: 700; }
+        .second-hand-section { margin-bottom: 34px; padding: 22px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.025); border-radius: 8px; }
+        .second-hand-head { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+        .second-hand-eyebrow { color: var(--red); font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px; }
+        .second-hand-head h2 { margin: 4px 0 0; font-family: var(--font-h); font-size: 26px; font-weight: 900; letter-spacing: 1px; }
+        .second-hand-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+        .second-hand-card { display: block; color: inherit; text-decoration: none; overflow: hidden; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: var(--bg-card); transition: transform .2s, border-color .2s; }
+        .second-hand-card:hover { transform: translateY(-4px); border-color: rgba(255,0,60,.45); }
+        .second-hand-card__media { position: relative; aspect-ratio: 1 / 1; background: #fff; display: grid; place-items: center; }
+        .second-hand-card__media img { width: 100%; height: 100%; object-fit: contain; padding: 10px; }
+        .second-hand-card__tag { position: absolute; top: 10px; left: 10px; z-index: 2; background: var(--red); color: #fff; border-radius: 999px; padding: 5px 9px; font-size: 11px; font-weight: 900; }
+        .second-hand-card__body { padding: 13px; }
+        .second-hand-card__body span { display: block; color: var(--text-dim); font-family: var(--font-h); font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; margin-bottom: 6px; }
+        .second-hand-card__body h3 { min-height: 42px; margin: 0; color: #fff; font-size: 14px; line-height: 1.45; font-weight: 800; }
+        .second-hand-card__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; }
+        .second-hand-card__foot strong { color: var(--red); font-family: var(--font-h); font-size: 16px; }
+        .second-hand-card__foot small { color: var(--cyber-cyan); border: 1px solid rgba(0,255,255,.25); border-radius: 999px; padding: 3px 7px; font-weight: 800; }
+        @@media (max-width: 1200px) { .second-hand-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @@media (max-width: 768px) {
+            .second-hand-section { padding: 16px; }
+            .second-hand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+    </style>
+}
+
+@section Scripts {
+    <script>AOS.init({ duration: 700, once: true });</script>
+}

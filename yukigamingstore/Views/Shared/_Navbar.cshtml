@@ -1,4 +1,4 @@
-@{
+﻿@{
     var path = (Context.Request.Path.Value ?? "/").ToLower();
     string Active(string p) => (p == "/" ? path == "/" : path.StartsWith(p)) ? "navbar__link--active" : "";
     var isAuth = User.Identity?.IsAuthenticated == true;
@@ -6,7 +6,7 @@
     var uInitial = string.IsNullOrEmpty(hoTen) ? "U" : hoTen.Substring(0, 1).ToUpper();
     var isAdmin = User.IsInRole("admin");
 }
-@* Thanh điều hướng chính + user menu *@
+@* Thanh Ä‘iá»u hÆ°á»›ng chÃ­nh + user menu *@
 <nav class="navbar" id="mainNav">
     <div class="navbar__container">
         <a href="/" class="navbar__logo"><span class="navbar__logo-yuki">YUKI</span> GAMING</a>
@@ -16,36 +16,36 @@
                 <li class="navbar__item navbar__has-drop">
                     <a href="/" class="navbar__link @Active("/")">Gaming Gear <i class="fa-solid fa-angle-down navbar__caret"></i></a>
                     <div class="navbar__dropdown">
-                        <a href="/products?category=keyboard" class="navbar__drop-link"><i class="fa-solid fa-keyboard"></i> Bàn Phím Cơ</a>
-                        <a href="/products?category=mice" class="navbar__drop-link"><i class="fa-solid fa-computer-mouse"></i> Chuột Gaming</a>
-                        <a href="/products?category=accessory" class="navbar__drop-link"><i class="fa-solid fa-headphones"></i> Phụ Kiện</a>
-                        <a href="/products?category=mousepad" class="navbar__drop-link"><i class="fa-solid fa-grip"></i> Lót Chuột</a>
+                        <a href="/products?category=keyboard" class="navbar__drop-link"><i class="fa-solid fa-keyboard"></i> BÃ n PhÃ­m CÆ¡</a>
+                        <a href="/products?category=mice" class="navbar__drop-link"><i class="fa-solid fa-computer-mouse"></i> Chuá»™t Gaming</a>
+                        <a href="/products?category=accessory" class="navbar__drop-link"><i class="fa-solid fa-headphones"></i> Phá»¥ Kiá»‡n</a>
+                        <a href="/products?category=mousepad" class="navbar__drop-link"><i class="fa-solid fa-grip"></i> LÃ³t Chuá»™t</a>
                     </div>
                 </li>
-                <li><a href="/products" class="navbar__link @Active("/products")">Sản phẩm 2ND</a></li>
-                <li><a href="/gioi-thieu" class="navbar__link @Active("/gioi-thieu")">Giới thiệu về chúng tôi</a></li>
-                <li><a href="/lien-he" class="navbar__link @Active("/lien-he")">Liên hệ</a></li>
+                <li><a href="/products-2nd" class="navbar__link @Active("/products-2nd")">Sản phẩm 2ND</a></li>
+                <li><a href="/gioi-thieu" class="navbar__link @Active("/gioi-thieu")">Giá»›i thiá»‡u vá» chÃºng tÃ´i</a></li>
+                <li><a href="/lien-he" class="navbar__link @Active("/lien-he")">LiÃªn há»‡</a></li>
             </ul>
             <div class="navbar__actions">
-                <button type="button" class="navbar__icon-btn navbar__icon-btn--btn" id="openSearchBtn" aria-label="Tìm kiếm">
+                <button type="button" class="navbar__icon-btn navbar__icon-btn--btn" id="openSearchBtn" aria-label="TÃ¬m kiáº¿m">
                     <i class="fa-solid fa-magnifying-glass"></i>
                 </button>
 
-                @* MỚI: Chuông thông báo (đặt cạnh tìm kiếm/giỏ hàng) *@
+                @* Má»šI: ChuÃ´ng thÃ´ng bÃ¡o (Ä‘áº·t cáº¡nh tÃ¬m kiáº¿m/giá» hÃ ng) *@
                 <div class="notif-menu" id="notifMenu">
-                    <button type="button" class="navbar__icon-btn navbar__icon-btn--btn notif-menu__trigger" aria-label="Thông báo">
+                    <button type="button" class="navbar__icon-btn navbar__icon-btn--btn notif-menu__trigger" aria-label="ThÃ´ng bÃ¡o">
                         <i class="fa-solid fa-bell"></i>
                         <span class="navbar__badge" id="notifBadge">0</span>
                     </button>
                     <div class="notif-menu__panel">
-                        <div class="notif-menu__head">Thông báo</div>
+                        <div class="notif-menu__head">ThÃ´ng bÃ¡o</div>
                         <div class="notif-menu__list" id="notifList">
-                            <p class="notif-menu__empty">Chưa có thông báo nào.</p>
+                            <p class="notif-menu__empty">ChÆ°a cÃ³ thÃ´ng bÃ¡o nÃ o.</p>
                         </div>
                     </div>
                 </div>
 
-                <button type="button" class="navbar__icon-btn navbar__icon-btn--btn" id="openCartBtn" aria-label="Giỏ hàng">
+                <button type="button" class="navbar__icon-btn navbar__icon-btn--btn" id="openCartBtn" aria-label="Giá» hÃ ng">
                     <i class="fa-solid fa-cart-shopping"></i>
                     <span class="navbar__badge" id="cartBadge">0</span>
                 </button>
@@ -53,7 +53,7 @@
                 @if (isAuth)
                 {
                     <div class="user-menu" id="userMenu">
-                        <button type="button" class="navbar__icon-btn user-menu__trigger" aria-label="Tài khoản">
+                        <button type="button" class="navbar__icon-btn user-menu__trigger" aria-label="TÃ i khoáº£n">
                             <span class="user-menu__avatar">@uInitial</span>
                         </button>
                         <div class="user-menu__panel">
@@ -61,28 +61,28 @@
                                 <span class="user-menu__avatar user-menu__avatar--lg">@uInitial</span>
                                 <div class="user-menu__head-info">
                                     <div class="user-menu__name">@hoTen</div>
-                                    <div class="user-menu__rank"><i class="fa-solid fa-bolt"></i> Game thủ YUKI</div>
+                                    <div class="user-menu__rank"><i class="fa-solid fa-bolt"></i> Game thá»§ YUKI</div>
                                 </div>
                             </div>
-                            <a href="/nguoi-dung" class="user-menu__profile-btn"><i class="fa-solid fa-id-badge"></i> Xem trang cá nhân</a>
+                            <a href="/nguoi-dung" class="user-menu__profile-btn"><i class="fa-solid fa-id-badge"></i> Xem trang cÃ¡ nhÃ¢n</a>
                             <div class="user-menu__divider"></div>
-                            <a href="/don-hang" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-box-archive"></i></span> Đơn hàng của tôi <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
-                            <a href="/nguoi-dung?tab=wishlist" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-heart"></i></span> Sản phẩm yêu thích <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
+                            <a href="/don-hang" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-box-archive"></i></span> ÄÆ¡n hÃ ng cá»§a tÃ´i <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
+                            <a href="/nguoi-dung?tab=wishlist" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-heart"></i></span> Sáº£n pháº©m yÃªu thÃ­ch <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
                             @if (isAdmin)
                             {
-                                <a href="/admin" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-gauge-high"></i></span> Trang quản trị <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
+                                <a href="/admin" class="user-menu__item"><span class="user-menu__ico"><i class="fa-solid fa-gauge-high"></i></span> Trang quáº£n trá»‹ <i class="fa-solid fa-chevron-right user-menu__arr"></i></a>
                             }
                             <div class="user-menu__divider"></div>
                             <form action="/dang-xuat" method="POST">
-                                <button type="submit" class="user-menu__item user-menu__item--logout w-100 border-0 bg-transparent text-start"><span class="user-menu__ico"><i class="fa-solid fa-right-from-bracket"></i></span> Đăng xuất</button>
+                                <button type="submit" class="user-menu__item user-menu__item--logout w-100 border-0 bg-transparent text-start"><span class="user-menu__ico"><i class="fa-solid fa-right-from-bracket"></i></span> ÄÄƒng xuáº¥t</button>
                             </form>
-                            <div class="user-menu__foot">YUKI Gaming Store · v2.0</div>
+                            <div class="user-menu__foot">YUKI Gaming Store Â· v2.0</div>
                         </div>
                     </div>
                 }
                 else
                 {
-                    <a href="/dang-nhap" class="navbar__icon-btn" aria-label="Đăng nhập"><i class="fa-regular fa-user"></i></a>
+                    <a href="/dang-nhap" class="navbar__icon-btn" aria-label="ÄÄƒng nháº­p"><i class="fa-regular fa-user"></i></a>
                 }
             </div>
         </div>

@@ -49,3 +49,18 @@ public class ProductDetailViewModel
     public bool IsWishlisted { get; set; }
     public int WishlistId { get; set; }
 }
+
+public class SecondHandProductListViewModel
+{
+    public PagedList<SanPham2nd> Products { get; set; } = new();
+    public List<CatCount> Categories { get; set; } = new();
+    public int TotalAllProducts { get; set; }
+    public ProductFilters Filters { get; set; } = new();
+    public List<SanPham2nd> Featured { get; set; } = new();
+}
+
+public class SecondHandProductDetailViewModel
+{
+    public SanPham2nd Product { get; set; } = null!;
+    public List<SanPham2nd> Related { get; set; } = new();
+}

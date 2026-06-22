@@ -10,7 +10,12 @@ namespace YukiGamingStore.Controllers;
 public class AdminController : Controller
 {
     private readonly YukiDbContext _db;
-    public AdminController(YukiDbContext db) => _db = db;
+    private readonly IWebHostEnvironment _env;
+    public AdminController(YukiDbContext db, IWebHostEnvironment env)
+    {
+        _db = db;
+        _env = env;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index()
@@ -68,7 +73,7 @@ public class AdminController : Controller
 
     [HttpPost("san-pham")]
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> StoreSanPham(SanPham input, string? imagePath)
+    public async Task<IActionResult> StoreSanPham(SanPham input, string? imagePath, List<IFormFile>? hinhAnh, List<ProductVariantInput>? variants)
     {
         if (!ModelState.IsValid)
         {
@@ -76,6 +81,7 @@ public class AdminController : Controller
             ViewBag.FormAction = "/admin/san-pham";
             ViewBag.FormTitle = "Thêm sản phẩm";
             ViewBag.ImagePath = imagePath ?? "";
+            ViewBag.Variants = variants ?? new List<ProductVariantInput>();
             return View("SanPhamForm", input);
         }
 
@@ -86,6 +92,8 @@ public class AdminController : Controller
         _db.SanPhams.Add(input);
         await _db.SaveChangesAsync();
         await UpsertMainImage(input.Id, imagePath);
+        await StoreUploadedImages(input.Id, hinhAnh);
+        await SaveProductVariants(input.Id, variants);
         TempData["AdminMsg"] = "Đã thêm sản phẩm mới.";
         return Redirect("/admin/san-pham");
     }
@@ -93,20 +101,39 @@ public class AdminController : Controller
     [HttpGet("san-pham/{id:long}/sua")]
     public async Task<IActionResult> SanPhamEdit(long id)
     {
-        var item = await _db.SanPhams.Include(x => x.HinhAnhs).FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        var item = await _db.SanPhams
+            .Include(x => x.HinhAnhs)
+            .Include(x => x.BienThes)
+            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
         if (item == null) return NotFound();
         await LoadProductFormData();
         ViewBag.FormAction = $"/admin/san-pham/{id}";
         ViewBag.FormTitle = "Sửa sản phẩm";
         ViewBag.ImagePath = item.HinhAnhs.OrderByDescending(x => x.IsMain).ThenBy(x => x.ThuTu).FirstOrDefault()?.DuongDan ?? "";
+        ViewBag.Variants = item.BienThes
+            .OrderBy(x => x.Id)
+            .Select(x => new ProductVariantInput
+            {
+                Id = x.Id,
+                TenBienThe = x.TenBienThe,
+                MaHex = x.MaHex,
+                HinhAnhId = x.HinhAnhId,
+                GiaChenhLech = x.GiaChenhLech,
+                SoLuongTon = x.SoLuongTon,
+                IsActive = x.IsActive
+            })
+            .ToList();
         return View("SanPhamForm", item);
     }
 
     [HttpPost("san-pham/{id:long}")]
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath)
+    public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath, List<IFormFile>? hinhAnh, List<long>? xoaAnh, List<ProductVariantInput>? variants)
     {
-        var item = await _db.SanPhams.Include(x => x.HinhAnhs).FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        var item = await _db.SanPhams
+            .Include(x => x.HinhAnhs)
+            .Include(x => x.BienThes)
+            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
         if (item == null) return NotFound();
 
         item.DanhMucId = input.DanhMucId;
@@ -125,7 +152,10 @@ public class AdminController : Controller
         item.IsActive = input.IsActive;
         item.NgayCapNhat = DateTime.Now;
 
+        await DeleteProductImages(item, xoaAnh);
         await UpsertMainImage(item.Id, imagePath);
+        await StoreUploadedImages(item.Id, hinhAnh);
+        await SaveProductVariants(item.Id, variants);
         await _db.SaveChangesAsync();
         TempData["AdminMsg"] = "Đã cập nhật sản phẩm.";
         return Redirect("/admin/san-pham");
@@ -366,6 +396,88 @@ public class AdminController : Controller
         await _db.SaveChangesAsync();
     }
 
+    private async Task StoreUploadedImages(long productId, List<IFormFile>? files)
+    {
+        if (files == null || files.Count == 0) return;
+
+        var uploadDir = Path.Combine(_env.WebRootPath, "uploads", "products");
+        Directory.CreateDirectory(uploadDir);
+        var hasMain = await _db.HinhAnhSanPhams.AnyAsync(x => x.SanPhamId == productId && x.IsMain);
+        var nextOrder = await _db.HinhAnhSanPhams
+            .Where(x => x.SanPhamId == productId)
+            .Select(x => (int?)x.ThuTu)
+            .MaxAsync() ?? 0;
+
+        foreach (var file in files.Where(x => x.Length > 0 && x.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+        {
+            var ext = Path.GetExtension(file.FileName);
+            var fileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{Guid.NewGuid():N}{ext}";
+            var absolutePath = Path.Combine(uploadDir, fileName);
+            await using (var stream = System.IO.File.Create(absolutePath))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            _db.HinhAnhSanPhams.Add(new HinhAnhSanPham
+            {
+                SanPhamId = productId,
+                DuongDan = $"uploads/products/{fileName}",
+                IsMain = !hasMain,
+                ThuTu = ++nextOrder
+            });
+            hasMain = true;
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task DeleteProductImages(SanPham product, List<long>? imageIds)
+    {
+        if (imageIds == null || imageIds.Count == 0) return;
+
+        var deleting = product.HinhAnhs.Where(x => imageIds.Contains(x.Id)).ToList();
+        foreach (var image in deleting)
+        {
+            var path = Path.Combine(_env.WebRootPath, image.DuongDan.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            _db.HinhAnhSanPhams.Remove(image);
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task SaveProductVariants(long productId, List<ProductVariantInput>? variants)
+    {
+        variants ??= new List<ProductVariantInput>();
+        var existing = await _db.BienTheSanPhams.Where(x => x.SanPhamId == productId).ToListAsync();
+        var submitted = variants.Where(x => !string.IsNullOrWhiteSpace(x.TenBienThe)).ToList();
+        var submittedIds = submitted.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToHashSet();
+
+        foreach (var variant in existing.Where(x => !submittedIds.Contains(x.Id)).ToList())
+        {
+            _db.BienTheSanPhams.Remove(variant);
+        }
+
+        foreach (var input in submitted)
+        {
+            var item = input.Id.HasValue ? existing.FirstOrDefault(x => x.Id == input.Id.Value) : null;
+            if (item == null)
+            {
+                item = new BienTheSanPham { SanPhamId = productId };
+                _db.BienTheSanPhams.Add(item);
+            }
+
+            item.TenBienThe = input.TenBienThe!.Trim();
+            item.MaHex = string.IsNullOrWhiteSpace(input.MaHex) ? "#1a1a1a" : input.MaHex;
+            item.HinhAnhId = input.HinhAnhId;
+            item.GiaChenhLech = input.GiaChenhLech;
+            item.SoLuongTon = input.SoLuongTon;
+            item.IsActive = input.IsActive;
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
     private static string NormalizeSlug(string? slug, string fallback)
     {
         slug = string.IsNullOrWhiteSpace(slug) ? fallback : slug;
@@ -375,4 +487,15 @@ public class AdminController : Controller
     }
 
     public record RevenuePoint(string Label, decimal Amount, int Orders);
+
+    public class ProductVariantInput
+    {
+        public long? Id { get; set; }
+        public string? TenBienThe { get; set; }
+        public string? MaHex { get; set; }
+        public long? HinhAnhId { get; set; }
+        public decimal GiaChenhLech { get; set; }
+        public int SoLuongTon { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
 }
