@@ -1,0 +1,109 @@
+@model SanPham
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = ViewBag.FormTitle ?? "Sản phẩm";
+    var categories = (List<DanhMuc>)ViewBag.Categories;
+    var brands = (List<ThuongHieu>)ViewBag.Brands;
+    var imagePath = (string)(ViewBag.ImagePath ?? "");
+    var isEdit = Model.Id > 0;
+}
+
+<h1 class="admin-page-title">@ViewBag.FormTitle</h1>
+<p class="admin-page-sub">Nhập thông tin sản phẩm theo mô hình MVC: Controller nhận form, Model lưu DB, View hiển thị form.</p>
+
+<form class="admin-panel" method="post" action="@ViewBag.FormAction">
+    <div class="admin-form-grid">
+        <div class="admin-field">
+            <label class="admin-field__label">Tên sản phẩm</label>
+            <input class="admin-field__input" name="Ten" value="@Model.Ten" required />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Slug</label>
+            <input class="admin-field__input" name="Slug" value="@Model.Slug" placeholder="vd: ban-phim-2nd" />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Danh mục</label>
+            <select class="admin-field__select" name="DanhMucId" required>
+                @foreach (var c in categories)
+                {
+                    <option value="@c.Id" selected="@(Model.DanhMucId == c.Id)">@c.Ten</option>
+                }
+            </select>
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Thương hiệu</label>
+            <select class="admin-field__select" name="ThuongHieuId">
+                <option value="">Không chọn</option>
+                @foreach (var b in brands)
+                {
+                    <option value="@b.Id" selected="@(Model.ThuongHieuId == b.Id)">@b.Ten</option>
+                }
+            </select>
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Giá bán</label>
+            <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="0" required />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Giá gốc</label>
+            <input class="admin-field__input" type="number" name="GiaGoc" value="@Model.GiaGoc?.ToString("0")" min="0" />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Số lượng tồn</label>
+            <input class="admin-field__input" type="number" name="SoLuongTon" value="@Model.SoLuongTon" min="0" />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Điểm đánh giá</label>
+            <input class="admin-field__input" type="number" name="DiemDanhGia" value="@Model.DiemDanhGia.ToString("0.0")" min="0" max="5" step="0.1" />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Số lượt đánh giá</label>
+            <input class="admin-field__input" type="number" name="SoLuongDanhGia" value="@Model.SoLuongDanhGia" min="0" />
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Ảnh chính</label>
+            <input class="admin-field__input" name="imagePath" value="@imagePath" placeholder="assets/images/library/example.jpg" />
+            <small class="admin-table__muted">Dùng đường dẫn trong wwwroot, ví dụ: assets/images/library/logo.png</small>
+        </div>
+    </div>
+
+    <div class="admin-field">
+        <label class="admin-field__label">Mô tả ngắn</label>
+        <textarea class="admin-field__textarea" name="MoTaNgan">@Model.MoTaNgan</textarea>
+    </div>
+    <div class="admin-field">
+        <label class="admin-field__label">Mô tả đầy đủ</label>
+        <textarea class="admin-field__textarea" name="MoTaDayDu">@Model.MoTaDayDu</textarea>
+    </div>
+
+    <div class="perm-panel">
+        <div class="perm-panel__head">
+            <div>
+                <div class="perm-panel__title"><i class="fa-solid fa-sliders"></i> Trạng thái hiển thị</div>
+                <div class="perm-panel__sub">Các checkbox này được bind về thuộc tính bool của Model.</div>
+            </div>
+        </div>
+        <div class="perm-grid">
+            <label class="perm-item @(Model.IsActive ? "is-on" : "")">
+                <span class="perm-item__ico"><i class="fa-solid fa-eye"></i></span>
+                <span class="perm-item__label">Đang bán</span>
+                <span class="perm-switch"><input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /><span class="perm-switch__slider"></span></span>
+            </label>
+            <label class="perm-item @(Model.IsHot ? "is-on" : "")">
+                <span class="perm-item__ico"><i class="fa-solid fa-fire"></i></span>
+                <span class="perm-item__label">Sản phẩm hot</span>
+                <span class="perm-switch"><input type="checkbox" name="IsHot" value="true" checked="@Model.IsHot" /><span class="perm-switch__slider"></span></span>
+            </label>
+            <label class="perm-item @(Model.IsSale ? "is-on" : "")">
+                <span class="perm-item__ico"><i class="fa-solid fa-tag"></i></span>
+                <span class="perm-item__label">Đang sale</span>
+                <span class="perm-switch"><input type="checkbox" name="IsSale" value="true" checked="@Model.IsSale" /><span class="perm-switch__slider"></span></span>
+            </label>
+        </div>
+    </div>
+
+    <div class="admin-form__actions">
+        <a class="admin-btn admin-btn--ghost" href="/admin/san-pham">Quay lại</a>
+        <button class="admin-btn admin-btn--primary" type="submit">@(isEdit ? "Cập nhật sản phẩm" : "Thêm sản phẩm")</button>
+    </div>
+</form>

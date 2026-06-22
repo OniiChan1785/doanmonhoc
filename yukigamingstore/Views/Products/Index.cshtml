@@ -1,6 +1,6 @@
 @model ProductListViewModel
 @{
-    ViewData["Title"] = "Sản Phẩm - YUKI Gaming Store";
+    ViewData["Title"] = "Sản phẩm 2ND - YUKI Gaming Store";
     var f = Model.Filters;
     var catIcons = new Dictionary<string, string> {
         ["keyboard"] = "fa-keyboard", ["mice"] = "fa-computer-mouse",
@@ -31,20 +31,25 @@
 <nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
     <ol class="breadcrumb-bar__list">
         <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
-        <li class="breadcrumb-bar__active">Sản phẩm</li>
+        <li class="breadcrumb-bar__active">Sản phẩm 2ND</li>
     </ol>
 </nav>
 
 <main class="shop container-fluid px-4 px-xl-5">
     <header class="shop__head" data-aos="fade-up">
-        <h1 class="shop__title">Kho Vũ Khí Gaming</h1>
-        <p class="shop__sub">Chuột, bàn phím, lót chuột & phụ kiện chính hãng — tuyển chọn cho game thủ.</p>
+        <h1 class="shop__title">Kho Sản Phẩm 2ND</h1>
+        <p class="shop__sub">Chuột, bàn phím, lót chuột và phụ kiện 2ND được tuyển chọn cho game thủ muốn tối ưu chi phí.</p>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+            <span class="admin-badge admin-badge--done">Đã kiểm tra ngoại hình</span>
+            <span class="admin-badge admin-badge--pending">Giá mềm hơn hàng mới</span>
+            <span class="admin-badge admin-badge--prep">Phù hợp setup học tập và gaming</span>
+        </div>
     </header>
 
     <div class="row g-4">
         <aside class="col-lg-3" data-aos="fade-right">
             <div class="shop-filter">
-                <h5 class="shop-filter__title"><i class="fa-solid fa-filter"></i> Danh Mục</h5>
+                <h5 class="shop-filter__title"><i class="fa-solid fa-filter"></i> Danh mục 2ND</h5>
                 <ul class="shop-filter__cats list-unstyled">
                     <li>
                         <a class="shop-cat @(string.IsNullOrEmpty(f.Category) ? "is-active" : "")" href="@BuildUrl(("category", null))">
@@ -62,7 +67,7 @@
                     }
                 </ul>
 
-                <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng Giá</h5>
+                <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng giá</h5>
                 <ul class="shop-filter__cats list-unstyled">
                     @foreach (var r in priceRanges)
                     {
@@ -76,7 +81,7 @@
 
                 <div class="shop-filter__promo">
                     <i class="fa-solid fa-gift"></i>
-                    <p>Nhập mã <strong>YUKISALE</strong> giảm 10% toàn bộ đơn hàng!</p>
+                    <p>Gợi ý: chọn hàng 2ND theo nhu cầu, ưu tiên sản phẩm còn tồn kho và đánh giá cao.</p>
                 </div>
             </div>
         </aside>
@@ -88,7 +93,7 @@
                 @if (!string.IsNullOrEmpty(f.Brand)) { <input type="hidden" name="brand" value="@f.Brand"> }
                 @if (f.PriceMin.HasValue) { <input type="hidden" name="price_min" value="@f.PriceMin"> }
                 @if (f.PriceMax.HasValue) { <input type="hidden" name="price_max" value="@f.PriceMax"> }
-                <span class="shop-toolbar__count">Hiển thị <strong>@Model.Products.TotalItems</strong> sản phẩm</span>
+                <span class="shop-toolbar__count">Hiển thị <strong>@Model.Products.TotalItems</strong> sản phẩm 2ND</span>
                 <div class="shop-toolbar__sort">
                     <i class="fa-solid fa-arrow-down-wide-short"></i>
                     <select name="sort" onchange="this.form.submit()">
@@ -137,7 +142,7 @@
             {
                 <div class="shop-empty is-show">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <strong>Không tìm thấy sản phẩm</strong>
+                    <strong>Không tìm thấy sản phẩm 2ND</strong>
                     <span>Thử chọn danh mục hoặc mức giá khác.</span>
                 </div>
             }
@@ -145,6 +150,9 @@
     </div>
 </main>
 
+@section Styles {
+    <link rel="stylesheet" href="~/assets/css/admin.css">
+}
 @section Scripts {
     <script>AOS.init({ duration: 700, once: true });</script>
 }

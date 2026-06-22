@@ -3,26 +3,74 @@
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Quản lý sản phẩm";
 }
+
 <h1 class="admin-page-title">Quản lý sản phẩm</h1>
 <p class="admin-page-sub">Theo dõi tồn kho, trạng thái hiển thị và giá bán.</p>
-<form class="admin-panel mb-4" method="get"><div class="admin-field__row"><input class="admin-field__input" name="q" value="@ViewBag.Query" placeholder="Tìm tên hoặc slug sản phẩm" /><button class="admin-btn admin-btn--primary">Tìm kiếm</button></div></form>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+
+<div class="admin-panel mb-4">
+    <form method="get" class="admin-field__row mb-0">
+        <input class="admin-field__input" name="q" value="@ViewBag.Query" placeholder="Tìm tên hoặc slug sản phẩm" />
+        <button class="admin-btn admin-btn--primary">Tìm kiếm</button>
+        <a class="admin-btn admin-btn--ghost" href="/admin/san-pham/them"><i class="fa-solid fa-plus"></i> Thêm sản phẩm</a>
+    </form>
+</div>
+
 <div class="admin-table-wrap">
     <table class="admin-table">
-        <thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Giá</th><th>Tồn</th><th>Trạng thái</th><th></th></tr></thead>
+        <thead>
+            <tr>
+                <th>Sản phẩm</th>
+                <th>Danh mục</th>
+                <th>Giá</th>
+                <th>Tồn</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+            </tr>
+        </thead>
         <tbody>
         @foreach (var p in Model)
         {
-            var img = p.HinhAnhs.FirstOrDefault()?.DuongDan ?? "/assets/images/library/logo.png";
+            var img = Asset(p.HinhAnhs.OrderByDescending(x => x.IsMain).ThenBy(x => x.ThuTu).FirstOrDefault()?.DuongDan);
             <tr class="admin-table__row">
-                <td><div class="admin-table__product"><img class="admin-table__thumb" src="@img" /><div><div class="admin-table__name">@p.Ten</div><div class="admin-table__muted">@p.Slug</div></div></div></td>
+                <td>
+                    <div class="admin-table__product">
+                        <img class="admin-table__thumb" src="@img" alt="@p.Ten" />
+                        <div>
+                            <div class="admin-table__name">@p.Ten</div>
+                            <div class="admin-table__muted">@p.Slug</div>
+                        </div>
+                    </div>
+                </td>
                 <td>@(p.DanhMuc?.Ten ?? "-")</td>
                 <td class="admin-table__price">@Vnd(p.GiaBan)</td>
                 <td>@p.SoLuongTon</td>
-                <td><span class="admin-badge @(p.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(p.IsActive ? "Đang bán" : "Đã ẩn")</span></td>
-                <td><form method="post" action="/admin/san-pham/@p.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(p.IsActive ? "Ẩn" : "Hiện")</button></form></td>
+                <td>
+                    <span class="admin-badge @(p.IsActive ? "admin-badge--done" : "admin-badge--cancel")">
+                        @(p.IsActive ? "Đang bán" : "Đã ẩn")
+                    </span>
+                </td>
+                <td>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham/@p.Id/sua">
+                            <i class="fa-solid fa-pen"></i> Sửa
+                        </a>
+                        <form method="post" action="/admin/san-pham/@p.Id/trang-thai">
+                            <button class="admin-btn admin-btn--sm admin-btn--ghost">@(p.IsActive ? "Ẩn" : "Hiện")</button>
+                        </form>
+                        <form method="post" action="/admin/san-pham/@p.Id/xoa" onsubmit="return confirm('Xóa sản phẩm này khỏi danh sách?')">
+                            <button class="admin-btn admin-btn--sm admin-btn--ghost admin-icon-btn--danger">
+                                <i class="fa-solid fa-trash"></i> Xóa
+                            </button>
+                        </form>
+                    </div>
+                </td>
             </tr>
         }
         </tbody>
     </table>
 </div>
-

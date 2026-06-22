@@ -56,6 +56,97 @@ public class AdminController : Controller
         return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
     }
 
+    [HttpGet("san-pham/them")]
+    public async Task<IActionResult> SanPhamCreate()
+    {
+        await LoadProductFormData();
+        ViewBag.FormAction = "/admin/san-pham";
+        ViewBag.FormTitle = "Thêm sản phẩm";
+        ViewBag.ImagePath = "";
+        return View("SanPhamForm", new SanPham { IsActive = true, IsHot = false, IsSale = false, NgayTao = DateTime.Now });
+    }
+
+    [HttpPost("san-pham")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> StoreSanPham(SanPham input, string? imagePath)
+    {
+        if (!ModelState.IsValid)
+        {
+            await LoadProductFormData();
+            ViewBag.FormAction = "/admin/san-pham";
+            ViewBag.FormTitle = "Thêm sản phẩm";
+            ViewBag.ImagePath = imagePath ?? "";
+            return View("SanPhamForm", input);
+        }
+
+        input.Id = 0;
+        input.Slug = NormalizeSlug(input.Slug, input.Ten);
+        input.NgayTao = DateTime.Now;
+        input.NgayCapNhat = DateTime.Now;
+        _db.SanPhams.Add(input);
+        await _db.SaveChangesAsync();
+        await UpsertMainImage(input.Id, imagePath);
+        TempData["AdminMsg"] = "Đã thêm sản phẩm mới.";
+        return Redirect("/admin/san-pham");
+    }
+
+    [HttpGet("san-pham/{id:long}/sua")]
+    public async Task<IActionResult> SanPhamEdit(long id)
+    {
+        var item = await _db.SanPhams.Include(x => x.HinhAnhs).FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (item == null) return NotFound();
+        await LoadProductFormData();
+        ViewBag.FormAction = $"/admin/san-pham/{id}";
+        ViewBag.FormTitle = "Sửa sản phẩm";
+        ViewBag.ImagePath = item.HinhAnhs.OrderByDescending(x => x.IsMain).ThenBy(x => x.ThuTu).FirstOrDefault()?.DuongDan ?? "";
+        return View("SanPhamForm", item);
+    }
+
+    [HttpPost("san-pham/{id:long}")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath)
+    {
+        var item = await _db.SanPhams.Include(x => x.HinhAnhs).FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (item == null) return NotFound();
+
+        item.DanhMucId = input.DanhMucId;
+        item.ThuongHieuId = input.ThuongHieuId;
+        item.Ten = input.Ten;
+        item.Slug = NormalizeSlug(input.Slug, input.Ten);
+        item.MoTaNgan = input.MoTaNgan;
+        item.MoTaDayDu = input.MoTaDayDu;
+        item.GiaBan = input.GiaBan;
+        item.GiaGoc = input.GiaGoc;
+        item.SoLuongTon = input.SoLuongTon;
+        item.DiemDanhGia = input.DiemDanhGia;
+        item.SoLuongDanhGia = input.SoLuongDanhGia;
+        item.IsHot = input.IsHot;
+        item.IsSale = input.IsSale;
+        item.IsActive = input.IsActive;
+        item.NgayCapNhat = DateTime.Now;
+
+        await UpsertMainImage(item.Id, imagePath);
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã cập nhật sản phẩm.";
+        return Redirect("/admin/san-pham");
+    }
+
+    [HttpPost("san-pham/{id:long}/xoa")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> DeleteSanPham(long id)
+    {
+        var item = await _db.SanPhams.FindAsync(id);
+        if (item != null)
+        {
+            item.DeletedAt = DateTime.Now;
+            item.IsActive = false;
+            item.NgayCapNhat = DateTime.Now;
+            await _db.SaveChangesAsync();
+            TempData["AdminMsg"] = "Đã xóa sản phẩm khỏi danh sách.";
+        }
+        return Redirect("/admin/san-pham");
+    }
+
     [HttpPost("san-pham/{id}/trang-thai")]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> ToggleSanPham(long id)
@@ -246,6 +337,41 @@ public class AdminController : Controller
                 return new RevenuePoint(day.ToString("dd/MM"), dayOrders.Sum(x => x.TongTien), dayOrders.Count);
             })
             .ToList();
+    }
+
+    private async Task LoadProductFormData()
+    {
+        ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ThenBy(x => x.Ten).ToListAsync();
+        ViewBag.Brands = await _db.ThuongHieus.Where(x => x.IsActive).OrderBy(x => x.Ten).ToListAsync();
+    }
+
+    private async Task UpsertMainImage(long productId, string? imagePath)
+    {
+        imagePath = imagePath?.Trim().TrimStart('/');
+        if (string.IsNullOrWhiteSpace(imagePath)) return;
+
+        var image = await _db.HinhAnhSanPhams
+            .OrderByDescending(x => x.IsMain)
+            .ThenBy(x => x.ThuTu)
+            .FirstOrDefaultAsync(x => x.SanPhamId == productId);
+        if (image == null)
+        {
+            _db.HinhAnhSanPhams.Add(new HinhAnhSanPham { SanPhamId = productId, DuongDan = imagePath, IsMain = true, ThuTu = 1 });
+        }
+        else
+        {
+            image.DuongDan = imagePath;
+            image.IsMain = true;
+        }
+        await _db.SaveChangesAsync();
+    }
+
+    private static string NormalizeSlug(string? slug, string fallback)
+    {
+        slug = string.IsNullOrWhiteSpace(slug) ? fallback : slug;
+        slug = slug.Trim().ToLowerInvariant();
+        var chars = slug.Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray();
+        return string.Join("-", new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
     }
 
     public record RevenuePoint(string Label, decimal Amount, int Orders);
