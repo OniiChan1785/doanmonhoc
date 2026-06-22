@@ -1,0 +1,33 @@
+@model DonHang
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Đơn hàng " + Model.MaDonHang;
+}
+<h1 class="admin-page-title">Đơn hàng @Model.MaDonHang</h1>
+<p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @Model.DiaChiGiaoHang</p>
+<div class="admin-grid-2">
+    <section class="admin-table-wrap">
+        <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Chi tiết sản phẩm</h2></div>
+        <table class="admin-table"><thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>
+        @foreach (var c in Model.ChiTiets)
+        {
+            <tr class="admin-table__row"><td>@c.TenSanPham</td><td>@c.SoLuong</td><td>@Vnd(c.DonGia)</td><td class="admin-table__price">@Vnd(c.ThanhTien)</td></tr>
+        }
+        </tbody></table>
+    </section>
+    <section class="admin-panel">
+        <h2 class="admin-panel__title mb-3">Cập nhật trạng thái</h2>
+        <form method="post" action="/admin/don-hang/@Model.Id/trang-thai">
+            <div class="admin-field"><label class="admin-field__label">Trạng thái</label><select class="admin-field__select" name="trangThai">
+                <option value="cho_xac_nhan" selected="@(Model.TrangThaiDonHang == "cho_xac_nhan")">Chờ xác nhận</option>
+                <option value="dang_chuan_bi" selected="@(Model.TrangThaiDonHang == "dang_chuan_bi")">Đang chuẩn bị</option>
+                <option value="dang_giao" selected="@(Model.TrangThaiDonHang == "dang_giao")">Đang giao</option>
+                <option value="da_giao" selected="@(Model.TrangThaiDonHang == "da_giao")">Đã giao</option>
+                <option value="da_huy" selected="@(Model.TrangThaiDonHang == "da_huy")">Đã hủy</option>
+            </select></div>
+            <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
+        </form>
+        <div class="mt-4"><div>Tạm tính: <strong>@Vnd(Model.TamTinh)</strong></div><div>Giảm giá: <strong>@Vnd(Model.GiamGia)</strong></div><div>Tổng tiền: <strong class="admin-table__price">@Vnd(Model.TongTien)</strong></div></div>
+    </section>
+</div>
+

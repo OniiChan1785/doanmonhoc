@@ -1,0 +1,43 @@
+@using YukiGamingStore.Controllers
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Dashboard";
+    var revenue = (List<AdminController.RevenuePoint>)ViewBag.DoanhThu7Ngay;
+    var orders = (List<DonHang>)ViewBag.DonMoi;
+    decimal maxRevenue = Math.Max(1, revenue.Max(x => x.Amount));
+}
+<h1 class="admin-page-title">Dashboard</h1>
+<p class="admin-page-sub">Tổng quan nhanh tình hình cửa hàng YUKI Gaming.</p>
+
+<div class="admin-stats">
+    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--green"><i class="fa-solid fa-coins"></i></span></div><div class="admin-stat__value">@Vnd((decimal)ViewBag.DoanhThu)</div><div class="admin-stat__label">Doanh thu đã giao</div></div>
+    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--cyan"><i class="fa-solid fa-box"></i></span></div><div class="admin-stat__value">@ViewBag.SoDon</div><div class="admin-stat__label">Đơn hàng</div></div>
+    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--amber"><i class="fa-solid fa-clock"></i></span></div><div class="admin-stat__value">@ViewBag.ChoXuLy</div><div class="admin-stat__label">Chờ xác nhận</div></div>
+    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--red"><i class="fa-solid fa-keyboard"></i></span></div><div class="admin-stat__value">@ViewBag.SoSanPham</div><div class="admin-stat__label">Sản phẩm</div></div>
+</div>
+
+<div class="admin-grid-2 mt-4">
+    <section class="admin-panel">
+        <div class="admin-panel__head"><h2 class="admin-panel__title">Doanh thu 7 ngày</h2></div>
+        <div class="admin-chart">
+            @foreach (var point in revenue)
+            {
+                var height = Math.Max(8, (int)(point.Amount / maxRevenue * 100));
+                <div class="admin-chart__bar" style="height:@height%" title="@point.Label: @Vnd(point.Amount)"><span>@point.Label</span></div>
+            }
+        </div>
+    </section>
+    <section class="admin-table-wrap">
+        <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Đơn mới nhất</h2><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang">Xem tất cả</a></div>
+        <table class="admin-table">
+            <thead><tr><th>Mã đơn</th><th>Khách</th><th>Tổng</th><th>Trạng thái</th></tr></thead>
+            <tbody>
+            @foreach (var item in orders)
+            {
+                <tr class="admin-table__row"><td><a href="/admin/don-hang/@item.Id" class="admin-table__edit-link">@item.MaDonHang</a></td><td>@(item.TaiKhoan?.HoTen ?? item.TenNguoiNhan)</td><td class="admin-table__price">@Vnd(item.TongTien)</td><td><span class="admin-badge">@StatusText(item.TrangThaiDonHang)</span></td></tr>
+            }
+            </tbody>
+        </table>
+    </section>
+</div>
+

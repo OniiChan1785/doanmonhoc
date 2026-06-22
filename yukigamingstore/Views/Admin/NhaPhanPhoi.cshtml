@@ -1,0 +1,18 @@
+@model List<NhaPhanPhoi>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý nhà phân phối";
+}
+<h1 class="admin-page-title">Quản lý nhà phân phối</h1>
+<p class="admin-page-sub">Danh sách đối tác cung cấp sản phẩm.</p>
+<form class="admin-panel mb-4" method="post" action="/admin/nha-phan-phoi">
+    <div class="admin-form-grid"><div class="admin-field"><label class="admin-field__label">Tên NPP</label><input class="admin-field__input" name="ten" required /></div><div class="admin-field"><label class="admin-field__label">Email</label><input class="admin-field__input" name="email" /></div><div class="admin-field"><label class="admin-field__label">SĐT</label><input class="admin-field__input" name="sdt" /></div><div class="admin-field"><label class="admin-field__label">Quốc gia</label><input class="admin-field__input" name="quocGia" /></div></div>
+    <button class="admin-btn admin-btn--primary">Thêm nhà phân phối</button>
+</form>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Nhà phân phối</th><th>Email</th><th>SĐT</th><th>Quốc gia</th><th>SKU</th><th>Trạng thái</th></tr></thead><tbody>
+@foreach (var n in Model)
+{
+    <tr class="admin-table__row"><td><strong>@n.Ten</strong><div class="admin-table__muted">@n.GhiChu</div></td><td>@n.Email</td><td>@n.Sdt</td><td>@n.QuocGia</td><td>@n.SoSku</td><td><span class="admin-badge">@n.TrangThai</span></td></tr>
+}
+</tbody></table></div>
+

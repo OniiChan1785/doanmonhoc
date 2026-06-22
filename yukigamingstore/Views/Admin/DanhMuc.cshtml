@@ -1,0 +1,18 @@
+@model List<DanhMuc>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý danh mục";
+}
+<h1 class="admin-page-title">Quản lý danh mục</h1>
+<p class="admin-page-sub">Thêm danh mục và bật/tắt hiển thị ngoài cửa hàng.</p>
+<form class="admin-panel mb-4" method="post" action="/admin/danh-muc">
+    <div class="admin-form-grid"><div class="admin-field"><label class="admin-field__label">Tên</label><input class="admin-field__input" name="ten" required /></div><div class="admin-field"><label class="admin-field__label">Slug</label><input class="admin-field__input" name="slug" required /></div><div class="admin-field"><label class="admin-field__label">Thứ tự</label><input class="admin-field__input" name="thuTu" type="number" value="0" /></div></div>
+    <button class="admin-btn admin-btn--primary">Thêm danh mục</button>
+</form>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Tên</th><th>Slug</th><th>Sản phẩm</th><th>Thứ tự</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+@foreach (var c in Model)
+{
+    <tr class="admin-table__row"><td>@c.Ten</td><td><span class="admin-slug">@c.Slug</span></td><td>@c.SanPhams.Count</td><td>@c.ThuTu</td><td><span class="admin-badge @(c.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(c.IsActive ? "Hiện" : "Ẩn")</span></td><td><form method="post" action="/admin/danh-muc/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></td></tr>
+}
+</tbody></table></div>
+

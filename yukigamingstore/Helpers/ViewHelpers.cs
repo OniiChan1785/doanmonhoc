@@ -42,4 +42,14 @@ public static class ViewHelpers
         if (string.IsNullOrEmpty(s)) return "";
         return s.Length <= n ? s : s.Substring(0, n) + "…";
     }
+
+    public static string StatusText(string? status) => status switch
+    {
+        "cho_xac_nhan" => "Chờ xác nhận",
+        "dang_chuan_bi" => "Đang chuẩn bị",
+        "dang_giao" => "Đang giao",
+        "da_giao" => "Đã giao",
+        "da_huy" => "Đã hủy",
+        _ => "Đang xử lý"
+    };
 }

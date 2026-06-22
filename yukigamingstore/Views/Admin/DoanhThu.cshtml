@@ -1,0 +1,34 @@
+@using YukiGamingStore.Controllers
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Báo cáo doanh thu";
+    var months = (List<AdminController.RevenuePoint>)ViewBag.Months;
+    decimal maxRevenue = Math.Max(1, months.Max(x => x.Amount));
+}
+<h1 class="admin-page-title">Báo cáo doanh thu</h1>
+<p class="admin-page-sub">Thống kê doanh thu theo tháng trong năm @ViewBag.Year.</p>
+
+<form class="admin-panel mb-4" method="get">
+    <div class="admin-field__row">
+        <div class="admin-field mb-0"><label class="admin-field__label">Năm</label><input class="admin-field__input" name="year" type="number" value="@ViewBag.Year" /></div>
+        <div class="d-flex align-items-end"><button class="admin-btn admin-btn--primary" type="submit">Lọc báo cáo</button></div>
+    </div>
+</form>
+
+<div class="admin-stats">
+    <div class="admin-card admin-stat"><div class="admin-stat__value">@Vnd((decimal)ViewBag.Total)</div><div class="admin-stat__label">Tổng doanh thu</div></div>
+    <div class="admin-card admin-stat"><div class="admin-stat__value">@ViewBag.CompletedOrders</div><div class="admin-stat__label">Đơn hoàn thành</div></div>
+    <div class="admin-card admin-stat"><div class="admin-stat__value">@ViewBag.Users</div><div class="admin-stat__label">Khách hàng</div></div>
+</div>
+
+<section class="admin-panel mt-4">
+    <div class="admin-panel__head"><h2 class="admin-panel__title">Biểu đồ doanh thu</h2></div>
+    <div class="admin-chart">
+        @foreach (var point in months)
+        {
+            var height = Math.Max(8, (int)(point.Amount / maxRevenue * 100));
+            <div class="admin-chart__bar" style="height:@height%" title="@point.Label: @Vnd(point.Amount)"><span>@point.Label</span></div>
+        }
+    </div>
+</section>
+

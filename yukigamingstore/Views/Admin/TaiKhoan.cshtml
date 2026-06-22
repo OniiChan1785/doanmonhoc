@@ -1,0 +1,16 @@
+@model List<TaiKhoan>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý tài khoản";
+}
+<h1 class="admin-page-title">Quản lý tài khoản</h1>
+<p class="admin-page-sub">Khóa hoặc mở tài khoản khách hàng.</p>
+<div class="admin-table-wrap">
+    <table class="admin-table"><thead><tr><th>Người dùng</th><th>Email</th><th>Vai trò</th><th>Điểm</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    @foreach (var u in Model)
+    {
+        <tr class="admin-table__row"><td><strong>@u.HoTen</strong><div class="admin-table__muted">@u.SoDienThoai</div></td><td>@u.Email</td><td>@u.Role</td><td>@u.DiemTichLuy</td><td><span class="admin-badge @(u.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(u.IsActive ? "Hoạt động" : "Đã khóa")</span></td><td>@if (u.Role != "admin") { <form method="post" action="/admin/tai-khoan/@u.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(u.IsActive ? "Khóa" : "Mở")</button></form> }</td></tr>
+    }
+    </tbody></table>
+</div>
+

@@ -1,0 +1,26 @@
+@model List<DonHang>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý đơn hàng";
+}
+<h1 class="admin-page-title">Quản lý đơn hàng</h1>
+<p class="admin-page-sub">Cập nhật trạng thái xử lý đơn hàng.</p>
+<div class="admin-table-wrap">
+    <table class="admin-table">
+        <thead><tr><th>Mã đơn</th><th>Khách</th><th>Ngày</th><th>Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
+        <tbody>
+        @foreach (var d in Model)
+        {
+            <tr class="admin-table__row">
+                <td><a class="admin-table__edit-link" href="/admin/don-hang/@d.Id">@d.MaDonHang</a></td>
+                <td>@(d.TaiKhoan?.HoTen ?? d.TenNguoiNhan)</td>
+                <td>@d.CreatedAt?.ToString("dd/MM/yyyy")</td>
+                <td class="admin-table__price">@Vnd(d.TongTien)</td>
+                <td>@d.PhuongThucThanhToan</td>
+                <td><span class="admin-badge">@StatusText(d.TrangThaiDonHang)</span></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>
+

@@ -1,0 +1,14 @@
+@model List<LienHe>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Hộp thư liên hệ";
+}
+<h1 class="admin-page-title">Hộp thư liên hệ</h1>
+<p class="admin-page-sub">Các tin nhắn khách hàng gửi từ trang liên hệ.</p>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Khách</th><th>Chủ đề</th><th>Nội dung</th><th>Ngày gửi</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+@foreach (var c in Model)
+{
+    <tr class="admin-table__row"><td><strong>@c.HoTen</strong><div class="admin-table__muted">@c.Email - @c.SoDienThoai</div></td><td>@c.ChuDe</td><td>@c.NoiDung</td><td>@c.CreatedAt?.ToString("dd/MM/yyyy")</td><td><span class="admin-badge @(c.DaXuLy ? "admin-badge--done" : "admin-badge--pending")">@(c.DaXuLy ? "Đã xử lý" : "Chưa xử lý")</span></td><td><form method="post" action="/admin/lien-he/@c.Id/xu-ly"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></td></tr>
+}
+</tbody></table></div>
+
