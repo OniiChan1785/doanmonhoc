@@ -14,8 +14,8 @@
     --text-main:    #ffffff;
     --text-muted:   #8b92a5;
     --text-dim:     #4a5568;
-    --font-h:       'Rajdhani', sans-serif;
-    --font-b:       'Be Vietnam Pro', sans-serif;
+    --font-h:       'Be Vietnam Pro', 'Segoe UI', sans-serif;
+    --font-b:       'Be Vietnam Pro', 'Segoe UI', sans-serif;
     --radius:       8px;
     --trans:        all .3s cubic-bezier(.25,.8,.25,1);
 }
