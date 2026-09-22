@@ -6,7 +6,7 @@
 - **SQL Server** (bản Developer/Express đều được) — máy bạn đã có sẵn instance `MSSQLSERVER`.
 
 ## 2. Mở project bằng Visual Studio (logo tím)
-1. Vào thư mục `D:\Projects\doanmonhoc\doanmonhoc\yukigamingstore`.
+1. Vào thư mục gốc của repository (nơi chứa `YukiGamingStore.sln`).
 2. Nhấp đúp file **`YukiGamingStore.sln`** → Visual Studio mở solution.
 3. Đợi VS khôi phục (Restore) các gói NuGet (góc dưới phải báo "Ready").
 4. Trên thanh chạy, chọn profile dùng chung **`Yuki Full Microservices`**.
@@ -34,16 +34,16 @@ Server=localhost;Database=YukiGamingStore;Trusted_Connection=True;TrustServerCer
 
 → Nếu chạy trên **chính máy này** thì **không cần làm gì thêm**, mở VS bấm chạy là được.
 
-### Khi mang sang máy khác (khôi phục DB từ thư mục `Database/`)
+### Khi mang sang máy khác (khôi phục DB từ thư mục `db/`)
 Chọn **một** trong hai cách:
 
 **Cách A — Phục hồi từ file backup (khuyên dùng):**
 1. Mở **SQL Server Management Studio (SSMS)** → chuột phải **Databases** → **Restore Database…**
-2. Chọn **Device** → trỏ tới `Database\YukiGamingStore.bak` → OK.
+2. Chọn **Device** → trỏ tới `db\YukiGamingStore.bak` → OK.
 
 **Cách B — Chạy script SQL:**
-1. Mở SSMS, chạy `Database\01_schema.sql` (tạo bảng).
-2. Chạy tiếp `Database\02_data.sql` (nạp dữ liệu).
+1. Mở SSMS, chạy `db\01_schema.sql` (tạo bảng).
+2. Chạy tiếp `db\02_data.sql` (nạp dữ liệu).
 
 > Nếu tên server SQL trên máy mới khác `localhost`, sửa lại dòng `ConnectionStrings:Default` trong `appsettings.json` cho khớp.
 

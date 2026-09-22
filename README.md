@@ -28,9 +28,27 @@ Các project đang dùng chung SQL Server `YukiGamingStore` trong giai đoạn c
 - Cookie Authentication và BCrypt
 - Swagger/OpenAPI
 
+## Cấu trúc thư mục
+
+```text
+YukiGamingStore.sln            # Solution ở thư mục gốc
+YukiGamingStore.slnLaunch      # Profile chạy đồng thời (Yuki Full Microservices)
+src/
+  YukiGamingStore.WebMvc/        # Giao diện MVC + Razor + Admin
+  YukiGamingStore.ApiGateway/    # YARP reverse proxy
+  YukiGamingStore.CatalogService/
+  YukiGamingStore.CartService/
+  YukiGamingStore.OrderService/
+  YukiGamingStore.PaymentService/
+  YukiGamingStore.UserService/
+db/                            # Script SQL và bản backup để dựng database
+scripts/                       # Smoke test PowerShell
+docs/                          # Tài liệu hướng dẫn chạy
+```
+
 ## Chạy bằng Visual Studio
 
-1. Mở `yukigamingstore/YukiGamingStore.sln`.
+1. Mở `YukiGamingStore.sln` ở thư mục gốc.
 2. Chọn profile `Yuki Full Microservices`.
 3. Nhấn F5 hoặc Ctrl+F5.
 
@@ -68,4 +86,4 @@ Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và 
 - `PaymentService`: khởi tạo và mô phỏng trạng thái thanh toán.
 - `UserService`: đăng ký, đăng nhập, hồ sơ và đổi mật khẩu; WebMvc tiếp tục phát hành cookie.
 
-Thông tin database, tài khoản demo và hướng dẫn khôi phục dữ liệu nằm trong `yukigamingstore/HUONG-DAN-CHAY.md`.
+Thông tin database, tài khoản demo và hướng dẫn khôi phục dữ liệu nằm trong `docs/HUONG-DAN-CHAY.md`.

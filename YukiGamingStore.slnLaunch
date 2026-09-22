@@ -1,0 +1,35 @@
+[
+  {
+    "Name": "Yuki Full Microservices",
+    "Projects": [
+      {
+        "Path": "src\\YukiGamingStore.CatalogService\\YukiGamingStore.CatalogService.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.CartService\\YukiGamingStore.CartService.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.PaymentService\\YukiGamingStore.PaymentService.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.OrderService\\YukiGamingStore.OrderService.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.UserService\\YukiGamingStore.UserService.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.ApiGateway\\YukiGamingStore.ApiGateway.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\YukiGamingStore.WebMvc\\YukiGamingStore.WebMvc.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
