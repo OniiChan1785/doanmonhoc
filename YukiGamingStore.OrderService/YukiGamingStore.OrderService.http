@@ -1,0 +1,17 @@
+@YukiGamingStore.OrderService_HostAddress = http://localhost:5210
+
+GET {{YukiGamingStore.OrderService_HostAddress}}/health
+Accept: application/json
+
+###
+
+POST {{YukiGamingStore.OrderService_HostAddress}}/api/orders
+Content-Type: application/json
+
+{
+  "orderCode": "",
+  "userId": 0,
+  "items": []
+}
+
+###

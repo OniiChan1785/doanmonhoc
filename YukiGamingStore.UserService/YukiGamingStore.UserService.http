@@ -1,0 +1,16 @@
+@YukiGamingStore.UserService_HostAddress = http://localhost:5230
+
+GET {{YukiGamingStore.UserService_HostAddress}}/health
+Accept: application/json
+
+###
+
+POST {{YukiGamingStore.UserService_HostAddress}}/api/users/login
+Content-Type: application/json
+
+{
+  "email": "not-found@example.com",
+  "password": "invalid-password"
+}
+
+###

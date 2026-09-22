@@ -1,0 +1,33 @@
+using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.UserService.Data;
+using YukiGamingStore.UserService.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddDbContext<UserDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("UserDatabase")));
+builder.Services.AddScoped<IUserService, UserService>();
+
+var app = builder.Build();
+app.UseExceptionHandler();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.MapGet("/health", async (UserDbContext db, CancellationToken cancellationToken) =>
+{
+    var canConnect = await db.Database.CanConnectAsync(cancellationToken);
+    return canConnect
+        ? Results.Ok(new { status = "Healthy", service = "YukiGamingStore.UserService" })
+        : Results.Problem("UserService cannot connect to SQL Server.", statusCode: 503);
+}).WithTags("System");
+
+app.MapControllers();
+app.Run();

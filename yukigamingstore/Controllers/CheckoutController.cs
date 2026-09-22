@@ -1,8 +1,10 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Orders;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
@@ -11,7 +13,18 @@ namespace YukiGamingStore.Controllers;
 public class CheckoutController : Controller
 {
     private readonly YukiDbContext _db;
-    public CheckoutController(YukiDbContext db) => _db = db;
+    private readonly IOrderApiClient _orderApi;
+    private readonly ILogger<CheckoutController> _logger;
+
+    public CheckoutController(
+        YukiDbContext db,
+        IOrderApiClient orderApi,
+        ILogger<CheckoutController> logger)
+    {
+        _db = db;
+        _orderApi = orderApi;
+        _logger = logger;
+    }
 
     // GET /thanh-toan
     [HttpGet("/thanh-toan")]
@@ -35,7 +48,8 @@ public class CheckoutController : Controller
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Place(string ten_nguoi_nhan, string sdt_nguoi_nhan, string? email,
         string tinh_thanh, string quan_huyen, string dia_chi_giao_hang, string? ghi_chu,
-        long phi_ship, string phuong_thuc_thanh_toan)
+        long phi_ship, string phuong_thuc_thanh_toan,
+        CancellationToken cancellationToken)
     {
         var items = CartHelper.GetCart(HttpContext.Session);
         if (items.Count == 0) return Redirect("/gio-hang");
@@ -46,7 +60,52 @@ public class CheckoutController : Controller
         decimal giamGia = (long)t.giam_gia;
         decimal tongTien = tamTinh + phi_ship - giamGia;
 
-        var ma = "SKT" + DateTime.Now.ToString("yyMMddHHmmss");
+        var ma = "SKT" + DateTime.Now.ToString("yyMMddHHmmssfff");
+
+        try
+        {
+            var result = await _orderApi.CreateAsync(new CreateOrderApiRequest
+            {
+                OrderCode = ma,
+                UserId = uid,
+                RecipientName = ten_nguoi_nhan,
+                RecipientPhone = sdt_nguoi_nhan,
+                RecipientEmail = email ?? User.FindFirstValue(ClaimTypes.Email),
+                DeliveryAddress = dia_chi_giao_hang,
+                Province = tinh_thanh,
+                District = quan_huyen,
+                ShippingFee = phi_ship,
+                Discount = giamGia,
+                PaymentMethod = phuong_thuc_thanh_toan ?? "cod",
+                Note = ghi_chu,
+                Items = items.Select(item => new CreateOrderItemApiRequest
+                {
+                    ProductId = item.SanPhamId,
+                    ProductName = item.Ten,
+                    ProductImage = item.Anh,
+                    Color = item.MauSac,
+                    Quantity = item.SoLuong,
+                    UnitPrice = item.Gia
+                }).ToList()
+            }, cancellationToken);
+
+            Response.Headers["X-Order-Source"] = "ApiGateway";
+            if (!result.Success || result.Order is null)
+            {
+                TempData["CheckoutError"] = result.Message ?? "Không tạo được đơn hàng.";
+                return Redirect("/thanh-toan");
+            }
+
+            CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
+            CartHelper.ClearCoupon(HttpContext.Session);
+            return Redirect("/don-hang/thanh-cong/" + result.Order.OrderCode);
+        }
+        catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "Order API through Gateway is unavailable. Checkout/Place is using the database fallback.");
+            Response.Headers["X-Order-Source"] = "DatabaseFallback";
+        }
 
         var don = new DonHang
         {
@@ -112,4 +171,9 @@ public class CheckoutController : Controller
 
         return Redirect("/don-hang/thanh-cong/" + ma);
     }
+
+    private static bool IsOrderUnavailable(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException
+        || exception is JsonException
+        || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
 }

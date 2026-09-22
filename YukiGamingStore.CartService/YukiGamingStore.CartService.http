@@ -1,0 +1,20 @@
+@YukiGamingStore.CartService_HostAddress = http://localhost:5200
+
+GET {{YukiGamingStore.CartService_HostAddress}}/health
+Accept: application/json
+
+###
+
+POST {{YukiGamingStore.CartService_HostAddress}}/api/cart/items
+Content-Type: application/json
+
+{
+  "items": [],
+  "productId": 1,
+  "quantity": 1,
+  "color": null,
+  "couponCode": null,
+  "couponDiscount": 0
+}
+
+###

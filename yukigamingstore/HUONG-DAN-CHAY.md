@@ -6,12 +6,24 @@
 - **SQL Server** (bản Developer/Express đều được) — máy bạn đã có sẵn instance `MSSQLSERVER`.
 
 ## 2. Mở project bằng Visual Studio (logo tím)
-1. Vào thư mục `C:\doanmonhoc\yukigamingstore`.
+1. Vào thư mục `D:\Projects\doanmonhoc\doanmonhoc\yukigamingstore`.
 2. Nhấp đúp file **`YukiGamingStore.sln`** → Visual Studio mở solution.
 3. Đợi VS khôi phục (Restore) các gói NuGet (góc dưới phải báo "Ready").
-4. Nhấn **F5** (chạy kèm gỡ lỗi) hoặc **Ctrl+F5** (chạy nhanh). Trình duyệt sẽ tự mở trang web.
+4. Trên thanh chạy, chọn profile dùng chung **`Yuki Full Microservices`**.
+5. Nhấn **F5** (chạy kèm gỡ lỗi) hoặc **Ctrl+F5** (chạy nhanh). Visual Studio sẽ khởi động CatalogService, CartService, PaymentService, OrderService, UserService, ApiGateway và WebMvc theo đúng thứ tự.
 
-> Cách khác (không cần VS): mở Terminal trong thư mục này rồi gõ `dotnet run`, sau đó mở địa chỉ hiện trên màn hình (vd `http://localhost:5xxx`).
+> Profile dùng chung được lưu trong `YukiGamingStore.slnLaunch`. Tính năng multi-project launch có trên Visual Studio 2022 17.11 trở lên. Nếu chưa thấy profile, vào **Tools → Options → Preview Features** và bật **Enable Multi Launch Profiles**, sau đó mở lại solution.
+
+### Các cổng chạy cố định
+| Thành phần | Địa chỉ |
+|---|---|
+| WebMvc | `https://localhost:7268` |
+| ApiGateway | `http://localhost:5190` |
+| CatalogService | `http://localhost:5180/swagger` |
+| CartService | `http://localhost:5200/swagger` |
+| OrderService | `http://localhost:5210/swagger` |
+| PaymentService | `http://localhost:5220/swagger` |
+| UserService | `http://localhost:5230/swagger` |
 
 ## 3. Cơ sở dữ liệu
 Database **`YukiGamingStore`** đã được tạo sẵn trên SQL Server của bạn và **đã có đầy đủ dữ liệu** (40 sản phẩm, tài khoản demo, đơn hàng mẫu…). App đã trỏ sẵn vào đó qua chuỗi kết nối trong `appsettings.json`:
@@ -42,5 +54,7 @@ Chọn **một** trong hai cách:
 | Khách hàng | khach@skt.test | User@12345 |
 
 ## 5. Tình trạng hiện tại
-- ✅ Nền tảng ASP.NET Core MVC + EF Core + SQL Server đã dựng xong, **database đã chuyển hoàn chỉnh**.
-- 🔧 **Giao diện cửa hàng đang được dựng tiếp** (hiện mới có trang mặc định). Các trang Trang chủ / Sản phẩm / Giỏ hàng / Thanh toán / Admin và các tính năng mới sẽ được bổ sung ở các bước sau.
+- ✅ WebMvc, EF Core và SQL Server đang hoạt động ổn định.
+- ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
+- ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
+- ✅ WebMvc có fallback về database/session khi một service tạm ngừng.

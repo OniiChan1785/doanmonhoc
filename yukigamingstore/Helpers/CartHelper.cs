@@ -37,6 +37,18 @@ public static class CartHelper
 
     public static string? CouponCode(ISession session) => session.GetString(CouponKey);
 
+    public static decimal CouponDiscount(ISession session)
+    {
+        var value = session.GetString(DiscountKey);
+        return !string.IsNullOrEmpty(value) && decimal.TryParse(
+            value,
+            System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var discount)
+            ? discount
+            : 0;
+    }
+
     // Trả về object tổng tiền theo đúng hợp đồng JS: tam_tinh, phi_ship, giam_gia, tong_tien
     public static object Totals(ISession session, List<CartItem>? items = null)
     {

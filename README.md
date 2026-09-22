@@ -1,0 +1,71 @@
+# Yuki Gaming Store
+
+Đồ án ASP.NET Core MVC được phát triển theo lộ trình chuyển dần từ monolith sang Microservices. Giao diện MVC gốc được giữ nguyên; các nghiệp vụ lõi được tách từng giai đoạn và luôn có fallback để hệ thống chính tiếp tục hoạt động khi một service tạm ngừng.
+
+## Kiến trúc hiện tại
+
+```text
+YukiGamingStore.WebMvc
+        |
+        v
+YukiGamingStore.ApiGateway (YARP)
+        |
+        |-- CatalogService
+        |-- CartService
+        |-- OrderService ----> PaymentService
+        |-- PaymentService
+        `-- UserService
+```
+
+Các project đang dùng chung SQL Server `YukiGamingStore` trong giai đoạn chuyển đổi, nhưng mỗi service có `DbContext` riêng và chỉ ánh xạ dữ liệu thuộc nghiệp vụ của nó.
+
+## Công nghệ
+
+- ASP.NET Core MVC và Razor View trên .NET 10
+- ASP.NET Core Web API
+- Entity Framework Core 10 và SQL Server
+- YARP Reverse Proxy
+- Cookie Authentication và BCrypt
+- Swagger/OpenAPI
+
+## Chạy bằng Visual Studio
+
+1. Mở `yukigamingstore/YukiGamingStore.sln`.
+2. Chọn profile `Yuki Full Microservices`.
+3. Nhấn F5 hoặc Ctrl+F5.
+
+Profile được lưu trong `YukiGamingStore.slnLaunch` và khởi động đủ WebMvc, ApiGateway cùng năm core service.
+
+## Cổng chạy
+
+| Thành phần | Địa chỉ |
+|---|---|
+| WebMvc | `https://localhost:7268` |
+| ApiGateway | `http://localhost:5190` |
+| CatalogService | `http://localhost:5180/swagger` |
+| CartService | `http://localhost:5200/swagger` |
+| OrderService | `http://localhost:5210/swagger` |
+| PaymentService | `http://localhost:5220/swagger` |
+| UserService | `http://localhost:5230/swagger` |
+
+Trạng thái tổng hợp của toàn bộ backend: `http://localhost:5190/health/services`.
+
+## Smoke test
+
+Sau khi chạy profile đầy đủ, mở PowerShell tại thư mục repository:
+
+```powershell
+pwsh -File .\scripts\Test-Microservices.ps1
+```
+
+Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và các trang đọc dữ liệu; không tạo tài khoản, đơn hàng hoặc thanh toán thật.
+
+## Phạm vi service
+
+- `CatalogService`: sản phẩm mới, sản phẩm 2ND, danh mục, thương hiệu và chi tiết sản phẩm.
+- `CartService`: thao tác giỏ hàng, tính tổng và kiểm tra coupon; Session vẫn nằm tại WebMvc ở giai đoạn hiện tại.
+- `OrderService`: tạo đơn, chi tiết, lịch sử, hủy đơn và cập nhật tồn kho.
+- `PaymentService`: khởi tạo và mô phỏng trạng thái thanh toán.
+- `UserService`: đăng ký, đăng nhập, hồ sơ và đổi mật khẩu; WebMvc tiếp tục phát hành cookie.
+
+Thông tin database, tài khoản demo và hướng dẫn khôi phục dữ liệu nằm trong `yukigamingstore/HUONG-DAN-CHAY.md`.

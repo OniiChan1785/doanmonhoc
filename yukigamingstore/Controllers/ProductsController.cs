@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Integrations.Catalog;
 using YukiGamingStore.Models;
 using YukiGamingStore.Web.Models;
 
@@ -9,11 +11,23 @@ namespace YukiGamingStore.Controllers;
 public class ProductsController : Controller
 {
     private readonly YukiDbContext _db;
-    public ProductsController(YukiDbContext db) => _db = db;
+    private readonly ICatalogApiClient _catalogApi;
+    private readonly ILogger<ProductsController> _logger;
+
+    public ProductsController(
+        YukiDbContext db,
+        ICatalogApiClient catalogApi,
+        ILogger<ProductsController> logger)
+    {
+        _db = db;
+        _catalogApi = catalogApi;
+        _logger = logger;
+    }
 
     [HttpGet("/products")]
     public async Task<IActionResult> Index(string? q, string? category, string? brand,
-        long? price_min, long? price_max, string? tag, string? sort, int page = 1)
+        long? price_min, long? price_max, string? tag, string? sort, int page = 1,
+        CancellationToken cancellationToken = default)
     {
         var filters = new ProductFilters
         {
@@ -25,6 +39,35 @@ public class ProductsController : Controller
             Tag = tag,
             Sort = string.IsNullOrEmpty(sort) ? "default" : sort
         };
+
+        try
+        {
+            var apiProducts = await _catalogApi.GetProductsAsync(
+                ToCatalogQuery(filters, page), cancellationToken);
+            var apiCategories = await _catalogApi.GetCategoriesAsync(cancellationToken);
+            var categories = apiCategories.Select(item => item.ToModel()).ToList();
+
+            Response.Headers["X-Catalog-Source"] = "ApiGateway";
+            return View(new ProductListViewModel
+            {
+                Filters = filters,
+                Products = new PagedList<SanPham>
+                {
+                    Items = apiProducts.Items.Select(item => item.ToModel()).ToList(),
+                    Page = apiProducts.Page,
+                    PageSize = apiProducts.PageSize,
+                    TotalItems = apiProducts.TotalItems
+                },
+                Categories = categories,
+                TotalAllProducts = categories.Sum(item => item.Count)
+            });
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "Catalog API through Gateway is unavailable. Products/Index is using the database fallback.");
+            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+        }
 
         var query = _db.SanPhams
             .Where(p => p.IsActive && p.DeletedAt == null)
@@ -89,10 +132,9 @@ public class ProductsController : Controller
 
     [HttpGet("/products-2nd")]
     public async Task<IActionResult> SecondHandIndex(string? q, string? category, string? brand,
-        long? price_min, long? price_max, string? tag, string? sort, int page = 1)
+        long? price_min, long? price_max, string? tag, string? sort, int page = 1,
+        CancellationToken cancellationToken = default)
     {
-        await EnsureSecondHandProductsAsync();
-
         var filters = new ProductFilters
         {
             Q = q,
@@ -103,6 +145,42 @@ public class ProductsController : Controller
             Tag = tag,
             Sort = string.IsNullOrEmpty(sort) ? "default" : sort
         };
+
+        try
+        {
+            var apiPage = await _catalogApi.GetSecondHandPageAsync(
+                ToCatalogQuery(filters, page), cancellationToken);
+
+            Response.Headers["X-Catalog-Source"] = "ApiGateway";
+            return View("SecondHandIndex", new SecondHandProductListViewModel
+            {
+                Filters = filters,
+                Products = new PagedList<SanPham2nd>
+                {
+                    Items = apiPage.Products.Items.Select(item => item.ToModel()).ToList(),
+                    Page = apiPage.Products.Page,
+                    PageSize = apiPage.Products.PageSize,
+                    TotalItems = apiPage.Products.TotalItems
+                },
+                TotalAllProducts = apiPage.TotalAllProducts,
+                Categories = apiPage.Categories.Select(categoryItem => new CatCount
+                    {
+                        Slug = categoryItem.Slug,
+                        Ten = categoryItem.Name,
+                        Icon = categoryItem.Icon,
+                        Count = categoryItem.ProductCount
+                    }).ToList(),
+                Featured = apiPage.Featured.Select(item => item.ToModel()).ToList()
+            });
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "Catalog API through Gateway is unavailable. Products/SecondHandIndex is using the database fallback.");
+            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+        }
+
+        await EnsureSecondHandProductsAsync();
 
         var query = _db.SanPham2nds.Where(p => p.IsActive).AsQueryable();
 
@@ -165,8 +243,71 @@ public class ProductsController : Controller
     }
 
     [HttpGet("/products/{slug}")]
-    public async Task<IActionResult> Show(string slug)
+    public async Task<IActionResult> Show(string slug, CancellationToken cancellationToken = default)
     {
+        try
+        {
+            var apiProduct = await _catalogApi.GetProductAsync(slug, cancellationToken);
+            if (apiProduct is null)
+                return NotFound();
+
+            var product = apiProduct.ToModel();
+            var trackedProduct = await _db.SanPhams
+                .FirstOrDefaultAsync(item => item.Id == product.Id, cancellationToken);
+            if (trackedProduct is not null)
+            {
+                trackedProduct.LuotXem += 1;
+                product.LuotXem = trackedProduct.LuotXem;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
+            product.DanhGias = await _db.DanhGiaSanPhams
+                .AsNoTracking()
+                .Include(review => review.TaiKhoan)
+                .Where(review => review.SanPhamId == product.Id)
+                .ToListAsync(cancellationToken);
+
+            var relatedResponse = await _catalogApi.GetProductsAsync(new CatalogQuery
+            {
+                Category = product.DanhMuc?.Slug,
+                Sort = "best-seller",
+                Page = 1,
+                PageSize = 12
+            }, cancellationToken);
+
+            var viewModel = new ProductDetailViewModel
+            {
+                Product = product,
+                Related = relatedResponse.Items
+                    .Where(item => item.Id != product.Id)
+                    .Take(8)
+                    .Select(item => item.ToModel())
+                    .ToList()
+            };
+
+            if (User.Identity?.IsAuthenticated == true)
+            {
+                var userId = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var wishlist = await _db.Wishlists.FirstOrDefaultAsync(
+                    item => item.TaiKhoanId == userId && item.SanPhamId == product.Id,
+                    cancellationToken);
+                viewModel.IsWishlisted = wishlist is not null;
+                viewModel.WishlistId = wishlist?.Id ?? 0;
+                viewModel.HasReviewed = await _db.DanhGiaSanPhams.AnyAsync(
+                    review => review.TaiKhoanId == userId && review.SanPhamId == product.Id,
+                    cancellationToken);
+            }
+
+            Response.Headers["X-Catalog-Source"] = "ApiGateway";
+            return View(viewModel);
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "Catalog API through Gateway is unavailable. Products/Show is using the database fallback.");
+            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+        }
+
         var sp = await _db.SanPhams
             .Include(p => p.HinhAnhs)
             .Include(p => p.ThuongHieu)
@@ -204,8 +345,53 @@ public class ProductsController : Controller
     }
 
     [HttpGet("/products-2nd/{slug}")]
-    public async Task<IActionResult> SecondHandShow(string slug)
+    public async Task<IActionResult> SecondHandShow(
+        string slug,
+        CancellationToken cancellationToken = default)
     {
+        try
+        {
+            var apiProduct = await _catalogApi.GetSecondHandProductAsync(slug, cancellationToken);
+            if (apiProduct is null)
+                return NotFound();
+
+            var product = apiProduct.ToModel();
+            var trackedProduct = await _db.SanPham2nds
+                .FirstOrDefaultAsync(item => item.Id == product.Id, cancellationToken);
+            if (trackedProduct is not null)
+            {
+                trackedProduct.LuotXem += 1;
+                trackedProduct.NgayCapNhat = DateTime.Now;
+                product.LuotXem = trackedProduct.LuotXem;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
+            var relatedResponse = await _catalogApi.GetSecondHandProductsAsync(new CatalogQuery
+            {
+                Category = product.DanhMucSlug,
+                Sort = "newest",
+                Page = 1,
+                PageSize = 12
+            }, cancellationToken);
+
+            Response.Headers["X-Catalog-Source"] = "ApiGateway";
+            return View("SecondHandShow", new SecondHandProductDetailViewModel
+            {
+                Product = product,
+                Related = relatedResponse.Items
+                    .Where(item => item.Id != product.Id)
+                    .Take(8)
+                    .Select(item => item.ToModel())
+                    .ToList()
+            });
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "Catalog API through Gateway is unavailable. Products/SecondHandShow is using the database fallback.");
+            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+        }
+
         await EnsureSecondHandProductsAsync();
 
         var second = await _db.SanPham2nds.FirstOrDefaultAsync(p => p.Slug == slug && p.IsActive);
@@ -284,6 +470,24 @@ public class ProductsController : Controller
         }
         return Redirect(string.IsNullOrEmpty(slug) ? "/products" : "/products/" + slug);
     }
+
+    private static CatalogQuery ToCatalogQuery(ProductFilters filters, int page) => new()
+    {
+        Q = filters.Q,
+        Category = filters.Category,
+        Brand = filters.Brand,
+        PriceMin = filters.PriceMin,
+        PriceMax = filters.PriceMax,
+        Tag = filters.Tag,
+        Sort = filters.Sort,
+        Page = Math.Max(page, 1),
+        PageSize = 12
+    };
+
+    private static bool IsCatalogUnavailable(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException
+        || exception is JsonException
+        || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
 
     private async Task EnsureSecondHandProductsAsync()
     {

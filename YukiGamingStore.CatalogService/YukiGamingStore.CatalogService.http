@@ -1,0 +1,31 @@
+@YukiGamingStore.CatalogService_HostAddress = http://localhost:5180
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/health
+Accept: application/json
+
+###
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/api/catalog/products?page=1&pageSize=12
+Accept: application/json
+
+###
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/api/catalog/products-2nd?page=1&pageSize=12
+Accept: application/json
+
+###
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/api/catalog/products-2nd/page?page=1&pageSize=12
+Accept: application/json
+
+###
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/api/catalog/categories
+Accept: application/json
+
+###
+
+GET {{YukiGamingStore.CatalogService_HostAddress}}/api/catalog/brands
+Accept: application/json
+
+###
