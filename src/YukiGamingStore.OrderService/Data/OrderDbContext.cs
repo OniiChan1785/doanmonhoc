@@ -11,6 +11,7 @@ public sealed class OrderDbContext(DbContextOptions<OrderDbContext> options) : D
     public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
     public DbSet<SanPham> SanPhams => Set<SanPham>();
     public DbSet<ThongBao> ThongBaos => Set<ThongBao>();
+    public DbSet<MaGiamGia> MaGiamGias => Set<MaGiamGia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

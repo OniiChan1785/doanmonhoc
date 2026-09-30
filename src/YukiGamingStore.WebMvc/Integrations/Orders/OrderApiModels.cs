@@ -23,6 +23,7 @@ public sealed class CreateOrderApiRequest
     public string? Ward { get; init; }
     public decimal ShippingFee { get; init; }
     public decimal Discount { get; init; }
+    public string? CouponCode { get; init; }
     public string PaymentMethod { get; init; } = "cod";
     public string? Note { get; init; }
     public List<CreateOrderItemApiRequest> Items { get; init; } = new();

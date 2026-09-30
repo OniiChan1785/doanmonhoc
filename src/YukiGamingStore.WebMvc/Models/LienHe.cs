@@ -13,6 +13,8 @@ public class LienHe
     public string? SoDienThoai { get; set; }
     public string ChuDe { get; set; } = "";
     public string NoiDung { get; set; } = "";
+    public string? PhanHoi { get; set; }
+    public DateTime? PhanHoiAt { get; set; }
     public bool DaXuLy { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

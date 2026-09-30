@@ -83,13 +83,19 @@ public sealed class OrderService(
             db.ChiTietDonHangs.Add(detail);
             order.ChiTiets.Add(detail);
 
-            var product = await db.SanPhams.FirstOrDefaultAsync(
-                item => item.Id == requestItem.ProductId,
-                cancellationToken);
-            if (product is not null)
+            // Trừ kho nguyên tử ngay tại DB: điều kiện SoLuongTon >= quantity nằm trong
+            // WHERE của UPDATE nên SQL Server tự khóa dòng, 2 đơn cùng tranh 1 sản phẩm
+            // sẽ tuần tự hoá thay vì cùng đọc-rồi-ghi đè lên nhau.
+            var updatedRows = await db.SanPhams
+                .Where(item => item.Id == requestItem.ProductId && item.SoLuongTon >= quantity)
+                .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - quantity)
+                        .SetProperty(item => item.LuotBan, item => item.LuotBan + quantity),
+                    cancellationToken);
+            if (updatedRows == 0)
             {
-                product.SoLuongTon = Math.Max(0, product.SoLuongTon - quantity);
-                product.LuotBan += quantity;
+                await transaction.RollbackAsync(cancellationToken);
+                return Failure($"Sản phẩm \"{requestItem.ProductName}\" không đủ hàng trong kho.");
             }
         }
 
@@ -103,6 +109,18 @@ public sealed class OrderService(
             DaDoc = false,
             CreatedAt = now
         });
+
+        if (discount > 0 && !string.IsNullOrWhiteSpace(request.CouponCode))
+        {
+            var coupon = await db.MaGiamGias.FirstOrDefaultAsync(
+                item => item.MaCode == request.CouponCode.Trim(),
+                cancellationToken);
+            if (coupon is not null)
+            {
+                coupon.SoLanDaDung += 1;
+                coupon.UpdatedAt = now;
+            }
+        }
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

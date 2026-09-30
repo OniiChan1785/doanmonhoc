@@ -1,0 +1,37 @@
+@model SanPham2nd
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = (string)ViewBag.FormTitle;
+}
+<h1 class="admin-page-title">@ViewBag.FormTitle</h1>
+<p class="admin-page-sub">Sản phẩm 2ND không dùng chung danh mục/thương hiệu với sản phẩm mới - nhập trực tiếp tên hiển thị.</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="@ViewBag.FormAction">
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Tên sản phẩm</label><input class="admin-field__input" name="Ten" value="@Model.Ten" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Slug (để trống = tự tạo từ tên)</label><input class="admin-field__input" name="Slug" value="@Model.Slug" /></div>
+        <div class="admin-field"><label class="admin-field__label">Mã danh mục (vd: mice2nd, keyboard2nd)</label><input class="admin-field__input" name="DanhMucSlug" value="@Model.DanhMucSlug" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Tên danh mục hiển thị</label><input class="admin-field__input" name="DanhMucTen" value="@Model.DanhMucTen" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Thương hiệu</label><input class="admin-field__input" name="ThuongHieu" value="@Model.ThuongHieu" /></div>
+        <div class="admin-field"><label class="admin-field__label">Tình trạng (vd: Like new 95%)</label><input class="admin-field__input" name="TinhTrang" value="@Model.TinhTrang" /></div>
+        <div class="admin-field"><label class="admin-field__label">Tag (vd: Hot, Fullbox)</label><input class="admin-field__input" name="Tag" value="@Model.Tag" /></div>
+        <div class="admin-field"><label class="admin-field__label">Giá bán</label><input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Giá gốc (không bắt buộc)</label><input class="admin-field__input" type="number" name="GiaGoc" value="@Model.GiaGoc" /></div>
+        <div class="admin-field"><label class="admin-field__label">Tồn kho</label><input class="admin-field__input" type="number" name="SoLuongTon" value="@Model.SoLuongTon" /></div>
+        <div class="admin-field"><label class="admin-field__label">Ảnh chính (đường dẫn)</label><input class="admin-field__input" name="AnhChinh" value="@Model.AnhChinh" placeholder="assets/images/products/2nd/..." required /></div>
+        <div class="admin-field"><label class="admin-field__label">Ảnh phụ (cách nhau bởi |)</label><input class="admin-field__input" name="AnhPhu" value="@Model.AnhPhu" /></div>
+    </div>
+    <div class="admin-field mb-3"><label class="admin-field__label">Mô tả ngắn</label><input class="admin-field__input" name="MoTaNgan" value="@Model.MoTaNgan" /></div>
+    <div class="admin-field mb-3"><label class="admin-field__label">Mô tả đầy đủ</label><textarea class="admin-field__input" name="MoTaDayDu" rows="4">@Model.MoTaDayDu</textarea></div>
+    <label class="d-flex align-items-center gap-2 mb-3">
+        <input type="hidden" name="IsActive" value="false" />
+        <input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /> Hiển thị ngoài cửa hàng
+    </label>
+    <button class="admin-btn admin-btn--primary">@(Model.Id > 0 ? "Lưu thay đổi" : "Tạo sản phẩm")</button>
+    <a class="admin-btn admin-btn--ghost" href="/admin/san-pham-2nd">Hủy</a>
+</form>

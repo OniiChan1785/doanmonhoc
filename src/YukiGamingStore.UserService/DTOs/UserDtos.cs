@@ -29,6 +29,18 @@ public sealed class ChangePasswordRequest
     public string? NewPassword { get; init; }
 }
 
+public sealed class ForgotPasswordRequest
+{
+    public string? Email { get; init; }
+}
+
+public sealed class ResetPasswordRequest
+{
+    public string? Email { get; init; }
+    public string? Otp { get; init; }
+    public string? NewPassword { get; init; }
+}
+
 public sealed record UserDto(
     long Id,
     string FullName,

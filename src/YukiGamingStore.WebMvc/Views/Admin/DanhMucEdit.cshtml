@@ -1,0 +1,22 @@
+@model DanhMuc
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Sửa danh mục";
+}
+<h1 class="admin-page-title">Sửa danh mục</h1>
+<p class="admin-page-sub">Cập nhật tên, slug và thứ tự hiển thị.</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="/admin/danh-muc/@Model.Id">
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Tên</label><input class="admin-field__input" name="ten" value="@Model.Ten" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Slug</label><input class="admin-field__input" name="slug" value="@Model.Slug" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Thứ tự</label><input class="admin-field__input" name="thuTu" type="number" value="@Model.ThuTu" /></div>
+    </div>
+    <button class="admin-btn admin-btn--primary">Lưu thay đổi</button>
+    <a class="admin-btn admin-btn--ghost" href="/admin/danh-muc">Hủy</a>
+</form>

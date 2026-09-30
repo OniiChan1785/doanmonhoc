@@ -1,9 +1,14 @@
+@using Microsoft.EntityFrameworkCore
+@inject YukiDbContext Db
 @{
     Layout = null;
     var path = (Context.Request.Path.Value ?? "").ToLowerInvariant();
     string Active(string url) => path == url || path.StartsWith(url + "/") ? "is-active" : "";
     var name = User.Identity?.Name ?? "Admin";
     var initial = string.IsNullOrWhiteSpace(name) ? "A" : name[..1].ToUpperInvariant();
+    var unreadCount = await Db.ThongBaos.CountAsync(x => x.DoiTuong == "admin" && !x.DaDoc);
+    var recentNotis = await Db.ThongBaos.Where(x => x.DoiTuong == "admin")
+        .OrderByDescending(x => x.CreatedAt).Take(6).ToListAsync();
 }
 <!DOCTYPE html>
 <html lang="vi">
@@ -19,6 +24,14 @@
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body class="admin-body">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('adminTheme');
+                if (saved === 'light') document.body.setAttribute('data-theme', 'light');
+            } catch (e) {}
+        })();
+    </script>
     <div class="admin-layout">
         <aside class="admin-sidebar" id="adminSidebar">
             <a class="admin-sidebar__brand text-decoration-none" href="/admin">
@@ -30,6 +43,7 @@
                 <a class="admin-sidebar__link @Active("/admin/doanh-thu")" href="/admin/doanh-thu"><i class="fa-solid fa-chart-line"></i> Báo cáo doanh thu</a>
                 <div class="admin-sidebar__label">Quản lý</div>
                 <a class="admin-sidebar__link @Active("/admin/san-pham")" href="/admin/san-pham"><i class="fa-solid fa-keyboard"></i> Sản phẩm</a>
+                <a class="admin-sidebar__link @Active("/admin/san-pham-2nd")" href="/admin/san-pham-2nd"><i class="fa-solid fa-recycle"></i> Sản phẩm 2ND</a>
                 <a class="admin-sidebar__link @Active("/admin/don-hang")" href="/admin/don-hang"><i class="fa-solid fa-box"></i> Đơn hàng</a>
                 <a class="admin-sidebar__link @Active("/admin/tai-khoan")" href="/admin/tai-khoan"><i class="fa-solid fa-users"></i> Tài khoản</a>
                 <a class="admin-sidebar__link @Active("/admin/danh-muc")" href="/admin/danh-muc"><i class="fa-solid fa-layer-group"></i> Danh mục</a>
@@ -38,19 +52,59 @@
                 <a class="admin-sidebar__link @Active("/admin/nha-phan-phoi")" href="/admin/nha-phan-phoi"><i class="fa-solid fa-truck-field"></i> Nhà phân phối</a>
             </nav>
             <div class="admin-sidebar__foot">
+                <button type="button" class="admin-btn admin-btn--ghost w-100 mb-2" id="adminThemeToggle">
+                    <i class="fa-solid fa-moon" id="adminThemeIcon"></i> <span id="adminThemeLabel">Chế độ tối</span>
+                </button>
                 <a href="/" class="admin-btn admin-btn--ghost w-100"><i class="fa-solid fa-store"></i> Về cửa hàng</a>
             </div>
         </aside>
         <main class="admin-main">
             <header class="admin-topbar">
                 <button class="admin-topbar__toggle" id="adminToggle"><i class="fa-solid fa-bars"></i></button>
-                <div class="admin-topbar__search"><i class="fa-solid fa-magnifying-glass"></i><input placeholder="Tìm trong quản trị..." /></div>
+                <form class="admin-topbar__search" method="get" action="/admin/tim-kiem"><i class="fa-solid fa-magnifying-glass"></i><input type="search" name="q" placeholder="Tìm sản phẩm, đơn hàng, tài khoản..." /></form>
                 <div class="admin-topbar__spacer"></div>
-                <div class="admin-topbar__user">
-                    <span class="admin-topbar__avatar">@initial</span>
-                    <div>
-                        <div class="admin-topbar__user-name">@name</div>
-                        <div class="admin-topbar__user-role">Quản trị viên</div>
+                <div class="admin-topbar__user-menu" id="adminNotiMenu">
+                    <button type="button" class="admin-topbar__bell" id="adminNotiToggle">
+                        <i class="fa-solid fa-bell"></i>
+                        @if (unreadCount > 0)
+                        {
+                            <span class="admin-topbar__bell-badge">@(unreadCount > 9 ? "9+" : unreadCount.ToString())</span>
+                        }
+                    </button>
+                    <div class="admin-topbar__dropdown admin-topbar__dropdown--wide" id="adminNotiDropdown">
+                        <div class="admin-topbar__dropdown-title">Thông báo</div>
+                        @if (recentNotis.Count == 0)
+                        {
+                            <div class="admin-topbar__dropdown-empty">Chưa có thông báo nào.</div>
+                        }
+                        else
+                        {
+                            @foreach (var tb in recentNotis)
+                            {
+                                <a href="/admin/thong-bao/@tb.Id" class="admin-topbar__noti-item @(tb.DaDoc ? "" : "is-unread")">
+                                    <div class="admin-topbar__noti-title">@tb.TieuDe</div>
+                                    <div class="admin-topbar__noti-body">@tb.NoiDung</div>
+                                    <div class="admin-topbar__noti-time">@tb.CreatedAt.ToString("dd/MM HH:mm")</div>
+                                </a>
+                            }
+                        }
+                        <a href="/admin/thong-bao" class="admin-topbar__dropdown-item admin-topbar__dropdown-item--center">Xem tất cả</a>
+                    </div>
+                </div>
+                <div class="admin-topbar__user-menu" id="adminUserMenu">
+                    <button type="button" class="admin-topbar__user" id="adminUserToggle">
+                        <span class="admin-topbar__avatar">@initial</span>
+                        <div>
+                            <div class="admin-topbar__user-name">@name</div>
+                            <div class="admin-topbar__user-role">Quản trị viên</div>
+                        </div>
+                        <i class="fa-solid fa-chevron-down admin-topbar__user-caret"></i>
+                    </button>
+                    <div class="admin-topbar__dropdown" id="adminUserDropdown">
+                        <a href="/" class="admin-topbar__dropdown-item"><i class="fa-solid fa-store"></i> Về cửa hàng</a>
+                        <form method="post" action="/dang-xuat" id="adminLogoutForm">
+                            <button type="submit" class="admin-topbar__dropdown-item admin-topbar__dropdown-item--danger"><i class="fa-solid fa-right-from-bracket"></i> Đăng xuất</button>
+                        </form>
                     </div>
                 </div>
             </header>
@@ -63,6 +117,48 @@
         document.getElementById('adminToggle')?.addEventListener('click', function () {
             document.getElementById('adminSidebar')?.classList.toggle('is-open');
         });
+
+        // Dropdown chung (tài khoản, thông báo)
+        [['adminUserMenu', 'adminUserToggle'], ['adminNotiMenu', 'adminNotiToggle']].forEach(function (pair) {
+            var menu = document.getElementById(pair[0]);
+            var toggle = document.getElementById(pair[1]);
+            if (!menu || !toggle) return;
+            toggle.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var wasOpen = menu.classList.contains('is-open');
+                document.querySelectorAll('.admin-topbar__user-menu.is-open').forEach(function (m) { m.classList.remove('is-open'); });
+                if (!wasOpen) menu.classList.add('is-open');
+            });
+        });
+        document.addEventListener('click', function (e) {
+            document.querySelectorAll('.admin-topbar__user-menu').forEach(function (menu) {
+                if (!menu.contains(e.target)) menu.classList.remove('is-open');
+            });
+        });
+
+        // Chế độ sáng/tối riêng cho trang admin
+        (function () {
+            var btn = document.getElementById('adminThemeToggle');
+            var icon = document.getElementById('adminThemeIcon');
+            var label = document.getElementById('adminThemeLabel');
+            function applyLabel() {
+                var isLight = document.body.getAttribute('data-theme') === 'light';
+                if (icon) icon.className = isLight ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+                if (label) label.textContent = isLight ? 'Chế độ sáng' : 'Chế độ tối';
+            }
+            applyLabel();
+            btn?.addEventListener('click', function () {
+                var isLight = document.body.getAttribute('data-theme') === 'light';
+                if (isLight) {
+                    document.body.removeAttribute('data-theme');
+                    try { localStorage.setItem('adminTheme', 'dark'); } catch (e) {}
+                } else {
+                    document.body.setAttribute('data-theme', 'light');
+                    try { localStorage.setItem('adminTheme', 'light'); } catch (e) {}
+                }
+                applyLabel();
+            });
+        })();
     </script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

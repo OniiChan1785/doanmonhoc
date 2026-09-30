@@ -56,6 +56,18 @@ public sealed class UserApiClient(HttpClient httpClient) : IUserApiClient
             newPassword
         }, cancellationToken);
 
+    public Task<UserApiResult> ForgotPasswordAsync(
+        string? email,
+        CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, "api/users/forgot-password", new { email }, cancellationToken);
+
+    public Task<UserApiResult> ResetPasswordAsync(
+        string? email,
+        string? otp,
+        string? newPassword,
+        CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, "api/users/reset-password", new { email, otp, newPassword }, cancellationToken);
+
     private async Task<UserApiResult> SendAsync<TRequest>(
         HttpMethod method,
         string uri,

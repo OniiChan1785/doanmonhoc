@@ -1,0 +1,14 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace YukiGamingStore.Models;
+
+[Table("password_reset_tokens")]
+public class PasswordResetToken
+{
+    public long Id { get; set; }
+    public long TaiKhoanId { get; set; }
+    public string Token { get; set; } = "";
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? UsedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

@@ -1,0 +1,39 @@
+@model List<SanPham2nd>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý sản phẩm 2ND";
+}
+<h1 class="admin-page-title">Quản lý sản phẩm 2ND</h1>
+<p class="admin-page-sub">Sản phẩm đã qua sử dụng, hiển thị ở trang "Sản phẩm 2ND".</p>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+
+<div class="admin-panel mb-4">
+    <form class="d-flex gap-2" method="get">
+        <input class="admin-field__input" name="q" value="@ViewBag.Query" placeholder="Tìm tên hoặc slug..." />
+        <button class="admin-btn admin-btn--ghost">Tìm kiếm</button>
+        <a class="admin-btn admin-btn--primary ms-auto" href="/admin/san-pham-2nd/them"><i class="fa-solid fa-plus"></i> Thêm sản phẩm 2ND</a>
+    </form>
+</div>
+
+<div class="admin-table-wrap">
+    <table class="admin-table"><thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Giá</th><th>Tồn</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    @foreach (var sp in Model)
+    {
+        <tr class="admin-table__row">
+            <td><strong>@sp.Ten</strong><div class="admin-table__muted">@sp.Slug</div></td>
+            <td>@sp.DanhMucTen</td>
+            <td>@Vnd(sp.GiaBan)</td>
+            <td>@sp.SoLuongTon</td>
+            <td><span class="admin-badge @(sp.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(sp.IsActive ? "Đang bán" : "Ẩn")</span></td>
+            <td class="d-flex gap-1">
+                <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham-2nd/@sp.Id/sua">Sửa</a>
+                <form method="post" action="/admin/san-pham-2nd/@sp.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(sp.IsActive ? "Ẩn" : "Hiện")</button></form>
+            </td>
+        </tr>
+    }
+    </tbody></table>
+</div>

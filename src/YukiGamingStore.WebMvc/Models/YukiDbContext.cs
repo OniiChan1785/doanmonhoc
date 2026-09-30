@@ -8,6 +8,7 @@ public class YukiDbContext : DbContext
     public YukiDbContext(DbContextOptions<YukiDbContext> options) : base(options) { }
 
     public DbSet<TaiKhoan> TaiKhoans => Set<TaiKhoan>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<DiaChi> DiaChis => Set<DiaChi>();
     public DbSet<Wishlist> Wishlists => Set<Wishlist>();
     public DbSet<DanhMuc> DanhMucs => Set<DanhMuc>();

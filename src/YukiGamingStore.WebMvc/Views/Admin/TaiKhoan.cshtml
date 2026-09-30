@@ -4,13 +4,41 @@
     ViewData["Title"] = "Quản lý tài khoản";
 }
 <h1 class="admin-page-title">Quản lý tài khoản</h1>
-<p class="admin-page-sub">Khóa hoặc mở tài khoản khách hàng.</p>
+<p class="admin-page-sub">Thêm, sửa, khóa hoặc xóa tài khoản khách hàng.</p>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+
+<div class="admin-panel mb-4">
+    <form class="d-flex gap-2 mb-3" method="get">
+        <input class="admin-field__input" name="q" value="@ViewBag.Query" placeholder="Tìm tên hoặc email..." />
+        <button class="admin-btn admin-btn--ghost">Tìm kiếm</button>
+        <a class="admin-btn admin-btn--primary ms-auto" href="/admin/tai-khoan/them"><i class="fa-solid fa-plus"></i> Thêm tài khoản</a>
+    </form>
+</div>
+
 <div class="admin-table-wrap">
     <table class="admin-table"><thead><tr><th>Người dùng</th><th>Email</th><th>Vai trò</th><th>Điểm</th><th>Trạng thái</th><th></th></tr></thead><tbody>
     @foreach (var u in Model)
     {
-        <tr class="admin-table__row"><td><strong>@u.HoTen</strong><div class="admin-table__muted">@u.SoDienThoai</div></td><td>@u.Email</td><td>@u.Role</td><td>@u.DiemTichLuy</td><td><span class="admin-badge @(u.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(u.IsActive ? "Hoạt động" : "Đã khóa")</span></td><td>@if (u.Role != "admin") { <form method="post" action="/admin/tai-khoan/@u.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(u.IsActive ? "Khóa" : "Mở")</button></form> }</td></tr>
+        <tr class="admin-table__row">
+            <td><strong>@u.HoTen</strong><div class="admin-table__muted">@u.SoDienThoai</div></td>
+            <td>@u.Email</td>
+            <td>@u.Role</td>
+            <td>@u.DiemTichLuy</td>
+            <td><span class="admin-badge @(u.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(u.IsActive ? "Hoạt động" : "Đã khóa")</span></td>
+            <td class="d-flex gap-1">
+                <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id">Xem</a>
+                @if (u.Role != "admin")
+                {
+                    <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id/sua">Sửa</a>
+                    <form method="post" action="/admin/tai-khoan/@u.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(u.IsActive ? "Khóa" : "Mở")</button></form>
+                    <form method="post" action="/admin/tai-khoan/@u.Id/xoa" onsubmit="return confirm('Xóa tài khoản này?');"><button class="admin-btn admin-btn--sm admin-btn--ghost">Xóa</button></form>
+                }
+            </td>
+        </tr>
     }
     </tbody></table>
 </div>
-

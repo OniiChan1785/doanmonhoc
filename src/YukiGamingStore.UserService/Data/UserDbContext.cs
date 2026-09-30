@@ -7,6 +7,7 @@ namespace YukiGamingStore.UserService.Data;
 public sealed class UserDbContext(DbContextOptions<UserDbContext> options) : DbContext(options)
 {
     public DbSet<TaiKhoan> TaiKhoans => Set<TaiKhoan>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

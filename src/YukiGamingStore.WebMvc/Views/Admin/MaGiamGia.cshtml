@@ -6,13 +6,31 @@
 <h1 class="admin-page-title">Quản lý mã giảm giá</h1>
 <p class="admin-page-sub">Tạo mã khuyến mãi và bật/tắt trạng thái áp dụng.</p>
 <form class="admin-panel mb-4" method="post" action="/admin/ma-giam-gia">
-    <div class="admin-form-grid"><div class="admin-field"><label class="admin-field__label">Mã</label><input class="admin-field__input" name="maCode" required /></div><div class="admin-field"><label class="admin-field__label">Loại</label><select class="admin-field__select" name="loai"><option value="phan_tram">Phần trăm</option><option value="so_tien">Số tiền</option></select></div><div class="admin-field"><label class="admin-field__label">Giá trị</label><input class="admin-field__input" name="giaTri" type="number" value="10" /></div><div class="admin-field"><label class="admin-field__label">Đơn tối thiểu</label><input class="admin-field__input" name="giaTriDonToiThieu" type="number" value="0" /></div></div>
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Mã</label><input class="admin-field__input" name="maCode" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Loại</label><select class="admin-field__select" name="loai"><option value="phan_tram">Phần trăm</option><option value="so_tien">Số tiền</option></select></div>
+        <div class="admin-field"><label class="admin-field__label">Giá trị</label><input class="admin-field__input" name="giaTri" type="number" value="10" /></div>
+        <div class="admin-field"><label class="admin-field__label">Đơn tối thiểu</label><input class="admin-field__input" name="giaTriDonToiThieu" type="number" value="0" /></div>
+        <div class="admin-field"><label class="admin-field__label">Giới hạn lượt dùng</label><input class="admin-field__input" name="soLanSuDungToiDa" type="number" placeholder="Bỏ trống = không giới hạn" /></div>
+        <div class="admin-field"><label class="admin-field__label">Ngày bắt đầu</label><input class="admin-field__input" name="ngayBatDau" type="date" /></div>
+        <div class="admin-field"><label class="admin-field__label">Ngày hết hạn</label><input class="admin-field__input" name="ngayHetHan" type="date" /></div>
+    </div>
     <button class="admin-btn admin-btn--primary">Thêm mã</button>
 </form>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Mã</th><th>Loại</th><th>Giá trị</th><th>Đã dùng</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Mã</th><th>Loại</th><th>Giá trị</th><th>Đã dùng</th><th>Hiệu lực</th><th>Trạng thái</th><th></th></tr></thead><tbody>
 @foreach (var c in Model)
 {
-    <tr class="admin-table__row"><td><strong>@c.MaCode</strong></td><td>@c.Loai</td><td>@(c.Loai == "phan_tram" ? c.GiaTri.ToString("0") + "%" : Vnd(c.GiaTri))</td><td>@c.SoLanDaDung/@(c.SoLanSuDungToiDa?.ToString() ?? "∞")</td><td><span class="admin-badge @(c.TrangThai ? "admin-badge--done" : "admin-badge--cancel")">@(c.TrangThai ? "Bật" : "Tắt")</span></td><td><form method="post" action="/admin/ma-giam-gia/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></td></tr>
+    <tr class="admin-table__row">
+        <td><strong>@c.MaCode</strong></td>
+        <td>@c.Loai</td>
+        <td>@(c.Loai == "phan_tram" ? c.GiaTri.ToString("0") + "%" : Vnd(c.GiaTri))</td>
+        <td>@c.SoLanDaDung/@(c.SoLanSuDungToiDa?.ToString() ?? "∞")</td>
+        <td>@(c.NgayBatDau?.ToString("dd/MM/yy") ?? "—") → @(c.NgayHetHan?.ToString("dd/MM/yy") ?? "—")</td>
+        <td><span class="admin-badge @(c.TrangThai ? "admin-badge--done" : "admin-badge--cancel")">@(c.TrangThai ? "Bật" : "Tắt")</span></td>
+        <td class="d-flex gap-1">
+            <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/ma-giam-gia/@c.Id/sua">Sửa</a>
+            <form method="post" action="/admin/ma-giam-gia/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form>
+        </td>
+    </tr>
 }
 </tbody></table></div>
-

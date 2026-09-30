@@ -27,19 +27,29 @@
             <form id="loginForm" action="/dang-nhap" method="POST" class="slider-auth__form">
                 <h2 class="slider-auth__title">Đăng Nhập</h2>
                 <div class="slider-auth__socials">
-                    <button type="button" class="slider-auth__social"><i class="fa-brands fa-google"></i></button>
-                    <button type="button" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></button>
+                    <a href="/dang-nhap/google" class="slider-auth__social"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc dùng tài khoản của bạn</span>
                 <div class="slider-auth__field">
                     <i class="fa-regular fa-envelope"></i>
-                    <input type="text" id="loginEmail" name="email" placeholder="Email / Tài khoản" required>
+                    <input type="text" id="loginEmail" name="email" placeholder="Email / Tài khoản" value="@ViewBag.RememberedEmail" required>
                 </div>
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-lock"></i>
                     <input type="password" id="loginPass" name="password" placeholder="Mật khẩu" required>
                     <button type="button" class="slider-auth__eye toggle-password"><i class="fa-regular fa-eye"></i></button>
                 </div>
+                <label class="slider-auth__remember">
+                    <input type="checkbox" name="ghi_nho" id="loginRemember" value="true" checked="@(ViewBag.RememberedEmail != null)">
+                    Ghi nhớ đăng nhập
+                </label>
+                @if (Context.Request.Query["social_error"].Count > 0)
+                {
+                    <div class="auth-msg auth-msg--err" style="display:flex;">
+                        <i class="fa-solid fa-circle-exclamation"></i> @Context.Request.Query["social_error"]
+                    </div>
+                }
                 <div class="auth-msg" data-auth-msg></div>
                 <a href="#" data-auth-view="forgot" class="slider-auth__link">Quên mật khẩu?</a>
                 <button type="submit" class="slider-auth__btn">ĐĂNG NHẬP</button>
@@ -52,8 +62,8 @@
             <form id="registerForm" action="/dang-ky" method="POST" class="slider-auth__form">
                 <h2 class="slider-auth__title">Tạo Tài Khoản</h2>
                 <div class="slider-auth__socials">
-                    <button type="button" class="slider-auth__social"><i class="fa-brands fa-google"></i></button>
-                    <button type="button" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></button>
+                    <a href="/dang-nhap/google" class="slider-auth__social"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc đăng ký bằng email</span>
                 <div class="slider-auth__field">
@@ -80,19 +90,42 @@
             </form>
         </div>
 
-        @* ===== QUÊN MẬT KHẨU ===== *@
+        @* ===== QUÊN MẬT KHẨU (BƯỚC 1: GỬI OTP) ===== *@
         <div class="slider-auth__form-box slider-auth__form-box--forgot">
             <form id="forgotForm" action="/quen-mat-khau" method="POST" class="slider-auth__form">
                 <div class="slider-auth__key"><i class="fa-solid fa-key"></i></div>
                 <h2 class="slider-auth__title">Quên Mật Khẩu</h2>
-                <span class="slider-auth__hint">Nhập email, chúng tôi sẽ gửi link đặt lại</span>
+                <span class="slider-auth__hint">Nhập email, chúng tôi sẽ gửi mã OTP 6 số</span>
                 <div class="slider-auth__field">
                     <i class="fa-regular fa-envelope"></i>
                     <input type="email" id="forgotEmail" name="email" placeholder="Email của bạn" required>
                 </div>
                 <div class="auth-msg" id="forgotMsg" data-auth-msg></div>
-                <button type="submit" class="slider-auth__btn">GỬI LINK ĐẶT LẠI</button>
+                <button type="submit" class="slider-auth__btn">GỬI MÃ OTP</button>
                 <a href="#" data-auth-view="login" class="slider-auth__link mt-3"><i class="fa-solid fa-arrow-left me-1"></i> Quay lại đăng nhập</a>
+            </form>
+
+            @* ===== QUÊN MẬT KHẨU (BƯỚC 2: NHẬP OTP + MẬT KHẨU MỚI) ===== *@
+            <form id="otpForm" action="/quen-mat-khau/xac-nhan" method="POST" class="slider-auth__form" style="display:none;">
+                <div class="slider-auth__key"><i class="fa-solid fa-shield-halved"></i></div>
+                <h2 class="slider-auth__title">Nhập Mã OTP</h2>
+                <span class="slider-auth__hint">Mã 6 số vừa gửi tới email của bạn, hiệu lực 10 phút</span>
+                <input type="hidden" name="email" id="otpEmail">
+                <div class="slider-auth__field">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    <input type="text" name="otp" id="otpCode" placeholder="Mã OTP (6 số)" inputmode="numeric" maxlength="6" required>
+                </div>
+                <div class="slider-auth__field">
+                    <i class="fa-solid fa-lock"></i>
+                    <input type="password" name="mat_khau" placeholder="Mật khẩu mới (tối thiểu 8 ký tự)" required minlength="8">
+                </div>
+                <div class="slider-auth__field">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                    <input type="password" name="mat_khau_confirmation" placeholder="Xác nhận mật khẩu mới" required minlength="8">
+                </div>
+                <div class="auth-msg" data-auth-msg></div>
+                <button type="submit" class="slider-auth__btn">XÁC NHẬN & ĐỔI MẬT KHẨU</button>
+                <a href="#" id="backToForgot" class="slider-auth__link mt-3"><i class="fa-solid fa-arrow-left me-1"></i> Gửi lại mã khác</a>
             </form>
         </div>
 
@@ -118,7 +151,7 @@
 @section Scripts {
 <script>
 (function () {
-    var ROUTES = { loginForm: '/dang-nhap', registerForm: '/dang-ky', forgotForm: '/quen-mat-khau' };
+    var ROUTES = { loginForm: '/dang-nhap', registerForm: '/dang-ky', forgotForm: '/quen-mat-khau', otpForm: '/quen-mat-khau/xac-nhan' };
     function msgBox(form) { return form.querySelector('[data-auth-msg]'); }
     function showErr(form, text) {
         var m = msgBox(form);
@@ -163,12 +196,35 @@
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
         .then(function (res) {
             if (res.ok && res.data.redirect) { showTarikModal(res.data.redirect); return; }
-            if (res.ok && res.data.success) { showOk(form, res.data.message || 'Thành công!'); if (btn) { btn.innerHTML = 'ĐÃ GỬI ✓'; } return; }
+            if (res.ok && res.data.success) {
+                showOk(form, res.data.message || 'Thành công!');
+                if (form.id === 'forgotForm') {
+                    var otpForm = document.getElementById('otpForm');
+                    document.getElementById('otpEmail').value = form.querySelector('[name="email"]').value;
+                    form.style.display = 'none';
+                    otpForm.style.display = '';
+                    if (btn) { btn.disabled = false; btn.innerHTML = label; }
+                    return;
+                }
+                if (form.id === 'otpForm') {
+                    setTimeout(function () { window.location.href = '/dang-nhap'; }, 1200);
+                    return;
+                }
+                if (btn) { btn.innerHTML = 'ĐÃ GỬI ✓'; }
+                return;
+            }
             showErr(form, firstError(res.data));
             if (btn) { btn.disabled = false; btn.innerHTML = label; }
         })
         .catch(function () { showErr(form, 'Không kết nối được máy chủ. Thử lại sau.'); if (btn) { btn.disabled = false; btn.innerHTML = label; } });
     }, true);
+
+    document.getElementById('backToForgot')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        document.getElementById('otpForm').style.display = 'none';
+        document.getElementById('forgotForm').style.display = '';
+        document.getElementById('forgotForm').reset();
+    });
 })();
 </script>
 }

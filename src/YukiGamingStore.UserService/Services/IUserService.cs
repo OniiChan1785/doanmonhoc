@@ -9,4 +9,6 @@ public interface IUserService
     Task<UserDto?> GetByIdAsync(long userId, CancellationToken cancellationToken);
     Task<UserOperationResult> UpdateProfileAsync(long userId, UpdateProfileRequest request, CancellationToken cancellationToken);
     Task<UserOperationResult> ChangePasswordAsync(long userId, ChangePasswordRequest request, CancellationToken cancellationToken);
+    Task<UserOperationResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken);
+    Task<UserOperationResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken);
 }

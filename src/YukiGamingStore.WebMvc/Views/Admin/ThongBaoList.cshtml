@@ -1,0 +1,27 @@
+@model List<ThongBao>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Thông báo";
+}
+<h1 class="admin-page-title">Thông báo</h1>
+<p class="admin-page-sub">Sự kiện từ khách hàng và hệ thống cần admin chú ý.</p>
+
+@if (Model.Any(x => !x.DaDoc))
+{
+    <form method="post" action="/admin/thong-bao/doc-het" class="mb-3">
+        <button class="admin-btn admin-btn--ghost admin-btn--sm">Đánh dấu tất cả đã đọc</button>
+    </form>
+}
+
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Tiêu đề</th><th>Nội dung</th><th>Thời gian</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+@foreach (var tb in Model)
+{
+    <tr class="admin-table__row @(tb.DaDoc ? "" : "fw-bold")">
+        <td>@tb.TieuDe</td>
+        <td>@tb.NoiDung</td>
+        <td>@tb.CreatedAt.ToString("dd/MM/yyyy HH:mm")</td>
+        <td><span class="admin-badge @(tb.DaDoc ? "admin-badge--done" : "admin-badge--pending")">@(tb.DaDoc ? "Đã đọc" : "Chưa đọc")</span></td>
+        <td><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/thong-bao/@tb.Id">Xem</a></td>
+    </tr>
+}
+</tbody></table></div>

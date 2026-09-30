@@ -1,0 +1,33 @@
+@model MaGiamGia
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Sửa mã giảm giá";
+}
+<h1 class="admin-page-title">Sửa mã giảm giá</h1>
+<p class="admin-page-sub">Cập nhật giá trị, điều kiện áp dụng và hạn sử dụng.</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="/admin/ma-giam-gia/@Model.Id">
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Mã</label><input class="admin-field__input" name="maCode" value="@Model.MaCode" required /></div>
+        <div class="admin-field">
+            <label class="admin-field__label">Loại</label>
+            <select class="admin-field__select" name="loai">
+                <option value="phan_tram" selected="@(Model.Loai == "phan_tram")">Phần trăm</option>
+                <option value="so_tien" selected="@(Model.Loai == "so_tien")">Số tiền</option>
+            </select>
+        </div>
+        <div class="admin-field"><label class="admin-field__label">Giá trị</label><input class="admin-field__input" name="giaTri" type="number" value="@Model.GiaTri" /></div>
+        <div class="admin-field"><label class="admin-field__label">Đơn tối thiểu</label><input class="admin-field__input" name="giaTriDonToiThieu" type="number" value="@Model.GiaTriDonToiThieu" /></div>
+        <div class="admin-field"><label class="admin-field__label">Giới hạn lượt dùng</label><input class="admin-field__input" name="soLanSuDungToiDa" type="number" value="@Model.SoLanSuDungToiDa" placeholder="Bỏ trống = không giới hạn" /></div>
+        <div class="admin-field"><label class="admin-field__label">Ngày bắt đầu</label><input class="admin-field__input" name="ngayBatDau" type="date" value="@Model.NgayBatDau?.ToString("yyyy-MM-dd")" /></div>
+        <div class="admin-field"><label class="admin-field__label">Ngày hết hạn</label><input class="admin-field__input" name="ngayHetHan" type="date" value="@Model.NgayHetHan?.ToString("yyyy-MM-dd")" /></div>
+    </div>
+    <p class="admin-page-sub">Đã dùng @Model.SoLanDaDung lượt.</p>
+    <button class="admin-btn admin-btn--primary">Lưu thay đổi</button>
+    <a class="admin-btn admin-btn--ghost" href="/admin/ma-giam-gia">Hủy</a>
+</form>

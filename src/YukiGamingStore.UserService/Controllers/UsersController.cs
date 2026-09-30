@@ -40,4 +40,16 @@ public sealed class UsersController(IUserService userService) : ControllerBase
         [FromBody] ChangePasswordRequest request,
         CancellationToken cancellationToken) =>
         Ok(await userService.ChangePasswordAsync(userId, request, cancellationToken));
+
+    [HttpPost("forgot-password")]
+    public async Task<ActionResult<UserOperationResult>> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await userService.ForgotPasswordAsync(request, cancellationToken));
+
+    [HttpPost("reset-password")]
+    public async Task<ActionResult<UserOperationResult>> ResetPassword(
+        [FromBody] ResetPasswordRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await userService.ResetPasswordAsync(request, cancellationToken));
 }

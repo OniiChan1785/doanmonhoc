@@ -210,6 +210,103 @@ body.admin-body {
     transition: var(--trans);
 }
 .admin-topbar__logout:hover { color: var(--red); }
+.admin-topbar__user-menu { position: relative; }
+button.admin-topbar__user {
+    background: none;
+    border: none;
+    border-left: 1px solid var(--admin-line);
+    cursor: pointer;
+    color: var(--text-main);
+}
+.admin-topbar__user-caret { font-size: 11px; color: var(--text-muted); margin-left: 4px; transition: var(--trans); }
+.admin-topbar__user-menu.is-open .admin-topbar__user-caret { transform: rotate(180deg); }
+.admin-topbar__dropdown {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    min-width: 200px;
+    background: var(--bg-panel);
+    border: 1px solid var(--admin-line);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 30px rgba(0,0,0,.35);
+    padding: 6px;
+    display: none;
+    z-index: 50;
+}
+.admin-topbar__user-menu.is-open .admin-topbar__dropdown { display: block; }
+.admin-topbar__dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: none;
+    background: none;
+    color: var(--text-main);
+    font-size: 14px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: var(--trans);
+}
+.admin-topbar__dropdown-item:hover { background: var(--bg-glass); color: var(--red); }
+.admin-topbar__dropdown-item--danger:hover { color: var(--red); }
+.admin-topbar__dropdown form { margin: 0; }
+.admin-topbar__bell {
+    position: relative;
+    background: none;
+    border: none;
+    color: var(--text-main);
+    font-size: 18px;
+    cursor: pointer;
+    padding: 8px 14px;
+}
+.admin-topbar__bell-badge {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    background: var(--red);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    border-radius: 999px;
+    padding: 3px 5px;
+    min-width: 16px;
+    text-align: center;
+}
+.admin-topbar__dropdown--wide { width: 320px; padding: 8px 0; }
+.admin-topbar__dropdown-title { font-weight: 700; font-size: 13px; padding: 6px 16px 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .5px; }
+.admin-topbar__dropdown-empty { padding: 20px 16px; color: var(--text-muted); font-size: 13px; text-align: center; }
+.admin-topbar__noti-item {
+    display: block;
+    padding: 10px 16px;
+    text-decoration: none;
+    color: var(--text-main);
+    border-left: 3px solid transparent;
+    transition: var(--trans);
+}
+.admin-topbar__noti-item:hover { background: var(--bg-glass); }
+.admin-topbar__noti-item.is-unread { border-left-color: var(--red); background: var(--red-subtle); }
+.admin-topbar__noti-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.admin-topbar__noti-body { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-topbar__noti-time { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+.admin-topbar__dropdown-item--center { text-align: center; justify-content: center; border-top: 1px solid var(--admin-line); margin-top: 6px; padding-top: 12px; color: var(--cyber-cyan); }
+/* #endregion */
+
+/* #region ADMIN LIGHT THEME (toggle riêng cho trang admin, không ảnh hưởng frontend) */
+body.admin-body[data-theme="light"] {
+    --bg-dark: #f4f5f7;
+    --bg-panel: #ffffff;
+    --bg-card: rgba(255,255,255,0.95);
+    --bg-glass: rgba(240,241,244,0.9);
+    --input-bg: #ffffff;
+    --text-main: #16181d;
+    --text-muted: #5b6072;
+    --text-dim: #9599a6;
+    --admin-line: rgba(0,0,0,.08);
+}
+body.admin-body[data-theme="light"] .admin-table__row:hover { background: rgba(0,0,0,.03); }
 /* #endregion */
 
 /* #region ADMIN STAT CARDS */

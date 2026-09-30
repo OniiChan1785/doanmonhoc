@@ -5,7 +5,10 @@ using YukiGamingStore.UserService.Models;
 
 namespace YukiGamingStore.UserService.Services;
 
-public sealed class UserService(UserDbContext db) : IUserService
+public sealed class UserService(
+    UserDbContext db,
+    IEmailSender emailSender,
+    ILogger<UserService> logger) : IUserService
 {
     public async Task<UserOperationResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
@@ -119,6 +122,93 @@ public sealed class UserService(UserDbContext db) : IUserService
         user.MatKhau = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
         await db.SaveChangesAsync(cancellationToken);
         return Success(user, "Đã đổi mật khẩu.");
+    }
+
+    public async Task<UserOperationResult> ForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        const string genericMessage = "Nếu email đã đăng ký, mã OTP đã được gửi tới hộp thư của bạn.";
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(email))
+            return Failure("Vui lòng nhập email.", "email");
+
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(
+            item => item.Email == email && item.DeletedAt == null && item.IsActive,
+            cancellationToken);
+        // Không tiết lộ email có tồn tại hay không: luôn trả về thông báo chung.
+        if (user is null)
+            return new UserOperationResult(true, genericMessage, null, null);
+
+        var otp = Random.Shared.Next(100000, 999999).ToString();
+        var now = DateTime.Now;
+        db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            TaiKhoanId = user.Id,
+            Token = otp,
+            ExpiresAt = now.AddMinutes(10),
+            CreatedAt = now
+        });
+        await db.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await emailSender.SendAsync(
+                user.Email,
+                "Mã OTP đặt lại mật khẩu YukiGamingStore",
+                $"""
+                <p>Xin chào {user.HoTen},</p>
+                <p>Mã OTP đặt lại mật khẩu của bạn là:</p>
+                <p style="font-size:28px;font-weight:bold;letter-spacing:4px;">{otp}</p>
+                <p>Mã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu đổi mật khẩu, hãy bỏ qua email này.</p>
+                """,
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not send OTP email to {Email}.", user.Email);
+        }
+
+        return new UserOperationResult(true, genericMessage, null, null);
+    }
+
+    public async Task<UserOperationResult> ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(email))
+            return Failure("Vui lòng nhập email.", "email");
+        if (string.IsNullOrWhiteSpace(request.Otp))
+            return Failure("Vui lòng nhập mã OTP.", "otp");
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
+            return Failure("Mật khẩu mới tối thiểu 8 ký tự.", "newPassword");
+
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(
+            item => item.Email == email && item.DeletedAt == null,
+            cancellationToken);
+        if (user is null)
+            return Failure("Mã OTP không đúng hoặc đã hết hạn.", "otp");
+
+        var now = DateTime.Now;
+        var resetToken = await db.PasswordResetTokens.FirstOrDefaultAsync(
+            item => item.TaiKhoanId == user.Id && item.Token == request.Otp
+                && item.UsedAt == null && item.ExpiresAt > now,
+            cancellationToken);
+        if (resetToken is null)
+            return Failure("Mã OTP không đúng hoặc đã hết hạn.", "otp");
+
+        user.MatKhau = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+
+        // Vô hiệu hoá mọi OTP khác đang chờ của tài khoản này.
+        var pendingTokens = await db.PasswordResetTokens
+            .Where(item => item.TaiKhoanId == user.Id && item.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var pending in pendingTokens)
+            pending.UsedAt = now;
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.");
     }
 
     private static UserDto Map(TaiKhoan user) => new(

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Helpers;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
@@ -11,10 +12,14 @@ public class AdminController : Controller
 {
     private readonly YukiDbContext _db;
     private readonly IWebHostEnvironment _env;
-    public AdminController(YukiDbContext db, IWebHostEnvironment env)
+    private readonly IEmailSender _emailSender;
+    private readonly ILogger<AdminController> _logger;
+    public AdminController(YukiDbContext db, IWebHostEnvironment env, IEmailSender emailSender, ILogger<AdminController> logger)
     {
         _db = db;
         _env = env;
+        _emailSender = emailSender;
+        _logger = logger;
     }
 
     [HttpGet("")]
@@ -31,6 +36,11 @@ public class AdminController : Controller
             .Take(6)
             .ToListAsync();
         ViewBag.DoanhThu7Ngay = await RevenueDays(7);
+        ViewBag.TrangThaiCounts = await _db.DonHangs
+            .Where(x => x.DeletedAt == null)
+            .GroupBy(x => x.TrangThaiDonHang)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count);
         return View();
     }
 
@@ -49,6 +59,73 @@ public class AdminController : Controller
         ViewBag.Total = orders.Sum(x => x.TongTien);
         ViewBag.CompletedOrders = orders.Count;
         ViewBag.Users = await _db.TaiKhoans.CountAsync(x => x.Role == "customer" && x.DeletedAt == null);
+        return View();
+    }
+
+    [HttpGet("thong-bao")]
+    public async Task<IActionResult> ThongBaoList()
+    {
+        var items = await _db.ThongBaos
+            .Where(x => x.DoiTuong == "admin")
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+        return View(items);
+    }
+
+    [HttpGet("thong-bao/{id:long}")]
+    public async Task<IActionResult> ThongBaoOpen(long id)
+    {
+        var item = await _db.ThongBaos.FindAsync(id);
+        if (item != null && !item.DaDoc)
+        {
+            item.DaDoc = true;
+            await _db.SaveChangesAsync();
+        }
+        return Redirect(string.IsNullOrWhiteSpace(item?.Link) ? "/admin/thong-bao" : item.Link);
+    }
+
+    [HttpPost("thong-bao/doc-het")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> ThongBaoMarkAllRead()
+    {
+        var unread = await _db.ThongBaos.Where(x => x.DoiTuong == "admin" && !x.DaDoc).ToListAsync();
+        foreach (var item in unread) item.DaDoc = true;
+        await _db.SaveChangesAsync();
+        return Redirect("/admin/thong-bao");
+    }
+
+    [HttpGet("tim-kiem")]
+    public async Task<IActionResult> TimKiem(string? q)
+    {
+        q = q?.Trim() ?? "";
+        ViewBag.Query = q;
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            ViewBag.SanPhams = new List<SanPham>();
+            ViewBag.DonHangs = new List<DonHang>();
+            ViewBag.TaiKhoans = new List<TaiKhoan>();
+            return View();
+        }
+
+        ViewBag.SanPhams = await _db.SanPhams
+            .Where(x => x.DeletedAt == null && (x.Ten.Contains(q) || x.Slug.Contains(q)))
+            .OrderByDescending(x => x.NgayTao)
+            .Take(8)
+            .ToListAsync();
+
+        ViewBag.DonHangs = await _db.DonHangs.Include(x => x.TaiKhoan)
+            .Where(x => x.DeletedAt == null && x.MaDonHang.Contains(q))
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(8)
+            .ToListAsync();
+
+        ViewBag.TaiKhoans = await _db.TaiKhoans
+            .Where(x => x.DeletedAt == null && (x.HoTen.Contains(q) || x.Email.Contains(q)))
+            .OrderByDescending(x => x.NgayTao)
+            .Take(8)
+            .ToListAsync();
+
         return View();
     }
 
@@ -191,6 +268,97 @@ public class AdminController : Controller
         return Redirect("/admin/san-pham");
     }
 
+    [HttpGet("san-pham-2nd")]
+    public async Task<IActionResult> SanPham2nd(string? q)
+    {
+        var query = _db.SanPham2nds.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Ten.Contains(q) || x.Slug.Contains(q));
+        ViewBag.Query = q;
+        return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
+    }
+
+    [HttpGet("san-pham-2nd/them")]
+    public IActionResult SanPham2ndCreate()
+    {
+        ViewBag.FormAction = "/admin/san-pham-2nd";
+        ViewBag.FormTitle = "Thêm sản phẩm 2ND";
+        return View("SanPham2ndForm", new SanPham2nd { IsActive = true, NgayTao = DateTime.Now });
+    }
+
+    [HttpPost("san-pham-2nd")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> StoreSanPham2nd(SanPham2nd input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Ten) || string.IsNullOrWhiteSpace(input.AnhChinh))
+        {
+            ViewBag.Error = "Vui lòng nhập tên và ảnh chính.";
+            ViewBag.FormAction = "/admin/san-pham-2nd";
+            ViewBag.FormTitle = "Thêm sản phẩm 2ND";
+            return View("SanPham2ndForm", input);
+        }
+
+        input.Id = 0;
+        input.Slug = NormalizeSlug(input.Slug, input.Ten);
+        input.NgayTao = DateTime.Now;
+        input.NgayCapNhat = DateTime.Now;
+        _db.SanPham2nds.Add(input);
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã thêm sản phẩm 2ND.";
+        return Redirect("/admin/san-pham-2nd");
+    }
+
+    [HttpGet("san-pham-2nd/{id:long}/sua")]
+    public async Task<IActionResult> SanPham2ndEdit(long id)
+    {
+        var item = await _db.SanPham2nds.FindAsync(id);
+        if (item == null) return NotFound();
+        ViewBag.FormAction = $"/admin/san-pham-2nd/{id}";
+        ViewBag.FormTitle = "Sửa sản phẩm 2ND";
+        return View("SanPham2ndForm", item);
+    }
+
+    [HttpPost("san-pham-2nd/{id:long}")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> UpdateSanPham2nd(long id, SanPham2nd input)
+    {
+        var item = await _db.SanPham2nds.FindAsync(id);
+        if (item == null) return NotFound();
+
+        item.Ten = input.Ten;
+        item.Slug = NormalizeSlug(input.Slug, input.Ten);
+        item.DanhMucSlug = input.DanhMucSlug;
+        item.DanhMucTen = input.DanhMucTen;
+        item.ThuongHieu = input.ThuongHieu;
+        item.MoTaNgan = input.MoTaNgan;
+        item.MoTaDayDu = input.MoTaDayDu;
+        item.GiaBan = input.GiaBan;
+        item.GiaGoc = input.GiaGoc;
+        item.SoLuongTon = input.SoLuongTon;
+        item.TinhTrang = input.TinhTrang;
+        item.Tag = input.Tag;
+        item.AnhChinh = input.AnhChinh;
+        item.AnhPhu = input.AnhPhu;
+        item.IsActive = input.IsActive;
+        item.NgayCapNhat = DateTime.Now;
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã cập nhật sản phẩm 2ND.";
+        return Redirect("/admin/san-pham-2nd");
+    }
+
+    [HttpPost("san-pham-2nd/{id:long}/trang-thai")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> ToggleSanPham2nd(long id)
+    {
+        var item = await _db.SanPham2nds.FindAsync(id);
+        if (item != null)
+        {
+            item.IsActive = !item.IsActive;
+            item.NgayCapNhat = DateTime.Now;
+            await _db.SaveChangesAsync();
+        }
+        return Redirect("/admin/san-pham-2nd");
+    }
+
     [HttpGet("don-hang")]
     public async Task<IActionResult> DonHang(string? status)
     {
@@ -212,19 +380,168 @@ public class AdminController : Controller
     public async Task<IActionResult> UpdateDonHangStatus(long id, string trangThai)
     {
         var order = await _db.DonHangs.FindAsync(id);
-        if (order != null)
+        if (order != null && order.TrangThaiDonHang != trangThai)
         {
+            var oldStatus = ViewHelpers.StatusText(order.TrangThaiDonHang);
             order.TrangThaiDonHang = trangThai;
             order.UpdatedAt = DateTime.Now;
             if (trangThai == "da_giao") order.TrangThaiThanhToan = "da_thanh_toan";
+
+            _db.ThongBaos.Add(new ThongBao
+            {
+                DoiTuong = "admin",
+                Loai = "trang_thai_don",
+                TieuDe = "Cập nhật đơn " + order.MaDonHang,
+                NoiDung = $"Đơn {order.MaDonHang} đã chuyển từ \"{oldStatus}\" sang \"{ViewHelpers.StatusText(trangThai)}\".",
+                Link = $"/admin/don-hang/{order.Id}",
+                DaDoc = false,
+                CreatedAt = DateTime.Now,
+            });
+
             await _db.SaveChangesAsync();
         }
         return Redirect($"/admin/don-hang/{id}");
     }
 
     [HttpGet("tai-khoan")]
-    public async Task<IActionResult> TaiKhoan() =>
-        View(await _db.TaiKhoans.Where(x => x.DeletedAt == null).OrderByDescending(x => x.NgayTao).ToListAsync());
+    public async Task<IActionResult> TaiKhoan(string? q)
+    {
+        var query = _db.TaiKhoans.Where(x => x.DeletedAt == null);
+        if (!string.IsNullOrWhiteSpace(q))
+            query = query.Where(x => x.HoTen.Contains(q) || x.Email.Contains(q));
+        ViewBag.Query = q;
+        return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
+    }
+
+    [HttpGet("tai-khoan/them")]
+    public IActionResult TaiKhoanCreate()
+    {
+        ViewBag.FormAction = "/admin/tai-khoan";
+        ViewBag.FormTitle = "Thêm tài khoản";
+        return View("TaiKhoanForm", new TaiKhoan { IsActive = true, Role = "customer" });
+    }
+
+    [HttpPost("tai-khoan")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> StoreTaiKhoan(string hoTen, string email, string matKhau, string? soDienThoai, string role)
+    {
+        if (string.IsNullOrWhiteSpace(hoTen) || string.IsNullOrWhiteSpace(email))
+        {
+            ViewBag.Error = "Vui lòng nhập họ tên và email.";
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+        }
+        if (await _db.TaiKhoans.AnyAsync(x => x.Email == email && x.DeletedAt == null))
+        {
+            ViewBag.Error = "Email này đã được sử dụng.";
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+        }
+        if (string.IsNullOrEmpty(matKhau) || matKhau.Length < 8)
+        {
+            ViewBag.Error = "Mật khẩu tối thiểu 8 ký tự.";
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+        }
+
+        _db.TaiKhoans.Add(new TaiKhoan
+        {
+            HoTen = hoTen,
+            Email = email,
+            MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhau),
+            SoDienThoai = soDienThoai,
+            Role = string.IsNullOrWhiteSpace(role) ? "customer" : role,
+            HangThanhVien = "bronze",
+            IsActive = true,
+            NgayTao = DateTime.Now
+        });
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã thêm tài khoản.";
+        return Redirect("/admin/tai-khoan");
+    }
+
+    [HttpGet("tai-khoan/{id:long}")]
+    public async Task<IActionResult> TaiKhoanShow(long id)
+    {
+        var item = await _db.TaiKhoans
+            .Include(x => x.DiaChis)
+            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (item == null) return NotFound();
+        ViewBag.DonHangs = await _db.DonHangs.Where(x => x.TaiKhoanId == id && x.DeletedAt == null)
+            .OrderByDescending(x => x.CreatedAt).Take(10).ToListAsync();
+        ViewBag.SoWishlist = await _db.Wishlists.CountAsync(x => x.TaiKhoanId == id);
+        return View(item);
+    }
+
+    [HttpGet("tai-khoan/{id:long}/sua")]
+    public async Task<IActionResult> TaiKhoanEdit(long id)
+    {
+        var item = await _db.TaiKhoans.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (item == null) return NotFound();
+        ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+        ViewBag.FormTitle = "Sửa tài khoản";
+        return View("TaiKhoanForm", item);
+    }
+
+    [HttpPost("tai-khoan/{id:long}")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> UpdateTaiKhoan(long id, string hoTen, string email, string? matKhauMoi, string? soDienThoai, string role)
+    {
+        var item = await _db.TaiKhoans.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (item == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(hoTen) || string.IsNullOrWhiteSpace(email))
+        {
+            ViewBag.Error = "Vui lòng nhập họ tên và email.";
+            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+            ViewBag.FormTitle = "Sửa tài khoản";
+            return View("TaiKhoanForm", item);
+        }
+        if (await _db.TaiKhoans.AnyAsync(x => x.Id != id && x.Email == email && x.DeletedAt == null))
+        {
+            ViewBag.Error = "Email này đã được tài khoản khác sử dụng.";
+            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+            ViewBag.FormTitle = "Sửa tài khoản";
+            return View("TaiKhoanForm", item);
+        }
+
+        item.HoTen = hoTen;
+        item.Email = email;
+        item.SoDienThoai = soDienThoai;
+        if (item.Role != "admin")
+            item.Role = string.IsNullOrWhiteSpace(role) ? item.Role : role;
+        if (!string.IsNullOrWhiteSpace(matKhauMoi))
+        {
+            if (matKhauMoi.Length < 8)
+            {
+                ViewBag.Error = "Mật khẩu mới tối thiểu 8 ký tự.";
+                ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+                ViewBag.FormTitle = "Sửa tài khoản";
+                return View("TaiKhoanForm", item);
+            }
+            item.MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhauMoi);
+        }
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã cập nhật tài khoản.";
+        return Redirect("/admin/tai-khoan");
+    }
+
+    [HttpPost("tai-khoan/{id:long}/xoa")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> DeleteTaiKhoan(long id)
+    {
+        var item = await _db.TaiKhoans.FindAsync(id);
+        if (item != null && item.Role != "admin")
+        {
+            item.DeletedAt = DateTime.Now;
+            item.IsActive = false;
+            await _db.SaveChangesAsync();
+            TempData["AdminMsg"] = "Đã xóa tài khoản.";
+        }
+        return Redirect("/admin/tai-khoan");
+    }
 
     [HttpPost("tai-khoan/{id:long}/trang-thai")]
     [IgnoreAntiforgeryToken]
@@ -255,6 +572,33 @@ public class AdminController : Controller
         return Redirect("/admin/danh-muc");
     }
 
+    [HttpGet("danh-muc/{id:long}/sua")]
+    public async Task<IActionResult> DanhMucEdit(long id)
+    {
+        var item = await _db.DanhMucs.FindAsync(id);
+        return item == null ? NotFound() : View(item);
+    }
+
+    [HttpPost("danh-muc/{id:long}")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> UpdateDanhMuc(long id, string ten, string slug, int thuTu = 0)
+    {
+        var item = await _db.DanhMucs.FindAsync(id);
+        if (item == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(ten) || string.IsNullOrWhiteSpace(slug))
+        {
+            ViewBag.Error = "Vui lòng nhập tên và slug.";
+            return View("DanhMucEdit", item);
+        }
+
+        item.Ten = ten;
+        item.Slug = slug;
+        item.ThuTu = thuTu;
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã cập nhật danh mục.";
+        return Redirect("/admin/danh-muc");
+    }
+
     [HttpPost("danh-muc/{id:long}/trang-thai")]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> ToggleDanhMuc(long id)
@@ -274,7 +618,9 @@ public class AdminController : Controller
 
     [HttpPost("ma-giam-gia")]
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> StoreMaGiamGia(string maCode, string loai, decimal giaTri, decimal giaTriDonToiThieu, int? soLanSuDungToiDa)
+    public async Task<IActionResult> StoreMaGiamGia(
+        string maCode, string loai, decimal giaTri, decimal giaTriDonToiThieu,
+        int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan)
     {
         if (!string.IsNullOrWhiteSpace(maCode))
         {
@@ -285,12 +631,48 @@ public class AdminController : Controller
                 GiaTri = giaTri,
                 GiaTriDonToiThieu = giaTriDonToiThieu,
                 SoLanSuDungToiDa = soLanSuDungToiDa,
+                NgayBatDau = ngayBatDau,
+                NgayHetHan = ngayHetHan,
                 TrangThai = true,
                 CreatedAt = DateTime.Now,
                 UpdatedAt = DateTime.Now
             });
             await _db.SaveChangesAsync();
         }
+        return Redirect("/admin/ma-giam-gia");
+    }
+
+    [HttpGet("ma-giam-gia/{id:long}/sua")]
+    public async Task<IActionResult> MaGiamGiaEdit(long id)
+    {
+        var item = await _db.MaGiamGias.FindAsync(id);
+        return item == null ? NotFound() : View(item);
+    }
+
+    [HttpPost("ma-giam-gia/{id:long}")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> UpdateMaGiamGia(
+        long id, string maCode, string loai, decimal giaTri, decimal giaTriDonToiThieu,
+        int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan)
+    {
+        var item = await _db.MaGiamGias.FindAsync(id);
+        if (item == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(maCode))
+        {
+            ViewBag.Error = "Vui lòng nhập mã.";
+            return View("MaGiamGiaEdit", item);
+        }
+
+        item.MaCode = maCode.Trim().ToUpperInvariant();
+        item.Loai = string.IsNullOrWhiteSpace(loai) ? "phan_tram" : loai;
+        item.GiaTri = giaTri;
+        item.GiaTriDonToiThieu = giaTriDonToiThieu;
+        item.SoLanSuDungToiDa = soLanSuDungToiDa;
+        item.NgayBatDau = ngayBatDau;
+        item.NgayHetHan = ngayHetHan;
+        item.UpdatedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã cập nhật mã giảm giá.";
         return Redirect("/admin/ma-giam-gia");
     }
 
@@ -323,6 +705,47 @@ public class AdminController : Controller
             item.UpdatedAt = DateTime.Now;
             await _db.SaveChangesAsync();
         }
+        return Redirect("/admin/lien-he");
+    }
+
+    [HttpPost("lien-he/{id:long}/phan-hoi")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> ReplyLienHe(long id, string? noiDungPhanHoi)
+    {
+        var item = await _db.LienHes.FindAsync(id);
+        if (item == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(noiDungPhanHoi))
+        {
+            TempData["AdminError"] = "Vui lòng nhập nội dung phản hồi.";
+            return Redirect("/admin/lien-he");
+        }
+
+        try
+        {
+            await _emailSender.SendAsync(
+                item.Email,
+                "YukiGamingStore đã phản hồi yêu cầu của bạn",
+                $"""
+                <p>Xin chào {item.HoTen},</p>
+                <p>Cảm ơn bạn đã liên hệ với YukiGamingStore. Đây là phản hồi cho yêu cầu "{item.ChuDe}" của bạn:</p>
+                <blockquote>{noiDungPhanHoi}</blockquote>
+                <p>— Đội ngũ YukiGamingStore</p>
+                """,
+                HttpContext.RequestAborted);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Could not send reply email for lien-he {Id}.", id);
+            TempData["AdminError"] = "Không gửi được email phản hồi. Vui lòng thử lại.";
+            return Redirect("/admin/lien-he");
+        }
+
+        item.PhanHoi = noiDungPhanHoi;
+        item.PhanHoiAt = DateTime.Now;
+        item.DaXuLy = true;
+        item.UpdatedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+        TempData["AdminMsg"] = "Đã gửi phản hồi tới " + item.Email;
         return Redirect("/admin/lien-he");
     }
 

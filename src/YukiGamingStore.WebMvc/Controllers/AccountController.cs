@@ -2,8 +2,11 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Facebook;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
 
@@ -13,15 +16,18 @@ public class AccountController : Controller
 {
     private readonly YukiDbContext _db;
     private readonly IUserApiClient _userApi;
+    private readonly IEmailSender _emailSender;
     private readonly ILogger<AccountController> _logger;
 
     public AccountController(
         YukiDbContext db,
         IUserApiClient userApi,
+        IEmailSender emailSender,
         ILogger<AccountController> logger)
     {
         _db = db;
         _userApi = userApi;
+        _emailSender = emailSender;
         _logger = logger;
     }
 
@@ -30,6 +36,7 @@ public class AccountController : Controller
     public IActionResult Login()
     {
         if (User.Identity?.IsAuthenticated == true) return Redirect("/");
+        ViewBag.RememberedEmail = Request.Cookies["remembered_email"];
         return View();
     }
 
@@ -39,8 +46,24 @@ public class AccountController : Controller
     public async Task<IActionResult> Login(
         string? email,
         string? password,
+        bool ghi_nho,
         CancellationToken cancellationToken)
     {
+        if (ghi_nho && !string.IsNullOrWhiteSpace(email))
+        {
+            Response.Cookies.Append("remembered_email", email, new CookieOptions
+            {
+                Expires = DateTimeOffset.Now.AddDays(30),
+                HttpOnly = true,
+                IsEssential = true,
+                SameSite = SameSiteMode.Lax
+            });
+        }
+        else
+        {
+            Response.Cookies.Delete("remembered_email");
+        }
+
         if (string.IsNullOrWhiteSpace(email))
             return BadRequest(new { errors = new { email = new[] { "Vui lòng nhập email." } } });
         if (string.IsNullOrWhiteSpace(password))
@@ -78,6 +101,30 @@ public class AccountController : Controller
 
         var target = tk.Role == "admin" ? "/admin" : "/";
         return Json(new { success = true, redirect = target });
+    }
+
+    // GET /dang-nhap/google — chuyển hướng sang màn hình đồng ý của Google
+    [HttpGet("/dang-nhap/google")]
+    public async Task<IActionResult> GoogleLogin(string? returnUrl)
+    {
+        if (!await IsSchemeRegisteredAsync(GoogleDefaults.AuthenticationScheme))
+            return Redirect("/dang-nhap?social_error=" + Uri.EscapeDataString("Đăng nhập Google chưa được cấu hình."));
+        return Challenge(new AuthenticationProperties { RedirectUri = returnUrl ?? "/" }, GoogleDefaults.AuthenticationScheme);
+    }
+
+    // GET /dang-nhap/facebook — chuyển hướng sang màn hình đồng ý của Facebook
+    [HttpGet("/dang-nhap/facebook")]
+    public async Task<IActionResult> FacebookLogin(string? returnUrl)
+    {
+        if (!await IsSchemeRegisteredAsync(FacebookDefaults.AuthenticationScheme))
+            return Redirect("/dang-nhap?social_error=" + Uri.EscapeDataString("Đăng nhập Facebook chưa được cấu hình."));
+        return Challenge(new AuthenticationProperties { RedirectUri = returnUrl ?? "/" }, FacebookDefaults.AuthenticationScheme);
+    }
+
+    private async Task<bool> IsSchemeRegisteredAsync(string scheme)
+    {
+        var provider = HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider>();
+        return await provider.GetSchemeAsync(scheme) != null;
     }
 
     // POST /dang-ky  (AJAX -> JSON)
@@ -136,12 +183,115 @@ public class AccountController : Controller
         return Json(new { success = true, redirect = "/" });
     }
 
-    // POST /quen-mat-khau (rút gọn cho đồ án — báo đã gửi)
+    // POST /quen-mat-khau — gửi mã OTP 6 số qua email
     [HttpPost("/quen-mat-khau")]
     [IgnoreAntiforgeryToken]
-    public IActionResult Forgot(string? email)
+    public async Task<IActionResult> Forgot(string? email, CancellationToken cancellationToken)
     {
-        return Json(new { success = true, message = "Nếu email tồn tại, link đặt lại đã được gửi tới hộp thư của bạn." });
+        const string genericMessage = "Nếu email đã đăng ký, mã OTP đã được gửi tới hộp thư của bạn.";
+        if (string.IsNullOrWhiteSpace(email))
+            return BadRequest(new { errors = new { email = new[] { "Vui lòng nhập email." } } });
+
+        try
+        {
+            var result = await _userApi.ForgotPasswordAsync(email, cancellationToken);
+            Response.Headers["X-User-Source"] = "ApiGateway";
+            return Json(new { success = result.Success, message = result.Message ?? genericMessage });
+        }
+        catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "User API through Gateway is unavailable. Account/Forgot is using the database fallback.");
+            Response.Headers["X-User-Source"] = "DatabaseFallback";
+        }
+
+        // Fallback: tự tạo OTP + gửi email trực tiếp khi UserService/Gateway không sẵn sàng.
+        var tk = await _db.TaiKhoans.FirstOrDefaultAsync(
+            t => t.Email == email && t.DeletedAt == null && t.IsActive, cancellationToken);
+        if (tk != null)
+        {
+            var otp = Random.Shared.Next(100000, 999999).ToString();
+            var now = DateTime.Now;
+            _db.PasswordResetTokens.Add(new PasswordResetToken
+            {
+                TaiKhoanId = tk.Id,
+                Token = otp,
+                ExpiresAt = now.AddMinutes(10),
+                CreatedAt = now,
+            });
+            await _db.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                await _emailSender.SendAsync(
+                    tk.Email,
+                    "Mã OTP đặt lại mật khẩu YukiGamingStore",
+                    $"""
+                    <p>Xin chào {tk.HoTen},</p>
+                    <p>Mã OTP đặt lại mật khẩu của bạn là:</p>
+                    <p style="font-size:28px;font-weight:bold;letter-spacing:4px;">{otp}</p>
+                    <p>Mã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu đổi mật khẩu, hãy bỏ qua email này.</p>
+                    """,
+                    cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Could not send OTP email to {Email}.", tk.Email);
+            }
+        }
+
+        return Json(new { success = true, message = genericMessage });
+    }
+
+    // POST /quen-mat-khau/xac-nhan — nhập OTP + mật khẩu mới (AJAX -> JSON)
+    [HttpPost("/quen-mat-khau/xac-nhan")]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> VerifyOtpAndReset(
+        string? email, string? otp, string? mat_khau, string? mat_khau_confirmation,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return BadRequest(new { errors = new { email = new[] { "Vui lòng nhập email." } } });
+        if (string.IsNullOrWhiteSpace(otp))
+            return BadRequest(new { errors = new { otp = new[] { "Vui lòng nhập mã OTP." } } });
+        if (string.IsNullOrEmpty(mat_khau) || mat_khau.Length < 8)
+            return BadRequest(new { errors = new { password = new[] { "Mật khẩu tối thiểu 8 ký tự." } } });
+        if (mat_khau != mat_khau_confirmation)
+            return BadRequest(new { errors = new { password = new[] { "Xác nhận mật khẩu không khớp." } } });
+
+        try
+        {
+            var result = await _userApi.ResetPasswordAsync(email, otp, mat_khau, cancellationToken);
+            Response.Headers["X-User-Source"] = "ApiGateway";
+            if (!result.Success)
+                return BadRequest(new { errors = new { otp = new[] { result.Message ?? "Mã OTP không đúng hoặc đã hết hạn." } } });
+            return Json(new { success = true, message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." });
+        }
+        catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception,
+                "User API through Gateway is unavailable. Account/VerifyOtpAndReset is using the database fallback.");
+            Response.Headers["X-User-Source"] = "DatabaseFallback";
+        }
+
+        var now = DateTime.Now;
+        var tk = await _db.TaiKhoans.FirstOrDefaultAsync(
+            t => t.Email == email && t.DeletedAt == null, cancellationToken);
+        var resetToken = tk is null ? null : await _db.PasswordResetTokens.FirstOrDefaultAsync(
+            t => t.TaiKhoanId == tk.Id && t.Token == otp && t.UsedAt == null && t.ExpiresAt > now,
+            cancellationToken);
+        if (tk is null || resetToken is null)
+            return BadRequest(new { errors = new { otp = new[] { "Mã OTP không đúng hoặc đã hết hạn." } } });
+
+        tk.MatKhau = BCrypt.Net.BCrypt.HashPassword(mat_khau);
+        var pendingTokens = await _db.PasswordResetTokens
+            .Where(t => t.TaiKhoanId == tk.Id && t.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var pending in pendingTokens)
+            pending.UsedAt = now;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Json(new { success = true, message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." });
     }
 
     // POST /dang-xuat

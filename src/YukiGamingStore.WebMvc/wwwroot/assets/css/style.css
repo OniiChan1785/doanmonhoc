@@ -215,6 +215,7 @@ a { text-decoration: none; }
     transition: .25s;
 }
 .slider-auth__social:hover { border-color: var(--red); color: var(--red); box-shadow: 0 0 12px var(--red-dim); }
+a.slider-auth__social { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .slider-auth__hint { font-size: .78rem; color: var(--text-muted); margin-bottom: 16px; }
 
 .slider-auth__field {
@@ -248,6 +249,8 @@ a { text-decoration: none; }
 }
 .slider-auth__eye:hover { color: var(--red); }
 
+.slider-auth__remember { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--text-muted); margin-bottom: 14px; cursor: pointer; }
+.slider-auth__remember input { accent-color: var(--red); cursor: pointer; }
 .slider-auth__link { color: var(--cyber-cyan); font-size: .8rem; margin: 4px 0 18px; text-decoration: none; }
 .slider-auth__link:hover { text-decoration: underline; }
 .slider-auth__btn {

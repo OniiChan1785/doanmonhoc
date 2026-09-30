@@ -5,10 +5,39 @@
 }
 <h1 class="admin-page-title">Hộp thư liên hệ</h1>
 <p class="admin-page-sub">Các tin nhắn khách hàng gửi từ trang liên hệ.</p>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Khách</th><th>Chủ đề</th><th>Nội dung</th><th>Ngày gửi</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Khách</th><th>Chủ đề</th><th>Nội dung</th><th>Ngày gửi</th><th>Trạng thái</th><th style="width:320px">Phản hồi</th></tr></thead><tbody>
 @foreach (var c in Model)
 {
-    <tr class="admin-table__row"><td><strong>@c.HoTen</strong><div class="admin-table__muted">@c.Email - @c.SoDienThoai</div></td><td>@c.ChuDe</td><td>@c.NoiDung</td><td>@c.CreatedAt?.ToString("dd/MM/yyyy")</td><td><span class="admin-badge @(c.DaXuLy ? "admin-badge--done" : "admin-badge--pending")">@(c.DaXuLy ? "Đã xử lý" : "Chưa xử lý")</span></td><td><form method="post" action="/admin/lien-he/@c.Id/xu-ly"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></td></tr>
+    <tr class="admin-table__row">
+        <td><strong>@c.HoTen</strong><div class="admin-table__muted">@c.Email - @c.SoDienThoai</div></td>
+        <td>@c.ChuDe</td>
+        <td>@c.NoiDung</td>
+        <td>@c.CreatedAt?.ToString("dd/MM/yyyy")</td>
+        <td>
+            <span class="admin-badge @(c.DaXuLy ? "admin-badge--done" : "admin-badge--pending")">@(c.DaXuLy ? "Đã xử lý" : "Chưa xử lý")</span>
+            <form method="post" action="/admin/lien-he/@c.Id/xu-ly" class="mt-1"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form>
+        </td>
+        <td>
+            @if (!string.IsNullOrWhiteSpace(c.PhanHoi))
+            {
+                <div class="admin-table__muted mb-1">Đã gửi @c.PhanHoiAt?.ToString("dd/MM HH:mm"):</div>
+                <div class="mb-2" style="font-size:13px">@c.PhanHoi</div>
+            }
+            <form method="post" action="/admin/lien-he/@c.Id/phan-hoi" class="d-flex gap-1">
+                <input class="admin-field__input" name="noiDungPhanHoi" placeholder="Nhập phản hồi rồi gửi email..." required />
+                <button class="admin-btn admin-btn--sm admin-btn--primary">Gửi</button>
+            </form>
+        </td>
+    </tr>
 }
 </tbody></table></div>
-

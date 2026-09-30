@@ -1,10 +1,14 @@
 @using YukiGamingStore.Controllers
+@using System.Text.Json
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Dashboard";
     var revenue = (List<AdminController.RevenuePoint>)ViewBag.DoanhThu7Ngay;
     var orders = (List<DonHang>)ViewBag.DonMoi;
-    decimal maxRevenue = Math.Max(1, revenue.Max(x => x.Amount));
+    var statusCounts = (Dictionary<string, int>)ViewBag.TrangThaiCounts;
+    var statusOrder = new[] { "cho_xac_nhan", "dang_chuan_bi", "dang_giao", "da_giao", "da_huy" };
+    var statusLabels = statusOrder.Select(StatusText).ToList();
+    var statusData = statusOrder.Select(s => statusCounts.GetValueOrDefault(s, 0)).ToList();
 }
 <h1 class="admin-page-title">Dashboard</h1>
 <p class="admin-page-sub">Tổng quan nhanh tình hình cửa hàng YUKI Gaming.</p>
@@ -19,25 +23,76 @@
 <div class="admin-grid-2 mt-4">
     <section class="admin-panel">
         <div class="admin-panel__head"><h2 class="admin-panel__title">Doanh thu 7 ngày</h2></div>
-        <div class="admin-chart">
-            @foreach (var point in revenue)
-            {
-                var height = Math.Max(8, (int)(point.Amount / maxRevenue * 100));
-                <div class="admin-chart__bar" style="height:@height%" title="@point.Label: @Vnd(point.Amount)"><span>@point.Label</span></div>
-            }
-        </div>
+        <canvas id="revenueChart" height="220"></canvas>
     </section>
-    <section class="admin-table-wrap">
-        <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Đơn mới nhất</h2><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang">Xem tất cả</a></div>
-        <table class="admin-table">
-            <thead><tr><th>Mã đơn</th><th>Khách</th><th>Tổng</th><th>Trạng thái</th></tr></thead>
-            <tbody>
-            @foreach (var item in orders)
-            {
-                <tr class="admin-table__row"><td><a href="/admin/don-hang/@item.Id" class="admin-table__edit-link">@item.MaDonHang</a></td><td>@(item.TaiKhoan?.HoTen ?? item.TenNguoiNhan)</td><td class="admin-table__price">@Vnd(item.TongTien)</td><td><span class="admin-badge">@StatusText(item.TrangThaiDonHang)</span></td></tr>
-            }
-            </tbody>
-        </table>
+    <section class="admin-panel">
+        <div class="admin-panel__head"><h2 class="admin-panel__title">Tỉ lệ trạng thái đơn hàng</h2></div>
+        <canvas id="statusChart" height="220"></canvas>
     </section>
 </div>
 
+<div class="admin-table-wrap mt-4">
+    <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Đơn mới nhất</h2><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang">Xem tất cả</a></div>
+    <table class="admin-table">
+        <thead><tr><th>Mã đơn</th><th>Khách</th><th>Tổng</th><th>Trạng thái</th></tr></thead>
+        <tbody>
+        @foreach (var item in orders)
+        {
+            <tr class="admin-table__row"><td><a href="/admin/don-hang/@item.Id" class="admin-table__edit-link">@item.MaDonHang</a></td><td>@(item.TaiKhoan?.HoTen ?? item.TenNguoiNhan)</td><td class="admin-table__price">@Vnd(item.TongTien)</td><td><span class="admin-badge">@StatusText(item.TrangThaiDonHang)</span></td></tr>
+        }
+        </tbody>
+    </table>
+</div>
+
+@section Scripts {
+<script src="~/assets/js/chart.umd.min.js"></script>
+<script>
+(function () {
+    var revenueLabels = @Html.Raw(JsonSerializer.Serialize(revenue.Select(r => r.Label)));
+    var revenueData = @Html.Raw(JsonSerializer.Serialize(revenue.Select(r => r.Amount)));
+    var gridColor = 'rgba(255,255,255,.08)';
+    var textColor = getComputedStyle(document.body).getPropertyValue('--text-muted') || '#8b92a5';
+
+    new Chart(document.getElementById('revenueChart'), {
+        type: 'line',
+        data: {
+            labels: revenueLabels,
+            datasets: [{
+                label: 'Doanh thu',
+                data: revenueData,
+                borderColor: '#ff003c',
+                backgroundColor: 'rgba(255,0,60,.15)',
+                tension: .35,
+                fill: true,
+                pointRadius: 4,
+                pointBackgroundColor: '#ff003c'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { color: gridColor }, ticks: { color: textColor } },
+                y: { grid: { color: gridColor }, ticks: { color: textColor, callback: function (v) { return v.toLocaleString('vi-VN') + 'đ'; } } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('statusChart'), {
+        type: 'doughnut',
+        data: {
+            labels: @Html.Raw(JsonSerializer.Serialize(statusLabels)),
+            datasets: [{
+                data: @Html.Raw(JsonSerializer.Serialize(statusData)),
+                backgroundColor: ['#ffb703', '#00ffff', '#7b61ff', '#39ff14', '#ff003c'],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom', labels: { color: textColor } } }
+        }
+    });
+})();
+</script>
+}

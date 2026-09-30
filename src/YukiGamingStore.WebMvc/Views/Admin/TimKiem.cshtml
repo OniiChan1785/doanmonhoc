@@ -1,0 +1,74 @@
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Kết quả tìm kiếm";
+    var sanPhams = (List<SanPham>)ViewBag.SanPhams;
+    var donHangs = (List<DonHang>)ViewBag.DonHangs;
+    var taiKhoans = (List<TaiKhoan>)ViewBag.TaiKhoans;
+    var query = (string)ViewBag.Query;
+    var total = sanPhams.Count + donHangs.Count + taiKhoans.Count;
+}
+<h1 class="admin-page-title">Kết quả tìm kiếm</h1>
+<p class="admin-page-sub">
+    @if (string.IsNullOrWhiteSpace(query))
+    {
+        <text>Nhập từ khóa ở ô tìm kiếm phía trên.</text>
+    }
+    else
+    {
+        <text>@total kết quả cho "@query"</text>
+    }
+</p>
+
+@if (!string.IsNullOrWhiteSpace(query))
+{
+    <div class="admin-panel mb-4">
+        <h2 class="h6 mb-3">Sản phẩm (@sanPhams.Count)</h2>
+        @if (sanPhams.Count == 0)
+        {
+            <p class="admin-page-sub mb-0">Không có sản phẩm khớp.</p>
+        }
+        else
+        {
+            <div class="admin-table-wrap"><table class="admin-table"><tbody>
+            @foreach (var sp in sanPhams)
+            {
+                <tr class="admin-table__row"><td><strong>@sp.Ten</strong></td><td><span class="admin-slug">@sp.Slug</span></td><td>@Vnd(sp.GiaBan)</td><td><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham/@sp.Id/sua">Sửa</a></td></tr>
+            }
+            </tbody></table></div>
+        }
+    </div>
+
+    <div class="admin-panel mb-4">
+        <h2 class="h6 mb-3">Đơn hàng (@donHangs.Count)</h2>
+        @if (donHangs.Count == 0)
+        {
+            <p class="admin-page-sub mb-0">Không có đơn hàng khớp.</p>
+        }
+        else
+        {
+            <div class="admin-table-wrap"><table class="admin-table"><tbody>
+            @foreach (var dh in donHangs)
+            {
+                <tr class="admin-table__row"><td><strong>@dh.MaDonHang</strong></td><td>@dh.TaiKhoan?.HoTen</td><td>@Vnd(dh.TongTien)</td><td>@StatusText(dh.TrangThaiDonHang)</td><td><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang/@dh.Id">Xem</a></td></tr>
+            }
+            </tbody></table></div>
+        }
+    </div>
+
+    <div class="admin-panel mb-4">
+        <h2 class="h6 mb-3">Tài khoản (@taiKhoans.Count)</h2>
+        @if (taiKhoans.Count == 0)
+        {
+            <p class="admin-page-sub mb-0">Không có tài khoản khớp.</p>
+        }
+        else
+        {
+            <div class="admin-table-wrap"><table class="admin-table"><tbody>
+            @foreach (var tk in taiKhoans)
+            {
+                <tr class="admin-table__row"><td><strong>@tk.HoTen</strong></td><td>@tk.Email</td><td>@tk.Role</td><td><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan">Xem</a></td></tr>
+            }
+            </tbody></table></div>
+        }
+    </div>
+}

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using YukiGamingStore.Helpers;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
@@ -26,7 +27,7 @@ public class TrangTinhController : Controller
             return Redirect("/lien-he");
         }
 
-        _db.LienHes.Add(new LienHe
+        var lienHe = new LienHe
         {
             HoTen = ho_ten,
             Email = email,
@@ -35,7 +36,20 @@ public class TrangTinhController : Controller
             DaXuLy = false,
             CreatedAt = DateTime.Now,
             UpdatedAt = DateTime.Now,
+        };
+        _db.LienHes.Add(lienHe);
+
+        _db.ThongBaos.Add(new ThongBao
+        {
+            DoiTuong = "admin",
+            Loai = "lien_he",
+            TieuDe = "Liên hệ mới từ " + ho_ten,
+            NoiDung = ViewHelpers.Limit(noi_dung, 120),
+            Link = "/admin/lien-he",
+            DaDoc = false,
+            CreatedAt = DateTime.Now,
         });
+
         await _db.SaveChangesAsync();
 
         TempData["ContactSuccess"] = "Cảm ơn bạn! Yêu cầu đã được gửi, team YUKI sẽ phản hồi trong giờ làm việc.";

@@ -1,9 +1,9 @@
 @using YukiGamingStore.Controllers
+@using System.Text.Json
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Báo cáo doanh thu";
     var months = (List<AdminController.RevenuePoint>)ViewBag.Months;
-    decimal maxRevenue = Math.Max(1, months.Max(x => x.Amount));
 }
 <h1 class="admin-page-title">Báo cáo doanh thu</h1>
 <p class="admin-page-sub">Thống kê doanh thu theo tháng trong năm @ViewBag.Year.</p>
@@ -22,13 +22,36 @@
 </div>
 
 <section class="admin-panel mt-4">
-    <div class="admin-panel__head"><h2 class="admin-panel__title">Biểu đồ doanh thu</h2></div>
-    <div class="admin-chart">
-        @foreach (var point in months)
-        {
-            var height = Math.Max(8, (int)(point.Amount / maxRevenue * 100));
-            <div class="admin-chart__bar" style="height:@height%" title="@point.Label: @Vnd(point.Amount)"><span>@point.Label</span></div>
-        }
-    </div>
+    <div class="admin-panel__head"><h2 class="admin-panel__title">Biểu đồ doanh thu theo tháng</h2></div>
+    <canvas id="monthlyChart" height="240"></canvas>
 </section>
+
+@section Scripts {
+<script src="~/assets/js/chart.umd.min.js"></script>
+<script>
+(function () {
+    var textColor = getComputedStyle(document.body).getPropertyValue('--text-muted') || '#8b92a5';
+    new Chart(document.getElementById('monthlyChart'), {
+        type: 'bar',
+        data: {
+            labels: @Html.Raw(JsonSerializer.Serialize(months.Select(m => m.Label))),
+            datasets: [{
+                label: 'Doanh thu',
+                data: @Html.Raw(JsonSerializer.Serialize(months.Select(m => m.Amount))),
+                backgroundColor: '#ff003c',
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { display: false }, ticks: { color: textColor } },
+                y: { grid: { color: 'rgba(255,255,255,.08)' }, ticks: { color: textColor, callback: function (v) { return v.toLocaleString('vi-VN') + 'đ'; } } }
+            }
+        }
+    });
+})();
+</script>
+}
 

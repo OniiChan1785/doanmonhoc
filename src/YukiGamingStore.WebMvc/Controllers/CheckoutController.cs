@@ -61,6 +61,7 @@ public class CheckoutController : Controller
         decimal tongTien = tamTinh + phi_ship - giamGia;
 
         var ma = "SKT" + DateTime.Now.ToString("yyMMddHHmmssfff");
+        var maGiamGiaCode = CartHelper.CouponCode(HttpContext.Session);
 
         try
         {
@@ -76,6 +77,7 @@ public class CheckoutController : Controller
                 District = quan_huyen,
                 ShippingFee = phi_ship,
                 Discount = giamGia,
+                CouponCode = maGiamGiaCode,
                 PaymentMethod = phuong_thuc_thanh_toan ?? "cod",
                 Note = ghi_chu,
                 Items = items.Select(item => new CreateOrderItemApiRequest
@@ -105,6 +107,26 @@ public class CheckoutController : Controller
             _logger.LogWarning(exception,
                 "Order API through Gateway is unavailable. Checkout/Place is using the database fallback.");
             Response.Headers["X-Order-Source"] = "DatabaseFallback";
+        }
+
+        await using var fallbackTransaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        // Trừ kho nguyên tử ngay tại DB: điều kiện SoLuongTon đủ hàng nằm trong WHERE
+        // của UPDATE nên SQL Server tự khóa dòng trong transaction này. Nếu thiếu hàng
+        // thì rollback toàn bộ, không tạo đơn/thanh toán trên phần trừ kho dở dang.
+        foreach (var it in items)
+        {
+            var rowsUpdated = await _db.SanPhams
+                .Where(sp => sp.Id == it.SanPhamId && sp.SoLuongTon >= it.SoLuong)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(sp => sp.SoLuongTon, sp => sp.SoLuongTon - it.SoLuong)
+                    .SetProperty(sp => sp.LuotBan, sp => sp.LuotBan + it.SoLuong));
+            if (rowsUpdated == 0)
+            {
+                await fallbackTransaction.RollbackAsync(cancellationToken);
+                TempData["CheckoutError"] = $"Sản phẩm \"{it.Ten}\" không đủ hàng trong kho.";
+                return Redirect("/thanh-toan");
+            }
         }
 
         var don = new DonHang
@@ -140,13 +162,6 @@ public class CheckoutController : Controller
                 DonGia = it.Gia, ThanhTien = it.ThanhTien,
                 CreatedAt = DateTime.Now, UpdatedAt = DateTime.Now,
             });
-            // trừ tồn kho + tăng lượt bán
-            var sp = await _db.SanPhams.FindAsync(it.SanPhamId);
-            if (sp != null)
-            {
-                sp.SoLuongTon = Math.Max(0, sp.SoLuongTon - it.SoLuong);
-                sp.LuotBan += it.SoLuong;
-            }
         }
 
         // Lưu thanh toán
@@ -163,7 +178,19 @@ public class CheckoutController : Controller
             NoiDung = $"Khách {ten_nguoi_nhan} vừa đặt đơn {ma} trị giá {tongTien:#,##0}đ.",
             Link = "/admin/don-hang", DaDoc = false, CreatedAt = DateTime.Now,
         });
+
+        if (giamGia > 0 && !string.IsNullOrWhiteSpace(maGiamGiaCode))
+        {
+            var coupon = await _db.MaGiamGias.FirstOrDefaultAsync(m => m.MaCode == maGiamGiaCode.Trim());
+            if (coupon != null)
+            {
+                coupon.SoLanDaDung += 1;
+                coupon.UpdatedAt = DateTime.Now;
+            }
+        }
+
         await _db.SaveChangesAsync();
+        await fallbackTransaction.CommitAsync(cancellationToken);
 
         // Xóa giỏ + coupon
         CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
