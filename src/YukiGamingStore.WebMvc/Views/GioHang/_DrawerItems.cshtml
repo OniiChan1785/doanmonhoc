@@ -1,0 +1,36 @@
+@model List<CartItem>
+@{
+    string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+}
+@if (!Model.Any())
+{
+    <div class="text-center text-secondary py-5" id="cartDrawerEmpty">
+        <i class="fa-solid fa-cart-shopping" style="font-size:2.5rem;opacity:.3"></i>
+        <p class="mt-3">Giỏ hàng đang trống</p>
+    </div>
+}
+else
+{
+    foreach (var item in Model)
+    {
+        <div class="cart-item" data-item-id="@item.Id">
+            <div class="cart-item__img"><img src="@Asset(item.Anh)" alt="@item.Ten"></div>
+            <div class="cart-item__info">
+                <a class="cart-item__name text-decoration-none" href="/products/@item.Slug">@item.Ten</a>
+                @if (!string.IsNullOrEmpty(item.MauSac))
+                {
+                    <p class="cart-item__variant">@item.MauSac</p>
+                }
+                <span class="cart-item__price">@F(item.Gia)đ</span>
+            </div>
+            <div class="cart-item__actions">
+                <div class="qty-input">
+                    <button type="button" class="qty-input__btn" data-drawer-minus>-</button>
+                    <input type="text" value="@item.SoLuong" readonly>
+                    <button type="button" class="qty-input__btn" data-drawer-plus>+</button>
+                </div>
+                <button type="button" class="cart-item__remove" data-drawer-remove aria-label="Xóa"><i class="fa-solid fa-trash-can"></i></button>
+            </div>
+        </div>
+    }
+}

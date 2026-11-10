@@ -24,14 +24,21 @@
     @foreach (var sp in Model)
     {
         <tr class="admin-table__row">
-            <td><strong>@sp.Ten</strong><div class="admin-table__muted">@sp.Slug</div></td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <img src="@Asset(sp.AnhChinh)" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:contain;background:#fff;flex-shrink:0">
+                    <div><strong>@sp.Ten</strong><div class="admin-table__muted">@sp.Slug</div></div>
+                </div>
+            </td>
             <td>@sp.DanhMucTen</td>
             <td>@Vnd(sp.GiaBan)</td>
             <td>@sp.SoLuongTon</td>
             <td><span class="admin-badge @(sp.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(sp.IsActive ? "Đang bán" : "Ẩn")</span></td>
-            <td class="d-flex gap-1">
-                <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham-2nd/@sp.Id/sua">Sửa</a>
-                <form method="post" action="/admin/san-pham-2nd/@sp.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(sp.IsActive ? "Ẩn" : "Hiện")</button></form>
+            <td>
+                <div class="d-flex flex-wrap gap-1">
+                    <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham-2nd/@sp.Id/sua">Sửa</a>
+                    <form method="post" action="/admin/san-pham-2nd/@sp.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(sp.IsActive ? "Ẩn" : "Hiện")</button></form>
+                </div>
             </td>
         </tr>
     }

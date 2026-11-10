@@ -5,6 +5,10 @@
 }
 <h1 class="admin-page-title">Đơn hàng @Model.MaDonHang</h1>
 <p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @Model.DiaChiGiaoHang</p>
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
 <div class="admin-grid-2">
     <section class="admin-table-wrap">
         <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Chi tiết sản phẩm</h2></div>
@@ -24,6 +28,7 @@
                 <option value="dang_giao" selected="@(Model.TrangThaiDonHang == "dang_giao")">Đang giao</option>
                 <option value="da_giao" selected="@(Model.TrangThaiDonHang == "da_giao")">Đã giao</option>
                 <option value="da_huy" selected="@(Model.TrangThaiDonHang == "da_huy")">Đã hủy</option>
+                <option value="da_hoan_tien" selected="@(Model.TrangThaiDonHang == "da_hoan_tien")">Đã hoàn tiền</option>
             </select></div>
             <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
         </form>

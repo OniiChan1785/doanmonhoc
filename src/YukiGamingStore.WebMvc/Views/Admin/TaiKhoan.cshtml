@@ -24,19 +24,26 @@
     @foreach (var u in Model)
     {
         <tr class="admin-table__row">
-            <td><strong>@u.HoTen</strong><div class="admin-table__muted">@u.SoDienThoai</div></td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <img src="@Asset(u.Avatar)" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0">
+                    <div><strong>@u.HoTen</strong><div class="admin-table__muted">@u.SoDienThoai</div></div>
+                </div>
+            </td>
             <td>@u.Email</td>
             <td>@u.Role</td>
             <td>@u.DiemTichLuy</td>
             <td><span class="admin-badge @(u.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(u.IsActive ? "Hoạt động" : "Đã khóa")</span></td>
-            <td class="d-flex gap-1">
-                <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id">Xem</a>
-                @if (u.Role != "admin")
-                {
-                    <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id/sua">Sửa</a>
-                    <form method="post" action="/admin/tai-khoan/@u.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(u.IsActive ? "Khóa" : "Mở")</button></form>
-                    <form method="post" action="/admin/tai-khoan/@u.Id/xoa" onsubmit="return confirm('Xóa tài khoản này?');"><button class="admin-btn admin-btn--sm admin-btn--ghost">Xóa</button></form>
-                }
+            <td>
+                <div class="d-flex flex-wrap gap-1">
+                    <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id">Xem</a>
+                    @if (u.Role != "admin")
+                    {
+                        <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/tai-khoan/@u.Id/sua">Sửa</a>
+                        <form method="post" action="/admin/tai-khoan/@u.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(u.IsActive ? "Khóa" : "Mở")</button></form>
+                        <form method="post" action="/admin/tai-khoan/@u.Id/xoa" onsubmit="return confirm('Xóa tài khoản này?');"><button class="admin-btn admin-btn--sm admin-btn--ghost">Xóa</button></form>
+                    }
+                </div>
             </td>
         </tr>
     }

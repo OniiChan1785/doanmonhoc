@@ -1,18 +1,122 @@
-@model List<NhaPhanPhoi>
+@model List<YukiGamingStore.Controllers.AdminKhoController.SupplierRow>
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Quản lý nhà phân phối";
+    string StatusText(string s) => s switch { "paused" => "Tạm ngưng", "ended" => "Kết thúc", _ => "Đang hợp tác" };
+    string StatusCls(string s) => s switch { "paused" => "admin-badge--pending", "ended" => "admin-badge--cancel", _ => "admin-badge--done" };
+    var today = DateTime.Today;
 }
-<h1 class="admin-page-title">Quản lý nhà phân phối</h1>
-<p class="admin-page-sub">Danh sách đối tác cung cấp sản phẩm.</p>
-<form class="admin-panel mb-4" method="post" action="/admin/nha-phan-phoi">
-    <div class="admin-form-grid"><div class="admin-field"><label class="admin-field__label">Tên NPP</label><input class="admin-field__input" name="ten" required /></div><div class="admin-field"><label class="admin-field__label">Email</label><input class="admin-field__input" name="email" /></div><div class="admin-field"><label class="admin-field__label">SĐT</label><input class="admin-field__input" name="sdt" /></div><div class="admin-field"><label class="admin-field__label">Quốc gia</label><input class="admin-field__input" name="quocGia" /></div></div>
-    <button class="admin-btn admin-btn--primary">Thêm nhà phân phối</button>
-</form>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Nhà phân phối</th><th>Email</th><th>SĐT</th><th>Quốc gia</th><th>SKU</th><th>Trạng thái</th></tr></thead><tbody>
-@foreach (var n in Model)
-{
-    <tr class="admin-table__row"><td><strong>@n.Ten</strong><div class="admin-table__muted">@n.GhiChu</div></td><td>@n.Email</td><td>@n.Sdt</td><td>@n.QuocGia</td><td>@n.SoSku</td><td><span class="admin-badge">@n.TrangThai</span></td></tr>
-}
-</tbody></table></div>
+<div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="admin-page-title">Quản lý nhà phân phối</h1>
+        <p class="admin-page-sub mb-0">Đối tác cung cấp hàng. Hãng bật "Trang chủ" sẽ hiện logo ở mục <strong>Các hãng hợp tác</strong> cuối trang chủ.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="admin-btn admin-btn--ghost" href="/admin/nhap-hang"><i class="fa-solid fa-dolly"></i> Phiếu nhập hàng</a>
+        <a class="admin-btn admin-btn--primary" href="/admin/nha-phan-phoi/them"><i class="fa-solid fa-plus"></i> Thêm nhà phân phối</a>
+    </div>
+</div>
 
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="admin-table-wrap">
+    <table class="admin-table">
+        <thead><tr><th>Logo</th><th>Nhà phân phối</th><th>Liên hệ</th><th>Hợp tác</th><th>Đã nhập</th><th>Trang chủ</th><th></th></tr></thead>
+        <tbody>
+        @if (Model.Count == 0)
+        {
+            <tr><td colspan="7" class="admin-table__muted text-center">Chưa có nhà phân phối nào.</td></tr>
+        }
+        @foreach (var row in Model)
+        {
+            var n = row.Item;
+            <tr class="admin-table__row">
+                <td>
+                    @if (!string.IsNullOrWhiteSpace(n.Logo))
+                    {
+                        <img class="npp-logo" src="@Asset(n.Logo)" alt="@n.Ten">
+                    }
+                    else
+                    {
+                        <span class="npp-logo npp-logo--empty"><i class="fa-solid fa-image"></i></span>
+                    }
+                </td>
+                <td>
+                    <strong>@n.Ten</strong>
+                    <div class="admin-table__muted">@(n.QuocGia ?? "—")@(string.IsNullOrWhiteSpace(n.Website) ? "" : " · ")@if (!string.IsNullOrWhiteSpace(n.Website)) { <a href="@n.Website" target="_blank" rel="noopener noreferrer">website</a> }</div>
+                    @if (!string.IsNullOrWhiteSpace(n.GhiChu))
+                    {
+                        <div class="admin-table__muted">@n.GhiChu</div>
+                    }
+                </td>
+                <td>
+                    <div>@(n.Email ?? "—")</div>
+                    <div class="admin-table__muted">@(n.Sdt ?? "")</div>
+                </td>
+                <td>
+                    <span class="admin-badge @StatusCls(n.TrangThai)">@StatusText(n.TrangThai)</span>
+                    @if (n.HopDongDen.HasValue)
+                    {
+                        var daysLeft = (n.HopDongDen.Value.Date - today).Days;
+                        <div class="admin-table__muted mt-1">HĐ đến @n.HopDongDen.Value.ToString("dd/MM/yyyy")</div>
+                        @if (n.TrangThai == "active" && daysLeft < 0)
+                        {
+                            <div class="npp-warn"><i class="fa-solid fa-triangle-exclamation"></i> Hợp đồng đã hết hạn</div>
+                        }
+                        else if (n.TrangThai == "active" && daysLeft <= 30)
+                        {
+                            <div class="npp-warn"><i class="fa-solid fa-clock"></i> Còn @daysLeft ngày</div>
+                        }
+                    }
+                </td>
+                <td>
+                    @if (row.SoPhieu == 0)
+                    {
+                        <span class="admin-table__muted">Chưa nhập</span>
+                    }
+                    else
+                    {
+                        <div><strong>@Vnd(row.TongTienNhap)</strong></div>
+                        <div class="admin-table__muted">@row.SoPhieu phiếu · @row.SoSanPham sản phẩm</div>
+                        <div class="admin-table__muted">Gần nhất @row.LanNhapCuoi?.ToString("dd/MM/yyyy")</div>
+                    }
+                </td>
+                <td>
+                    <form method="post" action="/admin/nha-phan-phoi/@n.Id/trang-chu">
+                        <button class="admin-badge admin-badge--toggle @(n.HienTrangChu ? "admin-badge--done" : "admin-badge--cancel")" title="Bấm để @(n.HienTrangChu ? "ẩn khỏi" : "hiện ở") trang chủ">
+                            @(n.HienTrangChu ? $"Hiện · #{n.ThuTu}" : "Ẩn")
+                        </button>
+                    </form>
+                </td>
+                <td>
+                    <div class="d-flex flex-wrap gap-1">
+                        <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/nha-phan-phoi/@n.Id/sua">Sửa</a>
+                        @if (n.TrangThai == "active")
+                        {
+                            <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/nhap-hang/tao?ncc=@n.Id">Nhập hàng</a>
+                        }
+                        <form method="post" action="/admin/nha-phan-phoi/@n.Id/xoa" onsubmit="return confirm('Xóa nhà phân phối này? Lịch sử phiếu nhập vẫn được giữ lại.');">
+                            <button class="admin-btn admin-btn--sm admin-btn--ghost">Xóa</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>
+
+@section Styles {
+    <style>
+        .npp-logo { width: 96px; height: 44px; object-fit: contain; background: #fff; border-radius: 8px; padding: 4px; display: inline-grid; place-items: center; }
+        .npp-logo--empty { background: var(--admin-line); color: var(--text-muted); }
+        .npp-warn { color: var(--admin-amber); font-size: 12px; margin-top: 4px; }
+    </style>
+}

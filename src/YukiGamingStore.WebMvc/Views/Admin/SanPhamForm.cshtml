@@ -16,6 +16,10 @@
     @(isEdit ? Model.Ten : "Thêm mới") - form MVC dựng theo giao diện quản trị PHP cũ.
 </p>
 
+@if ((ViewBag.Error ?? TempData["AdminError"]) is string formError)
+{
+    <div class="alert alert-danger">@formError</div>
+}
 <form method="post" action="@ViewBag.FormAction" enctype="multipart/form-data" class="admin-form-grid product-form">
     <div>
         <div class="admin-panel mb-3">
@@ -66,13 +70,16 @@
                             {
                                 <span class="product-image-tile__main">Chính</span>
                             }
+                            <span class="product-image-tile__setmain" title="Đặt làm ảnh chính">
+                                <input type="radio" name="anhChinhId" value="@img.Id" checked="@img.IsMain" />
+                            </span>
                             <span class="product-image-tile__remove">
                                 <input type="checkbox" name="xoaAnh" value="@img.Id" title="Xóa ảnh này" />
                             </span>
                         </label>
                     }
                 </div>
-                <p class="admin-table__muted small mb-3">Tick ô góc phải mỗi ảnh để xóa khi lưu.</p>
+                <p class="admin-table__muted small mb-3">Tick radio góc trái để đặt ảnh chính, tick ô góc phải để xóa khi lưu.</p>
             }
 
             <div class="admin-field">
@@ -182,6 +189,10 @@
         <div class="admin-panel mb-3">
             <h3 class="admin-panel__title mb-3">Phân loại & Trạng thái</h3>
             <div class="admin-field">
+                <label class="admin-field__label">Tag (vd: Hot, Fullbox, Limited)</label>
+                <input class="admin-field__input" name="Tag" value="@Model.Tag" />
+            </div>
+            <div class="admin-field">
                 <label class="admin-field__label">Danh mục</label>
                 <select class="admin-field__select" name="DanhMucId" required>
                     <option value="">- Chọn -</option>
@@ -195,7 +206,7 @@
                 <label class="perm-item @(Model.IsActive ? "is-on" : "")">
                     <span class="perm-item__ico"><i class="fa-solid fa-eye"></i></span>
                     <span class="perm-item__label">Hiển thị</span>
-                    <span class="perm-switch"><input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /><span class="perm-switch__slider"></span></span>
+                    <span class="perm-switch"><input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" /><span class="perm-switch__slider"></span><input type="hidden" name="IsActive" value="false" /></span>
                 </label>
                 <label class="perm-item @(Model.IsHot ? "is-on" : "")">
                     <span class="perm-item__ico"><i class="fa-solid fa-fire"></i></span>
@@ -226,6 +237,8 @@
         .product-image-tile__main { position: absolute; top: 2px; left: 2px; background: var(--red); color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 3px; }
         .product-image-tile__remove, .img-preview__rm { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.72); color: #fff; border-radius: 4px; }
         .product-image-tile__remove { padding: 2px 4px; }
+        .product-image-tile__setmain { position: absolute; bottom: 2px; left: 2px; background: rgba(0,0,0,.72); border-radius: 4px; padding: 3px; display: flex; }
+        .product-image-tile__setmain input { margin: 0; cursor: pointer; accent-color: var(--red); }
         .img-dropzone { border: 2px dashed rgba(255,255,255,.18); border-radius: 10px; padding: 24px 16px; text-align: center; cursor: pointer; transition: .2s; color: var(--text-muted); }
         .img-dropzone:hover, .img-dropzone.is-drag { border-color: var(--red); background: rgba(255,0,60,.06); color: #fff; }
         .img-dropzone i { font-size: 1.7rem; color: var(--red); }

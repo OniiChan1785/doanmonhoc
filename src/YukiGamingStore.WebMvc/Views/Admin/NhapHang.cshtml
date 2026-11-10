@@ -1,0 +1,68 @@
+@model List<PhieuNhap>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Nhập hàng";
+    var suppliers = (List<NhaPhanPhoi>)ViewBag.Suppliers;
+    long? ncc = ViewBag.Ncc;
+}
+<div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="admin-page-title">Nhập hàng</h1>
+        <p class="admin-page-sub mb-0">Mỗi phiếu nhập làm tăng tồn kho sản phẩm. Hủy phiếu sẽ trừ lại số đã nhập.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="admin-btn admin-btn--ghost" href="/admin/nhap-hang/tao?sap-het=1"><i class="fa-solid fa-triangle-exclamation"></i> Nhập hàng sắp hết</a>
+        <a class="admin-btn admin-btn--primary" href="/admin/nhap-hang/tao@(ncc.HasValue ? "?ncc=" + ncc : "")"><i class="fa-solid fa-plus"></i> Tạo phiếu nhập</a>
+    </div>
+</div>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+
+<div class="admin-stats" style="grid-template-columns: repeat(2, minmax(0, 320px));">
+    <div class="admin-card admin-stat">
+        <div class="admin-stat__value">@Vnd((decimal)ViewBag.TongThangNay)</div>
+        <div class="admin-stat__label">Tiền nhập hàng tháng @DateTime.Today.ToString("MM/yyyy")</div>
+    </div>
+    <div class="admin-card admin-stat">
+        <div class="admin-stat__value">@ViewBag.SoPhieuThangNay</div>
+        <div class="admin-stat__label">Phiếu nhập trong tháng</div>
+    </div>
+</div>
+
+<form class="admin-panel mb-3 d-flex gap-2 flex-wrap align-items-center" method="get" action="/admin/nhap-hang">
+    <label class="admin-field__label mb-0">Nhà phân phối</label>
+    <select class="admin-field__select" name="ncc" style="max-width:280px" onchange="this.form.submit()">
+        <option value="">Tất cả</option>
+        @foreach (var s in suppliers)
+        {
+            <option value="@s.Id" selected="@(ncc == s.Id)">@s.Ten</option>
+        }
+    </select>
+</form>
+
+<div class="admin-table-wrap">
+    <table class="admin-table">
+        <thead><tr><th>Mã phiếu</th><th>Nhà phân phối</th><th>Ngày nhập</th><th>Số lượng</th><th>Tổng tiền</th><th>Người tạo</th><th>Trạng thái</th></tr></thead>
+        <tbody>
+        @if (Model.Count == 0)
+        {
+            <tr><td colspan="7" class="admin-table__muted text-center">Chưa có phiếu nhập nào.</td></tr>
+        }
+        @foreach (var p in Model)
+        {
+            <tr class="admin-table__row">
+                <td><a class="admin-table__edit-link" href="/admin/nhap-hang/@p.Id">@p.MaPhieu</a></td>
+                <td>@(p.NhaPhanPhoi?.Ten ?? "—")</td>
+                <td>@p.CreatedAt?.ToString("dd/MM/yyyy HH:mm")</td>
+                <td>@p.TongSoLuong</td>
+                <td class="admin-table__price">@Vnd(p.TongTien)</td>
+                <td>@(p.TaiKhoan?.HoTen ?? "—")</td>
+                <td><span class="admin-badge @(p.TrangThai == "da_huy" ? "admin-badge--cancel" : "admin-badge--done")">@(p.TrangThai == "da_huy" ? "Đã hủy" : "Đã nhập kho")</span></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

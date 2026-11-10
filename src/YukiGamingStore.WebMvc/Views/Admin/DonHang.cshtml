@@ -2,25 +2,101 @@
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Quản lý đơn hàng";
+    var statuses = new (string Value, string Label)[]
+    {
+        ("cho_xac_nhan", "Chờ xác nhận"),
+        ("dang_chuan_bi", "Đang chuẩn bị"),
+        ("dang_giao", "Đang giao"),
+        ("da_giao", "Đã giao"),
+        ("da_huy", "Đã hủy"),
+        ("da_hoan_tien", "Đã hoàn tiền"),
+    };
 }
 <h1 class="admin-page-title">Quản lý đơn hàng</h1>
-<p class="admin-page-sub">Cập nhật trạng thái xử lý đơn hàng.</p>
+<p class="admin-page-sub">Cập nhật trạng thái xử lý đơn hàng ngay tại danh sách, không cần mở từng đơn.</p>
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+@{ string curStatus = ViewBag.Status ?? ""; }
+<div class="admin-panel mb-3 d-flex gap-2 flex-wrap">
+    <a class="admin-btn admin-btn--sm @(curStatus == "" ? "admin-btn--primary" : "admin-btn--ghost")" href="/admin/don-hang">Tất cả</a>
+    @foreach (var s in statuses)
+    {
+        <a class="admin-btn admin-btn--sm @(curStatus == s.Value ? "admin-btn--primary" : "admin-btn--ghost")" href="/admin/don-hang?status=@s.Value">@s.Label</a>
+    }
+</div>
+@if (Model.Count == 0)
+{
+    <div class="admin-panel mb-3 text-center admin-table__muted">Không có đơn hàng nào@(curStatus == "" ? "" : " ở trạng thái \"" + StatusText(curStatus) + "\"").</div>
+}
 <div class="admin-table-wrap">
     <table class="admin-table">
-        <thead><tr><th>Mã đơn</th><th>Khách</th><th>Ngày</th><th>Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
+        <thead><tr><th>Mã đơn</th><th>Khách</th><th>Sản phẩm</th><th>Ngày</th><th>Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
         <tbody>
         @foreach (var d in Model)
         {
+            var khach = d.TaiKhoan?.HoTen ?? d.TenNguoiNhan;
             <tr class="admin-table__row">
                 <td><a class="admin-table__edit-link" href="/admin/don-hang/@d.Id">@d.MaDonHang</a></td>
-                <td>@(d.TaiKhoan?.HoTen ?? d.TenNguoiNhan)</td>
+                <td>
+                    <div class="order-cust">
+                        @if (!string.IsNullOrWhiteSpace(d.TaiKhoan?.Avatar))
+                        {
+                            <img class="order-cust__avatar" src="@Asset(d.TaiKhoan.Avatar)" alt="">
+                        }
+                        else
+                        {
+                            <span class="order-cust__avatar order-cust__avatar--ph">@(string.IsNullOrWhiteSpace(khach) ? "?" : khach.Substring(0, 1).ToUpper())</span>
+                        }
+                        <span>@khach</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="order-thumbs">
+                        @foreach (var item in d.ChiTiets.Take(3))
+                        {
+                            <img src="@Asset(item.AnhSanPham)" alt="@item.TenSanPham" title="@item.TenSanPham">
+                        }
+                        @if (d.ChiTiets.Count > 3)
+                        {
+                            <span class="order-thumbs__more">+@(d.ChiTiets.Count - 3)</span>
+                        }
+                        @if (d.ChiTiets.Count == 0)
+                        {
+                            <span class="admin-table__muted">Không có sản phẩm</span>
+                        }
+                    </div>
+                </td>
                 <td>@d.CreatedAt?.ToString("dd/MM/yyyy")</td>
                 <td class="admin-table__price">@Vnd(d.TongTien)</td>
                 <td>@d.PhuongThucThanhToan</td>
-                <td><span class="admin-badge">@StatusText(d.TrangThaiDonHang)</span></td>
+                <td>
+                    <form method="post" action="/admin/don-hang/@d.Id/trang-thai" class="inline-status-form">
+                        <input type="hidden" name="returnUrl" value="" />
+                        <select class="admin-field__select admin-field__select--sm" name="trangThai" onchange="this.form.querySelector('[name=returnUrl]').value = window.location.pathname + window.location.search; this.form.submit();">
+                            @foreach (var s in statuses)
+                            {
+                                <option value="@s.Value" selected="@(d.TrangThaiDonHang == s.Value)">@s.Label</option>
+                            }
+                        </select>
+                    </form>
+                </td>
             </tr>
         }
         </tbody>
     </table>
 </div>
 
+@section Styles {
+    <style>
+        .inline-status-form { margin: 0; }
+        .admin-field__select--sm { padding: 6px 10px; font-size: 13px; min-width: 150px; }
+        .order-cust { display: flex; align-items: center; gap: 10px; }
+        .order-cust__avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+        .order-cust__avatar--ph { display: inline-flex; align-items: center; justify-content: center; background: var(--admin-line, #2a2d36); font-weight: 700; }
+        .order-thumbs { display: flex; align-items: center; gap: 6px; }
+        .order-thumbs img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; border: 1px solid rgba(255,255,255,.08); }
+        .order-thumbs__more { font-size: 13px; color: #9aa0ab; margin-left: 4px; }
+    </style>
+}

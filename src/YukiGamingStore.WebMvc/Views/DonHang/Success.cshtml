@@ -42,16 +42,26 @@
     </div>
 </main>
 
+@* TENZ MODAL — nội dung lấy từ Admin > Popup chào mừng & mua sắm (ma = dat_hang) *@
+@{ var popupDatHang = (PopupContent?)ViewBag.PopupDatHang; }
+@if (popupDatHang != null && popupDatHang.IsActive)
+{
 <div class="tenz-modal" id="tenzModal" role="dialog" aria-modal="true">
-    <div class="tenz-modal__bg"></div>
+    <div class="tenz-modal__bg" style="background-image: url('@Asset(popupDatHang.HinhAnh)')"></div>
     <div class="tenz-modal__inner">
-        <div class="tenz-modal__badge">⚡ Order Confirmed · YUKI</div>
-        <p class="tenz-modal__slogan">Chuột đã trên tay,<br><span>Aim ngang TenZ thôi nào!!</span></p>
+        @if (!string.IsNullOrWhiteSpace(popupDatHang.Nhan))
+        {
+            <div class="tenz-modal__badge">@popupDatHang.Nhan</div>
+        }
+        <p class="tenz-modal__slogan">@popupDatHang.TieuDe<br>@PopupText.Render(popupDatHang.NoiDung)</p>
         <button class="tenz-modal__close-btn" id="tenzModalClose"><i class="fa-solid fa-xmark"></i> ĐÓNG</button>
     </div>
 </div>
+}
 
 @section Scripts {
+@if (ViewBag.PopupDatHang is PopupContent { IsActive: true })
+{
 <script>
 (function () {
     var modal = document.getElementById('tenzModal'), closeBtn = document.getElementById('tenzModalClose');
@@ -61,4 +71,5 @@
     modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
 })();
 </script>
+}
 }

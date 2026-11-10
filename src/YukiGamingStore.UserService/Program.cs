@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.UserService.Data;
 using YukiGamingStore.UserService.Services;
+using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,11 +21,12 @@ builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection("Smtp")
 
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseInternalApiKey();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options => options.UseRequestInterceptor(InternalApiKey.SwaggerRequestInterceptor(app)));
 }
 
 app.MapGet("/health", async (UserDbContext db, CancellationToken cancellationToken) =>

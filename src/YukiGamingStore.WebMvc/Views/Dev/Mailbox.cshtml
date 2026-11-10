@@ -1,0 +1,29 @@
+@model IReadOnlyList<DevMail>
+@{
+    ViewData["Title"] = "Hộp thư thử nghiệm";
+}
+<main class="container py-5">
+    <h1 class="fw-bold mb-1">Hộp thư thử nghiệm</h1>
+    <p class="text-secondary">
+        Website chạy ở chế độ phát triển và máy chủ email thật chưa dùng được, nên mọi email (mã OTP, phản hồi liên hệ...) được giữ lại ở đây.
+        Mở email mới nhất để lấy mã OTP. Danh sách mất khi tắt website.
+        <a href="/dev/mailbox">Làm mới</a>
+    </p>
+
+    @if (Model.Count == 0)
+    {
+        <div class="m-panel p-4 text-secondary">Chưa có email nào. Hãy thử bấm "Quên mật khẩu" ở trang đăng nhập.</div>
+    }
+
+    @foreach (var mail in Model)
+    {
+        <div class="m-panel p-3 mb-3">
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                <div><strong>@mail.Subject</strong><div class="small text-secondary">Gửi tới: @mail.To</div></div>
+                <div class="small text-secondary">@mail.At.ToString("dd/MM/yyyy HH:mm:ss")</div>
+            </div>
+            <iframe sandbox="" srcdoc="@mail.HtmlBody" style="width:100%;height:190px;border:1px solid rgba(128,128,128,.3);border-radius:8px;background:#fff"></iframe>
+            <div class="small text-secondary mt-2">Vì sao không gửi email thật: @mail.Reason</div>
+        </div>
+    }
+</main>

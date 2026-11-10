@@ -11,4 +11,5 @@ public class PasswordResetToken
     public DateTime ExpiresAt { get; set; }
     public DateTime? UsedAt { get; set; }
     public DateTime CreatedAt { get; set; }
+    public int Attempts { get; set; }
 }

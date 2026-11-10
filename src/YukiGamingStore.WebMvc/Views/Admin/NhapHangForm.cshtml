@@ -1,0 +1,139 @@
+@model YukiGamingStore.Controllers.AdminKhoController.ReceiptFormModel
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Tạo phiếu nhập";
+    var lines = Model.Lines.Count > 0 ? Model.Lines : new List<YukiGamingStore.Controllers.AdminKhoController.NhapHangLine> { new() { SoLuong = 1 } };
+    string Num(decimal v) => v > 0 ? v.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : "";
+}
+<h1 class="admin-page-title">Tạo phiếu nhập hàng</h1>
+<p class="admin-page-sub"><a href="/admin/nhap-hang" class="admin-table__muted">Nhập hàng</a> / Phiếu mới — lưu phiếu là tồn kho tăng ngay.</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+@if (Model.Suppliers.Count == 0)
+{
+    <div class="alert alert-warning">Chưa có nhà phân phối nào đang hợp tác. <a href="/admin/nha-phan-phoi/them">Thêm nhà phân phối</a> trước khi nhập hàng.</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="/admin/nhap-hang" id="receiptForm">
+    <div class="admin-form-grid">
+        <div class="admin-field">
+            <label class="admin-field__label">Nhà phân phối *</label>
+            <select class="admin-field__select" name="nhaPhanPhoiId" required>
+                <option value="">— Chọn nhà phân phối —</option>
+                @foreach (var s in Model.Suppliers)
+                {
+                    <option value="@s.Id" selected="@(Model.SupplierId == s.Id)">@s.Ten</option>
+                }
+            </select>
+        </div>
+        <div class="admin-field"><label class="admin-field__label">Ghi chú</label><input class="admin-field__input" name="ghiChu" value="@Model.GhiChu" maxlength="500" placeholder="Số hóa đơn, điều kiện giao hàng..." /></div>
+    </div>
+
+    <table class="admin-table receipt-lines">
+        <thead><tr><th>Sản phẩm</th><th style="width:110px">Tồn hiện tại</th><th style="width:120px">Số lượng</th><th style="width:170px">Giá nhập / cái</th><th style="width:150px">Thành tiền</th><th style="width:48px"></th></tr></thead>
+        <tbody id="receiptLines">
+        @foreach (var line in lines)
+        {
+            <tr class="receipt-line">
+                <td>
+                    <select class="admin-field__select" data-name="SanPhamId" required>
+                        <option value="">— Chọn sản phẩm —</option>
+                        @foreach (var p in Model.Products)
+                        {
+                            <option value="@p.Id" data-stock="@p.Ton" data-price="@Num(p.GiaNhapGanNhat)" data-sell="@Num(p.GiaBan)" selected="@(line.SanPhamId == p.Id)">@p.Ten</option>
+                        }
+                    </select>
+                    <small class="admin-table__muted" data-hint></small>
+                </td>
+                <td data-stock-cell>—</td>
+                <td><input class="admin-field__input" type="number" data-name="SoLuong" min="1" max="10000" value="@line.SoLuong" required /></td>
+                <td><input class="admin-field__input" type="number" data-name="DonGia" min="1" step="1" value="@Num(line.DonGia)" required /></td>
+                <td class="admin-table__price" data-line-total>0đ</td>
+                <td><button type="button" class="admin-btn admin-btn--sm admin-btn--ghost" data-remove title="Xóa dòng"><i class="fa-solid fa-xmark"></i></button></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+        <button type="button" class="admin-btn admin-btn--ghost" id="addLine"><i class="fa-solid fa-plus"></i> Thêm dòng</button>
+        <div class="receipt-total">Tổng: <strong id="receiptQty">0</strong> sản phẩm · <strong id="receiptTotal" class="admin-table__price">0đ</strong></div>
+    </div>
+
+    <div class="mt-4">
+        <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-dolly"></i> Lưu phiếu &amp; nhập kho</button>
+        <a class="admin-btn admin-btn--ghost" href="/admin/nhap-hang">Hủy</a>
+    </div>
+</form>
+
+@section Styles {
+    <style>
+        .receipt-lines td { vertical-align: top; }
+        .receipt-lines .admin-field__input, .receipt-lines .admin-field__select { margin: 0; }
+        .receipt-total { font-size: 15px; }
+    </style>
+}
+
+@section Scripts {
+    <script>
+    (function () {
+        var body = document.getElementById('receiptLines');
+        var template = body.querySelector('.receipt-line').cloneNode(true);
+        function vnd(n) { return Math.round(n || 0).toLocaleString('vi-VN') + 'đ'; }
+
+        function refresh() {
+            var qty = 0, total = 0;
+            body.querySelectorAll('.receipt-line').forEach(function (row) {
+                var opt = row.querySelector('[data-name=SanPhamId]').selectedOptions[0];
+                var q = parseInt(row.querySelector('[data-name=SoLuong]').value, 10) || 0;
+                var p = parseFloat(row.querySelector('[data-name=DonGia]').value) || 0;
+                row.querySelector('[data-stock-cell]').textContent = opt && opt.value ? opt.dataset.stock : '—';
+                row.querySelector('[data-hint]').textContent = opt && opt.value && opt.dataset.sell ? 'Giá bán: ' + vnd(+opt.dataset.sell) : '';
+                row.querySelector('[data-line-total]').textContent = vnd(q * p);
+                if (opt && opt.value) { qty += q; total += q * p; }
+            });
+            document.getElementById('receiptQty').textContent = qty.toLocaleString('vi-VN');
+            document.getElementById('receiptTotal').textContent = vnd(total);
+        }
+
+        body.addEventListener('change', function (e) {
+            // Chọn sản phẩm mà ô giá còn trống thì điền giá nhập gần nhất (nếu đã từng nhập).
+            if (e.target.matches('[data-name=SanPhamId]')) {
+                var price = e.target.closest('.receipt-line').querySelector('[data-name=DonGia]');
+                var last = e.target.selectedOptions[0] && e.target.selectedOptions[0].dataset.price;
+                if (!price.value && last) price.value = last;
+            }
+            refresh();
+        });
+        body.addEventListener('input', refresh);
+        body.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-remove]');
+            if (!btn) return;
+            if (body.querySelectorAll('.receipt-line').length > 1) btn.closest('.receipt-line').remove();
+            refresh();
+        });
+        document.getElementById('addLine').addEventListener('click', function () {
+            var row = template.cloneNode(true);
+            row.querySelector('[data-name=SanPhamId]').value = '';
+            row.querySelector('[data-name=SoLuong]').value = 1;
+            row.querySelector('[data-name=DonGia]').value = '';
+            body.appendChild(row);
+            refresh();
+        });
+
+        // Đánh số lại tên ô theo thứ tự hiện tại (lines[0].SanPhamId, ...) để server đọc đủ các dòng.
+        document.getElementById('receiptForm').addEventListener('submit', function () {
+            body.querySelectorAll('.receipt-line').forEach(function (row, i) {
+                row.querySelectorAll('[data-name]').forEach(function (field) {
+                    field.name = 'lines[' + i + '].' + field.dataset.name;
+                });
+            });
+        });
+
+        refresh();
+    })();
+    </script>
+}

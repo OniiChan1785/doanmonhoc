@@ -1,0 +1,371 @@
+using System.Net.Mail;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Helpers;
+using YukiGamingStore.Models;
+
+namespace YukiGamingStore.Controllers;
+
+// Nhà phân phối (logo hiện ở mục "Các hãng hợp tác" cuối trang chủ) và phiếu nhập hàng làm tăng tồn kho.
+[Authorize(Roles = "admin")]
+[Route("admin")]
+public class AdminKhoController : Controller
+{
+    private static readonly string[] SupplierStatuses = { "active", "paused", "ended" };
+    private const int MaxLineQuantity = 10000;
+    private const int SuggestedRestockQuantity = 10;
+
+    private readonly YukiDbContext _db;
+    private readonly IWebHostEnvironment _env;
+
+    public AdminKhoController(YukiDbContext db, IWebHostEnvironment env)
+    {
+        _db = db;
+        _env = env;
+    }
+
+    private ViewResult AdminView(string name, object? model = null) => View($"~/Views/Admin/{name}.cshtml", model);
+
+    // ===== Nhà phân phối =====
+
+    [HttpGet("nha-phan-phoi")]
+    public async Task<IActionResult> NhaPhanPhoi(CancellationToken cancellationToken)
+    {
+        var suppliers = await _db.NhaPhanPhois.AsNoTracking()
+            .Where(x => x.DeletedAt == null)
+            .OrderByDescending(x => x.HienTrangChu).ThenBy(x => x.ThuTu).ThenBy(x => x.Ten)
+            .ToListAsync(cancellationToken);
+
+        var receipts = await _db.PhieuNhaps.AsNoTracking()
+            .Where(p => p.TrangThai == "hoan_tat")
+            .GroupBy(p => p.NhaPhanPhoiId)
+            .Select(g => new { Id = g.Key, Total = g.Sum(p => p.TongTien), Count = g.Count(), Last = g.Max(p => p.CreatedAt) })
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        var productCounts = await _db.ChiTietPhieuNhaps.AsNoTracking()
+            .Where(c => c.PhieuNhap!.TrangThai == "hoan_tat")
+            .GroupBy(c => c.PhieuNhap!.NhaPhanPhoiId)
+            .Select(g => new { Id = g.Key, Products = g.Select(c => c.SanPhamId).Distinct().Count() })
+            .ToDictionaryAsync(x => x.Id, x => x.Products, cancellationToken);
+
+        var rows = suppliers.Select(s =>
+        {
+            receipts.TryGetValue(s.Id, out var r);
+            return new SupplierRow(s, r?.Total ?? 0, r?.Count ?? 0, r?.Last, productCounts.GetValueOrDefault(s.Id));
+        }).ToList();
+        return AdminView("NhaPhanPhoi", rows);
+    }
+
+    [HttpGet("nha-phan-phoi/them")]
+    public IActionResult NhaPhanPhoiCreate() =>
+        SupplierForm(new NhaPhanPhoi { TrangThai = "active", HienTrangChu = true }, null);
+
+    [HttpPost("nha-phan-phoi")]
+    public async Task<IActionResult> StoreNhaPhanPhoi(NhaPhanPhoi input, IFormFile? logoFile, CancellationToken cancellationToken)
+    {
+        var item = new NhaPhanPhoi { Icon = "fa-solid fa-truck-field", CreatedAt = DateTime.Now };
+        var error = await ApplySupplierInputAsync(item, input, logoFile, cancellationToken);
+        if (error != null) return SupplierForm(input, error);
+
+        _db.NhaPhanPhois.Add(item);
+        await _db.SaveChangesAsync(cancellationToken);
+        TempData["AdminMsg"] = $"Đã thêm nhà phân phối \"{item.Ten}\".";
+        return Redirect("/admin/nha-phan-phoi");
+    }
+
+    [HttpGet("nha-phan-phoi/{id:long}/sua")]
+    public async Task<IActionResult> NhaPhanPhoiEdit(long id, CancellationToken cancellationToken)
+    {
+        var item = await _db.NhaPhanPhois.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
+        return item == null ? NotFound() : SupplierForm(item, null);
+    }
+
+    [HttpPost("nha-phan-phoi/{id:long}")]
+    public async Task<IActionResult> UpdateNhaPhanPhoi(long id, NhaPhanPhoi input, IFormFile? logoFile, CancellationToken cancellationToken)
+    {
+        var item = await _db.NhaPhanPhois.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
+        if (item == null) return NotFound();
+
+        var error = await ApplySupplierInputAsync(item, input, logoFile, cancellationToken);
+        if (error != null)
+        {
+            input.Id = id;
+            input.Logo = item.Logo;
+            return SupplierForm(input, error);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        TempData["AdminMsg"] = $"Đã cập nhật nhà phân phối \"{item.Ten}\".";
+        return Redirect("/admin/nha-phan-phoi");
+    }
+
+    // Xóa mềm: phiếu nhập cũ vẫn giữ tên nhà phân phối để tra cứu lịch sử.
+    [HttpPost("nha-phan-phoi/{id:long}/xoa")]
+    public async Task<IActionResult> DeleteNhaPhanPhoi(long id, CancellationToken cancellationToken)
+    {
+        var item = await _db.NhaPhanPhois.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
+        if (item != null)
+        {
+            item.DeletedAt = DateTime.Now;
+            item.HienTrangChu = false;
+            item.UpdatedAt = DateTime.Now;
+            await _db.SaveChangesAsync(cancellationToken);
+            TempData["AdminMsg"] = $"Đã xóa nhà phân phối \"{item.Ten}\".";
+        }
+        return Redirect("/admin/nha-phan-phoi");
+    }
+
+    [HttpPost("nha-phan-phoi/{id:long}/trang-chu")]
+    public async Task<IActionResult> ToggleTrangChu(long id, CancellationToken cancellationToken)
+    {
+        var item = await _db.NhaPhanPhois.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
+        if (item == null) return NotFound();
+        if (!item.HienTrangChu && string.IsNullOrWhiteSpace(item.Logo))
+        {
+            TempData["AdminError"] = $"\"{item.Ten}\" chưa có logo nên chưa thể hiện ở trang chủ. Hãy sửa và tải logo lên trước.";
+            return Redirect("/admin/nha-phan-phoi");
+        }
+        item.HienTrangChu = !item.HienTrangChu;
+        item.UpdatedAt = DateTime.Now;
+        await _db.SaveChangesAsync(cancellationToken);
+        return Redirect("/admin/nha-phan-phoi");
+    }
+
+    private ViewResult SupplierForm(NhaPhanPhoi model, string? error)
+    {
+        ViewBag.Error = error;
+        ViewBag.FormAction = model.Id > 0 ? $"/admin/nha-phan-phoi/{model.Id}" : "/admin/nha-phan-phoi";
+        ViewBag.FormTitle = model.Id > 0 ? "Sửa nhà phân phối" : "Thêm nhà phân phối";
+        return AdminView("NhaPhanPhoiForm", model);
+    }
+
+    // Kiểm tra hết rồi mới lưu logo lên đĩa, để form sai không để lại file mồ côi.
+    private async Task<string?> ApplySupplierInputAsync(NhaPhanPhoi item, NhaPhanPhoi input, IFormFile? logoFile, CancellationToken cancellationToken)
+    {
+        var ten = input.Ten?.Trim() ?? "";
+        var email = string.IsNullOrWhiteSpace(input.Email) ? null : input.Email.Trim();
+        var website = string.IsNullOrWhiteSpace(input.Website) ? null : input.Website.Trim();
+        var hasNewLogo = logoFile != null && logoFile.Length > 0;
+
+        if (ten.Length == 0) return "Vui lòng nhập tên nhà phân phối.";
+        if (ten.Length > 200) return "Tên nhà phân phối tối đa 200 ký tự.";
+        if (await _db.NhaPhanPhois.AnyAsync(x => x.Ten == ten && x.DeletedAt == null && x.Id != item.Id, cancellationToken))
+            return $"Đã có nhà phân phối tên \"{ten}\".";
+        if (email != null && !MailAddress.TryCreate(email, out _)) return "Email không hợp lệ.";
+        if (website != null && !(Uri.TryCreate(website, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
+            return "Website phải là địa chỉ bắt đầu bằng http:// hoặc https://.";
+        if (!SupplierStatuses.Contains(input.TrangThai)) return "Trạng thái hợp tác không hợp lệ.";
+        if (input.ThuTu is < 0 or > 999) return "Thứ tự hiển thị phải từ 0 đến 999.";
+        if (hasNewLogo && !UploadHelper.TryGetImageExtension(logoFile, out _))
+            return "Logo phải là ảnh JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB.";
+        if (input.HienTrangChu && !hasNewLogo && string.IsNullOrWhiteSpace(item.Logo))
+            return "Cần tải logo lên để hiển thị ở mục \"Các hãng hợp tác\" trên trang chủ.";
+
+        if (hasNewLogo) item.Logo = await StoreLogoAsync(logoFile!, cancellationToken);
+        item.Ten = ten;
+        item.Email = email;
+        item.Website = website;
+        item.Sdt = input.Sdt?.Trim();
+        item.QuocGia = input.QuocGia?.Trim();
+        item.MoTa = input.MoTa?.Trim();
+        item.GhiChu = input.GhiChu?.Trim();
+        item.TrangThai = input.TrangThai;
+        item.HopDongDen = input.HopDongDen;
+        item.ThuTu = input.ThuTu;
+        item.HienTrangChu = input.HienTrangChu;
+        item.UpdatedAt = DateTime.Now;
+        return null;
+    }
+
+    private async Task<string> StoreLogoAsync(IFormFile file, CancellationToken cancellationToken)
+    {
+        UploadHelper.TryGetImageExtension(file, out var ext);
+        var uploadDir = Path.Combine(_env.WebRootPath, "uploads", "partners");
+        Directory.CreateDirectory(uploadDir);
+        var fileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{Guid.NewGuid():N}{ext}";
+        await using (var stream = System.IO.File.Create(Path.Combine(uploadDir, fileName)))
+        {
+            await file.CopyToAsync(stream, cancellationToken);
+        }
+        return $"uploads/partners/{fileName}";
+    }
+
+    // ===== Nhập hàng =====
+
+    [HttpGet("nhap-hang")]
+    public async Task<IActionResult> NhapHang(long? ncc, CancellationToken cancellationToken)
+    {
+        var query = _db.PhieuNhaps.AsNoTracking().Include(p => p.NhaPhanPhoi).Include(p => p.TaiKhoan).AsQueryable();
+        if (ncc.HasValue) query = query.Where(p => p.NhaPhanPhoiId == ncc);
+
+        var monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        ViewBag.Suppliers = await _db.NhaPhanPhois.AsNoTracking().Where(x => x.DeletedAt == null).OrderBy(x => x.Ten).ToListAsync(cancellationToken);
+        ViewBag.Ncc = ncc;
+        ViewBag.TongThangNay = await _db.PhieuNhaps.Where(p => p.TrangThai == "hoan_tat" && p.CreatedAt >= monthStart).SumAsync(p => p.TongTien, cancellationToken);
+        ViewBag.SoPhieuThangNay = await _db.PhieuNhaps.CountAsync(p => p.TrangThai == "hoan_tat" && p.CreatedAt >= monthStart, cancellationToken);
+        return AdminView("NhapHang", await query.OrderByDescending(p => p.Id).Take(200).ToListAsync(cancellationToken));
+    }
+
+    [HttpGet("nhap-hang/tao")]
+    public async Task<IActionResult> NhapHangCreate(long? ncc, [FromQuery(Name = "sap-het")] string? sapHet, CancellationToken cancellationToken)
+    {
+        var lines = new List<NhapHangLine>();
+        // Nhận cả "?sap-het=1" (link từ Dashboard) lẫn "?sap-het=true": bool của ASP.NET Core không hiểu "1".
+        if (sapHet is "1" || string.Equals(sapHet, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            var lastPrices = await LastImportPricesAsync(cancellationToken);
+            lines = await _db.SanPhams.AsNoTracking()
+                .Where(p => p.DeletedAt == null && p.IsActive && p.SoLuongTon <= AdminController.LowStockThreshold)
+                .OrderBy(p => p.SoLuongTon)
+                .Select(p => new NhapHangLine { SanPhamId = p.Id, SoLuong = SuggestedRestockQuantity })
+                .ToListAsync(cancellationToken);
+            foreach (var line in lines) line.DonGia = lastPrices.GetValueOrDefault(line.SanPhamId);
+        }
+        return await ReceiptForm(ncc, null, lines, null, cancellationToken);
+    }
+
+    [HttpPost("nhap-hang")]
+    public async Task<IActionResult> StoreNhapHang(long nhaPhanPhoiId, string? ghiChu, List<NhapHangLine>? lines, CancellationToken cancellationToken)
+    {
+        lines = (lines ?? new List<NhapHangLine>()).Where(l => l.SanPhamId > 0).ToList();
+        ghiChu = string.IsNullOrWhiteSpace(ghiChu) ? null : ghiChu.Trim();
+
+        var supplier = await _db.NhaPhanPhois.AsNoTracking().FirstOrDefaultAsync(x => x.Id == nhaPhanPhoiId && x.DeletedAt == null, cancellationToken);
+        var productIds = lines.Select(l => l.SanPhamId).Distinct().ToList();
+        var products = await _db.SanPhams.AsNoTracking()
+            .Where(p => productIds.Contains(p.Id) && p.DeletedAt == null)
+            .ToDictionaryAsync(p => p.Id, p => p.Ten, cancellationToken);
+
+        var error = supplier == null ? "Vui lòng chọn nhà phân phối."
+            : supplier.TrangThai != "active" ? $"\"{supplier.Ten}\" đang tạm ngưng hoặc đã kết thúc hợp tác, không thể nhập hàng."
+            : lines.Count == 0 ? "Hãy thêm ít nhất 1 sản phẩm vào phiếu nhập."
+            : lines.Any(l => l.SoLuong < 1 || l.SoLuong > MaxLineQuantity) ? $"Số lượng mỗi dòng phải từ 1 đến {MaxLineQuantity:N0}."
+            : lines.Any(l => l.DonGia <= 0) ? "Giá nhập mỗi dòng phải lớn hơn 0."
+            : products.Count != productIds.Count ? "Có sản phẩm không tồn tại hoặc đã bị xóa, vui lòng chọn lại."
+            : ghiChu?.Length > 500 ? "Ghi chú tối đa 500 ký tự."
+            : null;
+        if (error != null) return await ReceiptForm(nhaPhanPhoiId, ghiChu, lines, error, cancellationToken);
+
+        var now = DateTime.Now;
+        var receipt = new PhieuNhap
+        {
+            MaPhieu = "PN" + now.ToString("yyMMddHHmmssfff"),
+            NhaPhanPhoiId = nhaPhanPhoiId,
+            TaiKhoanId = long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : null,
+            GhiChu = ghiChu,
+            TrangThai = "hoan_tat",
+            CreatedAt = now,
+        };
+        foreach (var line in lines)
+        {
+            receipt.ChiTiets.Add(new ChiTietPhieuNhap
+            {
+                SanPhamId = line.SanPhamId,
+                TenSanPham = products[line.SanPhamId],
+                SoLuong = line.SoLuong,
+                DonGia = line.DonGia,
+                ThanhTien = line.SoLuong * line.DonGia
+            });
+        }
+        receipt.TongSoLuong = receipt.ChiTiets.Sum(c => c.SoLuong);
+        receipt.TongTien = receipt.ChiTiets.Sum(c => c.ThanhTien);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        _db.PhieuNhaps.Add(receipt);
+        await _db.SaveChangesAsync(cancellationToken);
+        foreach (var line in lines)
+        {
+            await _db.SanPhams.Where(p => p.Id == line.SanPhamId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(p => p.SoLuongTon, p => p.SoLuongTon + line.SoLuong)
+                    .SetProperty(p => p.NgayCapNhat, now), cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+
+        TempData["AdminMsg"] = $"Đã nhập kho phiếu {receipt.MaPhieu}: {receipt.TongSoLuong} sản phẩm, {ViewHelpers.Vnd(receipt.TongTien)}.";
+        return Redirect($"/admin/nhap-hang/{receipt.Id}");
+    }
+
+    [HttpGet("nhap-hang/{id:long}")]
+    public async Task<IActionResult> NhapHangShow(long id, CancellationToken cancellationToken)
+    {
+        var receipt = await _db.PhieuNhaps.AsNoTracking()
+            .Include(p => p.NhaPhanPhoi).Include(p => p.TaiKhoan)
+            .Include(p => p.ChiTiets).ThenInclude(c => c.SanPham)
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        return receipt == null ? NotFound() : AdminView("NhapHangShow", receipt);
+    }
+
+    // Hủy phiếu = trừ lại số đã nhập. Nếu hàng đó đã bán bớt (tồn kho không đủ để trừ) thì không cho hủy.
+    [HttpPost("nhap-hang/{id:long}/huy")]
+    public async Task<IActionResult> CancelNhapHang(long id, CancellationToken cancellationToken)
+    {
+        var receipt = await _db.PhieuNhaps.AsNoTracking().Include(p => p.ChiTiets).FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (receipt == null) return NotFound();
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var now = DateTime.Now;
+        // Đổi trạng thái có điều kiện: bấm hủy 2 lần liên tiếp thì chỉ lần đầu trừ kho.
+        var claimed = await _db.PhieuNhaps.Where(p => p.Id == id && p.TrangThai == "hoan_tat")
+            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.TrangThai, "da_huy").SetProperty(p => p.HuyLuc, now), cancellationToken);
+        if (claimed == 0)
+        {
+            TempData["AdminError"] = "Phiếu này đã được hủy trước đó.";
+            return Redirect($"/admin/nhap-hang/{id}");
+        }
+
+        foreach (var line in receipt.ChiTiets)
+        {
+            var rows = await _db.SanPhams.Where(p => p.Id == line.SanPhamId && p.SoLuongTon >= line.SoLuong)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(p => p.SoLuongTon, p => p.SoLuongTon - line.SoLuong)
+                    .SetProperty(p => p.NgayCapNhat, now), cancellationToken);
+            if (rows == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                var stock = await _db.SanPhams.Where(p => p.Id == line.SanPhamId).Select(p => p.SoLuongTon).FirstOrDefaultAsync(cancellationToken);
+                TempData["AdminError"] = $"Không thể hủy phiếu: \"{line.TenSanPham}\" chỉ còn {stock} trong kho (cần trừ {line.SoLuong}) vì đã bán bớt.";
+                return Redirect($"/admin/nhap-hang/{id}");
+            }
+        }
+        await transaction.CommitAsync(cancellationToken);
+        TempData["AdminMsg"] = $"Đã hủy phiếu {receipt.MaPhieu} và trừ lại tồn kho.";
+        return Redirect($"/admin/nhap-hang/{id}");
+    }
+
+    private async Task<IActionResult> ReceiptForm(long? supplierId, string? ghiChu, List<NhapHangLine> lines, string? error, CancellationToken cancellationToken)
+    {
+        var lastPrices = await LastImportPricesAsync(cancellationToken);
+        var products = await _db.SanPhams.AsNoTracking()
+            .Where(p => p.DeletedAt == null)
+            .Include(p => p.HinhAnhs)
+            .OrderBy(p => p.Ten)
+            .ToListAsync(cancellationToken);
+
+        ViewBag.Error = error;
+        return AdminView("NhapHangForm", new ReceiptFormModel(
+            await _db.NhaPhanPhois.AsNoTracking().Where(x => x.DeletedAt == null && x.TrangThai == "active").OrderBy(x => x.Ten).ToListAsync(cancellationToken),
+            products.Select(p => new ReceiptProductOption(p.Id, p.Ten, p.SoLuongTon, p.GiaBan, lastPrices.GetValueOrDefault(p.Id), p.MainImagePath())).ToList(),
+            supplierId, ghiChu, lines));
+    }
+
+    // Giá nhập gần nhất của từng sản phẩm, dùng để điền sẵn khi tạo phiếu mới.
+    private Task<Dictionary<long, decimal>> LastImportPricesAsync(CancellationToken cancellationToken) =>
+        _db.ChiTietPhieuNhaps.AsNoTracking()
+            .Where(c => c.PhieuNhap!.TrangThai == "hoan_tat")
+            .GroupBy(c => c.SanPhamId)
+            .Select(g => new { Id = g.Key, Price = g.OrderByDescending(c => c.Id).Select(c => c.DonGia).First() })
+            .ToDictionaryAsync(x => x.Id, x => x.Price, cancellationToken);
+
+    public sealed class NhapHangLine
+    {
+        public long SanPhamId { get; set; }
+        public int SoLuong { get; set; }
+        public decimal DonGia { get; set; }
+    }
+
+    public record SupplierRow(NhaPhanPhoi Item, decimal TongTienNhap, int SoPhieu, DateTime? LanNhapCuoi, int SoSanPham);
+    public record ReceiptProductOption(long Id, string Ten, int Ton, decimal GiaBan, decimal GiaNhapGanNhat, string Anh);
+    public record ReceiptFormModel(List<NhaPhanPhoi> Suppliers, List<ReceiptProductOption> Products, long? SupplierId, string? GhiChu, List<NhapHangLine> Lines);
+}

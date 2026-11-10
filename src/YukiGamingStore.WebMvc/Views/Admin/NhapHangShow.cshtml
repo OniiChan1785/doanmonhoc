@@ -1,0 +1,63 @@
+@model PhieuNhap
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Phiếu nhập " + Model.MaPhieu;
+    var cancelled = Model.TrangThai == "da_huy";
+}
+<h1 class="admin-page-title">Phiếu nhập @Model.MaPhieu</h1>
+<p class="admin-page-sub"><a href="/admin/nhap-hang" class="admin-table__muted">Nhập hàng</a> / @Model.MaPhieu</p>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="admin-grid-2">
+    <section class="admin-table-wrap">
+        <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Sản phẩm nhập</h2></div>
+        <table class="admin-table">
+            <thead><tr><th>Sản phẩm</th><th>Số lượng</th><th>Giá nhập</th><th>Thành tiền</th><th>Tồn hiện tại</th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.ChiTiets)
+            {
+                <tr class="admin-table__row">
+                    <td>@if (c.SanPham != null) { <a class="admin-table__edit-link" href="/admin/san-pham/@c.SanPhamId/sua">@c.TenSanPham</a> } else { @c.TenSanPham }</td>
+                    <td>@c.SoLuong</td>
+                    <td>@Vnd(c.DonGia)</td>
+                    <td class="admin-table__price">@Vnd(c.ThanhTien)</td>
+                    <td>@(c.SanPham?.SoLuongTon.ToString() ?? "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
+    <section class="admin-panel">
+        <h2 class="admin-panel__title mb-3">Thông tin phiếu</h2>
+        <div class="mb-2">Nhà phân phối: <strong>@(Model.NhaPhanPhoi?.Ten ?? "—")</strong></div>
+        <div class="mb-2">Ngày nhập: <strong>@Model.CreatedAt?.ToString("dd/MM/yyyy HH:mm")</strong></div>
+        <div class="mb-2">Người tạo: <strong>@(Model.TaiKhoan?.HoTen ?? "—")</strong></div>
+        <div class="mb-2">Tổng số lượng: <strong>@Model.TongSoLuong</strong></div>
+        <div class="mb-2">Tổng tiền: <strong class="admin-table__price">@Vnd(Model.TongTien)</strong></div>
+        @if (!string.IsNullOrWhiteSpace(Model.GhiChu))
+        {
+            <div class="mb-2">Ghi chú: @Model.GhiChu</div>
+        }
+        <div class="mb-3">
+            Trạng thái: <span class="admin-badge @(cancelled ? "admin-badge--cancel" : "admin-badge--done")">@(cancelled ? "Đã hủy" : "Đã nhập kho")</span>
+            @if (cancelled && Model.HuyLuc.HasValue)
+            {
+                <span class="admin-table__muted">lúc @Model.HuyLuc.Value.ToString("dd/MM/yyyy HH:mm")</span>
+            }
+        </div>
+        @if (!cancelled)
+        {
+            <form method="post" action="/admin/nhap-hang/@Model.Id/huy" onsubmit="return confirm('Hủy phiếu này? Tồn kho các sản phẩm sẽ bị trừ lại đúng số đã nhập.');">
+                <button class="admin-btn admin-btn--ghost"><i class="fa-solid fa-rotate-left"></i> Hủy phiếu &amp; trừ kho</button>
+            </form>
+        }
+    </section>
+</div>

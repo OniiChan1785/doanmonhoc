@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.CatalogService.Data;
 using YukiGamingStore.CatalogService.Repositories;
 using YukiGamingStore.CatalogService.Services;
+using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,11 +20,12 @@ builder.Services.AddScoped<ICatalogService, CatalogService>();
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseInternalApiKey();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options => options.UseRequestInterceptor(InternalApiKey.SwaggerRequestInterceptor(app)));
 }
 
 app.MapGet("/health", async (CatalogDbContext db, CancellationToken cancellationToken) =>

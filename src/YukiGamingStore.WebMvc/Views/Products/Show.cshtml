@@ -100,6 +100,10 @@
                     {
                         <div class="feature-chip"><i class="fa-solid fa-bolt"></i> HOT</div>
                     }
+                    @if (!string.IsNullOrWhiteSpace(p.Tag))
+                    {
+                        <div class="feature-chip"><i class="fa-solid fa-tag"></i> @p.Tag</div>
+                    }
                 </div>
 
                 @if (variants.Count > 1)
@@ -198,7 +202,7 @@
                             <div class="review-card__avatar">@((r.TaiKhoan?.HoTen ?? "SKT").Substring(0, Math.Min(2, (r.TaiKhoan?.HoTen ?? "SKT").Length)))</div>
                             <div class="review-card__meta">
                                 <strong class="review-card__author">@(r.TaiKhoan?.HoTen ?? "Khách hàng")</strong>
-                                <small class="review-card__date">@r.NgayTao.ToString("dd/MM/yyyy") @(r.IsVerifiedPurchase ? "· Đã mua hàng" : "")</small>
+                                <small class="review-card__date">@r.NgayTao.ToString("dd/MM/yyyy") @(r.IsVerifiedPurchase ? "· Đã mua hàng" : "") @(r.NgayCapNhat.HasValue ? "· Đã chỉnh sửa" : "")</small>
                             </div>
                             <div class="review-card__stars">
                                 @for (int i = 1; i <= 5; i++)
@@ -217,16 +221,35 @@
             }
         </div>
 
+        @if (TempData["ProductError"] != null)
+        {
+            <div class="alert alert-danger">@TempData["ProductError"]</div>
+        }
         @if (isAuth)
         {
             @if (Model.HasReviewed)
             {
-                <div class="review-form">
-                    <h5 class="review-form__title">Viết đánh giá của bạn</h5>
-                    <p class="review-card__text"><i class="fa-solid fa-circle-check me-1"></i> Bạn đã đánh giá sản phẩm này. Cảm ơn bạn!</p>
-                </div>
+                <form class="review-form" action="/products/@p.Slug/reviews" method="POST">
+                    <h5 class="review-form__title">Sửa lại đánh giá của bạn</h5>
+                    <p class="review-card__text mb-2"><i class="fa-solid fa-circle-check me-1"></i> Bạn đã đánh giá sản phẩm này. Có thể sửa lại bên dưới.</p>
+                    <div class="review-form__row">
+                        <div class="review-form__rating-pick">
+                            <span>Đánh giá:</span>
+                            <div class="star-pick" id="starPick">
+                                <i class="fa-solid fa-star" data-val="1"></i>
+                                <i class="fa-solid fa-star" data-val="2"></i>
+                                <i class="fa-solid fa-star" data-val="3"></i>
+                                <i class="fa-solid fa-star" data-val="4"></i>
+                                <i class="fa-solid fa-star" data-val="5"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="hidden" name="so_sao" id="reviewSoSao" value="@Model.MyReview!.SoSao">
+                    <textarea class="review-form__textarea" name="noi_dung" rows="4" placeholder="Chia sẻ trải nghiệm của bạn về sản phẩm...">@Model.MyReview!.NoiDung</textarea>
+                    <button type="submit" class="review-form__submit"><i class="fa-solid fa-pen"></i> Cập nhật đánh giá</button>
+                </form>
             }
-            else
+            else if (Model.HasPurchased)
             {
                 <form class="review-form" action="/products/@p.Slug/reviews" method="POST">
                     <h5 class="review-form__title">Viết đánh giá của bạn</h5>
@@ -246,6 +269,13 @@
                     <textarea class="review-form__textarea" name="noi_dung" rows="4" placeholder="Chia sẻ trải nghiệm của bạn về sản phẩm..."></textarea>
                     <button type="submit" class="review-form__submit"><i class="fa-solid fa-paper-plane"></i> Gửi đánh giá</button>
                 </form>
+            }
+            else
+            {
+                <div class="review-form">
+                    <h5 class="review-form__title">Viết đánh giá của bạn</h5>
+                    <p class="review-card__text">Bạn cần <strong>mua và nhận được</strong> sản phẩm này thì mới có thể đánh giá. Xem <a href="/don-hang">đơn hàng của tôi</a>.</p>
+                </div>
             }
         }
         else
@@ -310,10 +340,6 @@
     var qtyInput = document.getElementById('detailQtyInput');
     var productId = addBtn ? parseInt(addBtn.dataset.productId) : null;
     function openDrawer() { var d = document.getElementById('cartDrawer'); if (!d) return; d.classList.add('is-open'); d.setAttribute('aria-hidden', 'false'); document.body.classList.add('is-locked'); }
-    function updateCartUI(data) {
-        document.querySelectorAll('#cartBadge, #cartCount').forEach(function (b) { b.style.display = data.cart_count > 0 ? '' : 'none'; b.textContent = data.cart_count; });
-        var empty = document.getElementById('cartDrawerEmpty'); if (empty) empty.remove();
-    }
     if (addBtn) {
         addBtn.addEventListener('click', function () {
             var active = wrap ? wrap.querySelector('.detail-swatch.is-active') : null;
@@ -322,7 +348,11 @@
             fetch('/gio-hang', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 credentials: 'same-origin', body: JSON.stringify({ san_pham_id: productId, so_luong: qty, mau_sac: mauSac }) })
             .then(function (r) { return r.json(); })
-            .then(function (res) { if (!res || !res.success) { alert((res && res.message) || 'Không thêm được sản phẩm'); return; } updateCartUI(res.data); setTimeout(openDrawer, 350); })
+            .then(function (res) {
+                if (!res || !res.success) { alert((res && res.message) || 'Không thêm được sản phẩm'); return; }
+                if (window.refreshCartDrawer) window.refreshCartDrawer().then(function () { setTimeout(openDrawer, 200); });
+                else setTimeout(openDrawer, 200);
+            })
             .catch(function () { alert('Có lỗi khi thêm vào giỏ, vui lòng thử lại.'); });
         });
     }

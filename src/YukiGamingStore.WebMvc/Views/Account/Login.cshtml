@@ -3,18 +3,25 @@
     Layout = "_AuthLayout";
 }
 
-@* TARIK MODAL *@
+@* TARIK MODAL — nội dung lấy từ Admin > Popup chào mừng & mua sắm (ma = dang_nhap) *@
+@{ var popupDangNhap = (PopupContent?)ViewBag.PopupDangNhap; }
+@if (popupDangNhap != null && popupDangNhap.IsActive)
+{
 <div id="tarikModal" class="tarik-modal" role="dialog" aria-modal="true">
-    <div class="tarik-modal__bg"></div>
+    <div class="tarik-modal__bg" style="background-image: url('@Asset(popupDangNhap.HinhAnh)')"></div>
     <button class="tarik-modal__close" aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
     <div class="tarik-modal__inner">
-        <div class="tarik-modal__badge">YUKI — Pro Pick</div>
-        <h2 class="tarik-modal__name">Chào Mừng<br>Chiến Binh!</h2>
+        @if (!string.IsNullOrWhiteSpace(popupDangNhap.Nhan))
+        {
+            <div class="tarik-modal__badge">@popupDangNhap.Nhan</div>
+        }
+        <h2 class="tarik-modal__name">@popupDangNhap.TieuDe</h2>
         <div class="tarik-modal__divider"></div>
-        <p class="tarik-modal__slogan"><em>Tarik</em> đã chọn được chuột,<br>còn bạn thì sao?</p>
-        <a href="/" class="tarik-modal__cta"><i class="fa-solid fa-bolt"></i> VÀO CHIẾN TRƯỜNG</a>
+        <p class="tarik-modal__slogan">@PopupText.Render(popupDangNhap.NoiDung)</p>
+        <a href="/" class="tarik-modal__cta"><i class="fa-solid fa-bolt"></i> @(popupDangNhap.NutChu ?? "VÀO CHIẾN TRƯỜNG")</a>
     </div>
 </div>
+}
 
 <a href="/" class="auth-brand">YUKI</a>
 <a href="/" class="auth-back"><i class="fa-solid fa-arrow-left me-2"></i>TRỞ VỀ TRANG CHỦ</a>
@@ -27,8 +34,8 @@
             <form id="loginForm" action="/dang-nhap" method="POST" class="slider-auth__form">
                 <h2 class="slider-auth__title">Đăng Nhập</h2>
                 <div class="slider-auth__socials">
-                    <a href="/dang-nhap/google" class="slider-auth__social"><i class="fa-brands fa-google"></i></a>
-                    <a href="/dang-nhap/facebook" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></a>
+                    <a href="/dang-nhap/google" class="slider-auth__social" title="Đăng nhập bằng Google" aria-label="Đăng nhập bằng Google"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook" class="slider-auth__social" title="Đăng nhập bằng Facebook" aria-label="Đăng nhập bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc dùng tài khoản của bạn</span>
                 <div class="slider-auth__field">
@@ -44,10 +51,10 @@
                     <input type="checkbox" name="ghi_nho" id="loginRemember" value="true" checked="@(ViewBag.RememberedEmail != null)">
                     Ghi nhớ đăng nhập
                 </label>
-                @if (Context.Request.Query["social_error"].Count > 0)
+                @if (ViewBag.SocialError != null)
                 {
                     <div class="auth-msg auth-msg--err" style="display:flex;">
-                        <i class="fa-solid fa-circle-exclamation"></i> @Context.Request.Query["social_error"]
+                        <i class="fa-solid fa-circle-exclamation"></i> @ViewBag.SocialError
                     </div>
                 }
                 <div class="auth-msg" data-auth-msg></div>
@@ -62,8 +69,8 @@
             <form id="registerForm" action="/dang-ky" method="POST" class="slider-auth__form">
                 <h2 class="slider-auth__title">Tạo Tài Khoản</h2>
                 <div class="slider-auth__socials">
-                    <a href="/dang-nhap/google" class="slider-auth__social"><i class="fa-brands fa-google"></i></a>
-                    <a href="/dang-nhap/facebook" class="slider-auth__social"><i class="fa-brands fa-facebook-f"></i></a>
+                    <a href="/dang-nhap/google" class="slider-auth__social" title="Đăng ký bằng Google" aria-label="Đăng ký bằng Google"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook" class="slider-auth__social" title="Đăng ký bằng Facebook" aria-label="Đăng ký bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc đăng ký bằng email</span>
                 <div class="slider-auth__field">
@@ -76,7 +83,7 @@
                 </div>
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-lock"></i>
-                    <input type="password" id="regPass" name="password" placeholder="Mật khẩu" required>
+                    <input type="password" id="regPass" name="password" placeholder="Mật khẩu (8+ ký tự, có chữ và số)" required minlength="8">
                     <button type="button" class="slider-auth__eye toggle-password"><i class="fa-regular fa-eye"></i></button>
                 </div>
                 <div class="slider-auth__field">
@@ -117,7 +124,7 @@
                 </div>
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-lock"></i>
-                    <input type="password" name="mat_khau" placeholder="Mật khẩu mới (tối thiểu 8 ký tự)" required minlength="8">
+                    <input type="password" name="mat_khau" placeholder="Mật khẩu mới (8+ ký tự, có chữ và số)" required minlength="8">
                 </div>
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-clock-rotate-left"></i>
@@ -153,14 +160,24 @@
 (function () {
     var ROUTES = { loginForm: '/dang-nhap', registerForm: '/dang-ky', forgotForm: '/quen-mat-khau', otpForm: '/quen-mat-khau/xac-nhan' };
     function msgBox(form) { return form.querySelector('[data-auth-msg]'); }
+    function setMsg(box, cls, icon, text, linkUrl, linkText) {
+        if (!box) return;
+        box.className = 'auth-msg ' + cls;
+        box.textContent = '';
+        var i = document.createElement('i'); i.className = 'fa-solid ' + icon; box.appendChild(i);
+        box.appendChild(document.createTextNode(' ' + text));
+        if (linkUrl) {
+            var a = document.createElement('a');
+            a.href = linkUrl; a.target = '_blank'; a.textContent = ' ' + linkText; a.style.fontWeight = '700'; a.style.textDecoration = 'underline';
+            box.appendChild(a);
+        }
+    }
     function showErr(form, text) {
-        var m = msgBox(form);
-        if (m) { m.className = 'auth-msg auth-msg--err'; m.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> ' + text; }
+        setMsg(msgBox(form), 'auth-msg--err', 'fa-circle-exclamation', text);
         form.classList.add('auth-shake'); setTimeout(function () { form.classList.remove('auth-shake'); }, 500);
     }
     function showOk(form, text) {
-        var m = msgBox(form);
-        if (m) { m.className = 'auth-msg auth-msg--ok'; m.innerHTML = '<i class="fa-solid fa-circle-check"></i> ' + text; }
+        setMsg(msgBox(form), 'auth-msg--ok', 'fa-circle-check', text);
     }
     function firstError(data) {
         if (data && data.errors) { for (var k in data.errors) { return data.errors[k][0]; } }
@@ -172,14 +189,22 @@
         var cta = m.querySelector('.tarik-modal__cta');
         if (cta) { cta.setAttribute('href', url); }
         m.style.display = 'flex';
-        setTimeout(function () { m.classList.add('tarik-modal--visible'); }, 20);
+        setTimeout(function () { m.classList.add('tarik-modal--visible'); if (cta) cta.focus(); }, 20);
+        var leaving = false;
+        function proceed() {
+            if (leaving) return;
+            leaving = true;
+            document.removeEventListener('click', onClk);
+            document.removeEventListener('keydown', onKey);
+            m.classList.remove('tarik-modal--visible');
+            setTimeout(function () { window.location.href = url; }, 400);
+        }
+        function onClk(e) { if (!e.target.closest('.tarik-modal__cta')) proceed(); }
+        // Người chỉ dùng bàn phím: nút CTA đã được focus sẵn (Enter để vào), Esc để đóng popup.
+        function onKey(e) { if (e.key === 'Escape') proceed(); }
         setTimeout(function () {
-            document.addEventListener('click', function onClk(e) {
-                if (e.target.closest('.tarik-modal__cta')) return;
-                document.removeEventListener('click', onClk);
-                m.classList.remove('tarik-modal--visible');
-                setTimeout(function () { window.location.href = url; }, 400);
-            });
+            document.addEventListener('click', onClk);
+            document.addEventListener('keydown', onKey);
         }, 150);
     }
     document.addEventListener('submit', function (e) {
@@ -197,15 +222,17 @@
         .then(function (res) {
             if (res.ok && res.data.redirect) { showTarikModal(res.data.redirect); return; }
             if (res.ok && res.data.success) {
-                showOk(form, res.data.message || 'Thành công!');
                 if (form.id === 'forgotForm') {
                     var otpForm = document.getElementById('otpForm');
                     document.getElementById('otpEmail').value = form.querySelector('[name="email"]').value;
                     form.style.display = 'none';
                     otpForm.style.display = '';
+                    setMsg(msgBox(otpForm), 'auth-msg--ok', 'fa-circle-check', res.data.message || 'Đã gửi mã OTP.',
+                        res.data.devMailbox, 'Mở hộp thư thử nghiệm để lấy mã');
                     if (btn) { btn.disabled = false; btn.innerHTML = label; }
                     return;
                 }
+                showOk(form, res.data.message || 'Thành công!');
                 if (form.id === 'otpForm') {
                     setTimeout(function () { window.location.href = '/dang-nhap'; }, 1200);
                     return;

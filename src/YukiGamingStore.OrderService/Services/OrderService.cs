@@ -35,13 +35,40 @@ public sealed class OrderService(
         var now = DateTime.Now;
         var subtotal = request.Items.Sum(item => item.UnitPrice * Math.Max(item.Quantity, 1));
         var shippingFee = Math.Max(request.ShippingFee, 0);
-        var discount = Math.Min(Math.Max(request.Discount, 0), subtotal + shippingFee);
+
+        // Không tin thẳng request.Discount từ bên gọi (WebMvc chỉ là một trong các nơi có thể gọi API
+        // này) — service tự kiểm tra lại mã giảm giá với dữ liệu của chính mình trước khi áp dụng.
+        MaGiamGia? coupon = null;
+        var discount = 0m;
+        if (!string.IsNullOrWhiteSpace(request.CouponCode))
+        {
+            var code = request.CouponCode.Trim();
+            coupon = await db.MaGiamGias.FirstOrDefaultAsync(
+                item => item.MaCode == code && item.TrangThai && item.DeletedAt == null,
+                cancellationToken);
+            var today = DateTime.Today;
+            var couponValid = coupon is not null
+                && (!coupon.NgayBatDau.HasValue || coupon.NgayBatDau.Value.Date <= today)
+                && (!coupon.NgayHetHan.HasValue || coupon.NgayHetHan.Value.Date >= today)
+                && subtotal >= coupon.GiaTriDonToiThieu
+                && (!coupon.SoLanSuDungToiDa.HasValue || coupon.SoLanDaDung < coupon.SoLanSuDungToiDa.Value);
+            if (couponValid)
+            {
+                discount = coupon!.Loai == "phan_tram" ? subtotal * coupon.GiaTri / 100m : coupon.GiaTri;
+                discount = Math.Min(discount, subtotal + shippingFee);
+            }
+            else
+            {
+                coupon = null; // mã không còn hợp lệ nữa (hết hạn/hết lượt/đơn chưa đủ tối thiểu) -> bỏ qua, không tính giảm giá
+            }
+        }
         var total = subtotal + shippingFee - discount;
 
         var order = new DonHang
         {
             MaDonHang = request.OrderCode,
             TaiKhoanId = request.UserId,
+            MaGiamGiaId = coupon?.Id,
             TenNguoiNhan = request.RecipientName,
             SdtNguoiNhan = request.RecipientPhone,
             EmailNguoiNhan = request.RecipientEmail,
@@ -80,8 +107,10 @@ public sealed class OrderService(
                 CreatedAt = now,
                 UpdatedAt = now
             };
+            // Chỉ Add một lần: DonHangId đã trỏ về order.Id nên EF Core tự "fixup" thêm
+            // detail vào order.ChiTiets. Add thêm thủ công ở đây từng làm response trả về
+            // mỗi dòng sản phẩm bị lặp đôi.
             db.ChiTietDonHangs.Add(detail);
-            order.ChiTiets.Add(detail);
 
             // Trừ kho nguyên tử ngay tại DB: điều kiện SoLuongTon >= quantity nằm trong
             // WHERE của UPDATE nên SQL Server tự khóa dòng, 2 đơn cùng tranh 1 sản phẩm
@@ -110,16 +139,10 @@ public sealed class OrderService(
             CreatedAt = now
         });
 
-        if (discount > 0 && !string.IsNullOrWhiteSpace(request.CouponCode))
+        if (coupon is not null)
         {
-            var coupon = await db.MaGiamGias.FirstOrDefaultAsync(
-                item => item.MaCode == request.CouponCode.Trim(),
-                cancellationToken);
-            if (coupon is not null)
-            {
-                coupon.SoLanDaDung += 1;
-                coupon.UpdatedAt = now;
-            }
+            coupon.SoLanDaDung += 1;
+            coupon.UpdatedAt = now;
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -171,9 +194,32 @@ public sealed class OrderService(
         if (order.TrangThaiDonHang is not ("cho_xac_nhan" or "dang_chuan_bi"))
             return Failure("Đơn hàng không thể hủy ở trạng thái hiện tại.");
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Đổi trạng thái có điều kiện: 2 request hủy cùng lúc thì chỉ request đầu được hoàn kho.
+        var now = DateTime.Now;
+        var cancelled = await db.DonHangs
+            .Where(item => item.Id == order.Id && (item.TrangThaiDonHang == "cho_xac_nhan" || item.TrangThaiDonHang == "dang_chuan_bi"))
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.TrangThaiDonHang, "da_huy")
+                    .SetProperty(item => item.UpdatedAt, now),
+                cancellationToken);
+        if (cancelled == 0)
+            return Failure("Đơn hàng không thể hủy ở trạng thái hiện tại.");
+
+        // Đơn đã trừ kho lúc tạo (xem CreateAsync) — hủy đơn phải hoàn lại đúng số lượng đó,
+        // nếu không tồn kho sẽ bị mất dần theo mỗi đơn bị hủy.
+        foreach (var detail in order.ChiTiets)
+        {
+            await db.SanPhams.Where(item => item.Id == detail.SanPhamId)
+                .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + detail.SoLuong)
+                        .SetProperty(item => item.LuotBan, item => item.LuotBan > detail.SoLuong ? item.LuotBan - detail.SoLuong : 0),
+                    cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
         order.TrangThaiDonHang = "da_huy";
-        order.UpdatedAt = DateTime.Now;
-        await db.SaveChangesAsync(cancellationToken);
+        order.UpdatedAt = now;
         return Success(MapOrder(order), "Đã hủy đơn hàng.");
     }
 

@@ -23,13 +23,19 @@ public class HomeController : Controller
             .Include(p => p.ThuongHieu)
             .Include(p => p.DanhMuc);
 
+        var activeBanners = await _db.Banners.Where(b => b.IsActive).OrderBy(b => b.ThuTu).ToListAsync();
         var vm = new HomeViewModel
         {
-            Banners = await _db.Banners.Where(b => b.IsActive).OrderBy(b => b.ThuTu).ToListAsync(),
+            Banners = activeBanners.Where(b => b.ViTri == "hero").ToList(),
+            AdBlocks = activeBanners.Where(b => b.ViTri == "ad_block").Take(BannerRules.MaxAdBlocks).ToList(),
             SaleProducts = await active.Where(p => p.IsSale).OrderByDescending(p => p.LuotBan).Take(8).ToListAsync(),
             FeaturedProducts = await active.OrderByDescending(p => p.LuotBan).ThenByDescending(p => p.LuotXem).Take(12).ToListAsync(),
             TopSellers = await active.OrderByDescending(p => p.LuotBan).Take(3).ToListAsync(),
             Categories = await _db.DanhMucs.Where(d => d.IsActive).OrderBy(d => d.ThuTu).ToListAsync(),
+            Partners = await _db.NhaPhanPhois
+                .Where(n => n.DeletedAt == null && n.HienTrangChu && n.Logo != null && n.Logo != "")
+                .OrderBy(n => n.ThuTu).ThenBy(n => n.Ten)
+                .ToListAsync(),
         };
         return View(vm);
     }

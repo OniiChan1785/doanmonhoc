@@ -18,6 +18,10 @@ public class NhaPhanPhoi
     public DateTime? HopDongDen { get; set; }
     public string TrangThai { get; set; } = "active"; // active|paused|ended
     public string? GhiChu { get; set; }
+    public string? Logo { get; set; }
+    public string? Website { get; set; }
+    public bool HienTrangChu { get; set; }
+    public int ThuTu { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public DateTime? DeletedAt { get; set; }

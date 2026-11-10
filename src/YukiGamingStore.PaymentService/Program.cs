@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.PaymentService.Data;
 using YukiGamingStore.PaymentService.Services;
+using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,11 +16,12 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseInternalApiKey();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options => options.UseRequestInterceptor(InternalApiKey.SwaggerRequestInterceptor(app)));
 }
 
 app.MapGet("/health", async (PaymentDbContext db, CancellationToken cancellationToken) =>

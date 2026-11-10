@@ -14,6 +14,7 @@ public class ThongBao
     public string TieuDe { get; set; } = "";
     public string NoiDung { get; set; } = "";
     public string? Link { get; set; }
+    public string? HinhAnh { get; set; }
     public bool DaDoc { get; set; }
     public DateTime CreatedAt { get; set; }
 }

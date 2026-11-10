@@ -46,6 +46,8 @@ public class ProductDetailViewModel
     public SanPham Product { get; set; } = null!;
     public List<SanPham> Related { get; set; } = new();
     public bool HasReviewed { get; set; }
+    public bool HasPurchased { get; set; }
+    public DanhGiaSanPham? MyReview { get; set; }
     public bool IsWishlisted { get; set; }
     public int WishlistId { get; set; }
 }

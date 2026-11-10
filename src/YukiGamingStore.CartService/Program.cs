@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.CartService.Data;
 using YukiGamingStore.CartService.Integrations;
 using YukiGamingStore.CartService.Services;
+using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,17 +24,18 @@ builder.Services.AddHttpClient<ICatalogClient, CatalogClient>((services, client)
     client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
-    ConnectTimeout = TimeSpan.FromSeconds(1)
-});
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseInternalApiKey();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options => options.UseRequestInterceptor(InternalApiKey.SwaggerRequestInterceptor(app)));
 }
 
 app.MapGet("/health", async (CartDbContext db, CancellationToken cancellationToken) =>

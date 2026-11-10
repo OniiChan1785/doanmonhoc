@@ -74,6 +74,7 @@ public static class ViewHelpers
         "dang_giao" => "Đang giao",
         "da_giao" => "Đã giao",
         "da_huy" => "Đã hủy",
+        "da_hoan_tien" => "Đã hoàn tiền",
         _ => "Đang xử lý"
     };
 }

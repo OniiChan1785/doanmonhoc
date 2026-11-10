@@ -74,6 +74,14 @@
                 <div class="detail-info__features">
                     <div class="feature-chip"><i class="fa-solid fa-layer-group"></i> @p.DanhMucTen</div>
                     <div class="feature-chip"><i class="fa-solid fa-shield-halved"></i> @(p.TinhTrang ?? "Đã kiểm tra")</div>
+                    @if (!string.IsNullOrWhiteSpace(p.KichThuoc))
+                    {
+                        <div class="feature-chip"><i class="fa-solid fa-ruler"></i> @p.KichThuoc</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(p.MauSac))
+                    {
+                        <div class="feature-chip"><i class="fa-solid fa-palette"></i> @p.MauSac</div>
+                    }
                     <div class="feature-chip"><i class="fa-solid fa-eye"></i> @p.LuotXem lượt xem</div>
                     @if (!string.IsNullOrWhiteSpace(p.Tag))
                     {

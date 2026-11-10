@@ -1,9 +1,12 @@
 param(
     [string]$WebUrl = "https://localhost:7268",
-    [string]$GatewayUrl = "http://127.0.0.1:5190"
+    [string]$GatewayUrl = "http://127.0.0.1:5190",
+    # Khóa nội bộ mặc định khi chạy Development (xem src/Shared/InternalApiKey.cs).
+    [string]$InternalApiKey = "yuki-dev-internal-key-chi-dung-khi-phat-trien"
 )
 
 $ErrorActionPreference = "Stop"
+$apiHeaders = @{ "X-Internal-Api-Key" = $InternalApiKey }
 $results = [System.Collections.Generic.List[object]]::new()
 
 function Add-Check {
@@ -50,7 +53,7 @@ Add-Check "ApiGateway service health" {
 }
 
 Add-Check "Gateway Catalog route" {
-    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/catalog/products?page=1&pageSize=1"
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/catalog/products?page=1&pageSize=1" -Headers $apiHeaders
     if ($response.StatusCode -ne 200 -or -not $response.Headers["X-Yuki-Gateway"]) {
         throw "Catalog route did not pass through Gateway"
     }
@@ -58,14 +61,14 @@ Add-Check "Gateway Catalog route" {
 
 Add-Check "Gateway Cart route" {
     $body = @{ items = @(); couponCode = $null; couponDiscount = 0 } | ConvertTo-Json
-    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/cart/totals" -Method Post -ContentType "application/json" -Body $body
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/cart/totals" -Method Post -ContentType "application/json" -Body $body -Headers $apiHeaders
     if ($response.StatusCode -ne 200 -or -not $response.Headers["X-Yuki-Gateway"]) {
         throw "Cart route did not pass through Gateway"
     }
 }
 
 Add-Check "Gateway Order route" {
-    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/orders/user/0"
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/orders/user/0" -Headers $apiHeaders
     if ($response.StatusCode -ne 200 -or -not $response.Headers["X-Yuki-Gateway"]) {
         throw "Order route did not pass through Gateway"
     }
@@ -73,7 +76,7 @@ Add-Check "Gateway Order route" {
 
 Add-Check "Gateway Payment route" {
     $body = @{ orderId = 0; gateway = "cod"; amount = 0 } | ConvertTo-Json
-    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/payments" -Method Post -ContentType "application/json" -Body $body
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/payments" -Method Post -ContentType "application/json" -Body $body -Headers $apiHeaders
     $json = $response.Content | ConvertFrom-Json
     if ($response.StatusCode -ne 200 -or $json.success -or -not $response.Headers["X-Yuki-Gateway"]) {
         throw "Payment validation route did not behave as expected"
@@ -82,10 +85,17 @@ Add-Check "Gateway Payment route" {
 
 Add-Check "Gateway User route" {
     $body = @{ email = "smoke-test-not-found@example.com"; password = "Password@123" } | ConvertTo-Json
-    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/users/login" -Method Post -ContentType "application/json" -Body $body
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/users/login" -Method Post -ContentType "application/json" -Body $body -Headers $apiHeaders
     $json = $response.Content | ConvertFrom-Json
     if ($response.StatusCode -ne 200 -or $json.success -or -not $response.Headers["X-Yuki-Gateway"]) {
         throw "User validation route did not behave as expected"
+    }
+}
+
+Add-Check "Gateway rejects calls without internal key" {
+    $response = Invoke-WebRequest -Uri "$GatewayUrl/api/users/1" -SkipHttpErrorCheck
+    if ($response.StatusCode -ne 401) {
+        throw "Expected 401 without X-Internal-Api-Key, got HTTP $($response.StatusCode)"
     }
 }
 

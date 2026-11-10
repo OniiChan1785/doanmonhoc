@@ -17,6 +17,8 @@ public class SanPham2nd
     public decimal? GiaGoc { get; set; }
     public int SoLuongTon { get; set; }
     public string? TinhTrang { get; set; }
+    public string? KichThuoc { get; set; }
+    public string? MauSac { get; set; }
     public string? Tag { get; set; }
     public string AnhChinh { get; set; } = "";
     public string? AnhPhu { get; set; }

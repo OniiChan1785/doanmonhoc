@@ -9,14 +9,14 @@
     <div class="hero-slider__content">
         <h1 id="heroTitle"></h1>
         <p id="heroDesc"></p>
-        <a href="/products" class="btn-main"><span>Khám phá ngay</span></a>
+        <a href="/products" id="heroCta" class="btn-main"><span>Khám phá ngay</span></a>
     </div>
     <div class="hero-slider__track" id="heroTrack">
         @if (Model.Banners.Any())
         {
             foreach (var banner in Model.Banners)
             {
-                <div class="hero-card" data-title="@banner.TieuDe" data-desc="@banner.MoTa"
+                <div class="hero-card" data-title="@banner.TieuDe" data-desc="@banner.MoTa" data-link="@(banner.Link ?? "/products")"
                      style="background-image: url('@Asset(banner.HinhAnh)')"></div>
             }
         }
@@ -66,22 +66,46 @@
                 </div>
             </div>
 
-            <a href="/products?category=keyboard" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="200">
-                <img src="/assets/images/banners/keyboard-banner.jpg" alt="" class="ad-block__img">
-                <div class="ad-block__overlay">
-                    <span class="ad-block__tag">PROMOTION</span>
-                    <h6 class="ad-block__title">TUẦN LỄ LOGITECH G</h6>
-                    <p class="ad-block__sub">Giảm đến 40% phụ kiện</p>
-                </div>
-            </a>
-            <a href="/products?tag=sale" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="300">
-                <img src="/assets/images/banners/mouse-banner.jpg" alt="" class="ad-block__img">
-                <div class="ad-block__overlay">
-                    <span class="ad-block__tag">FLASH DEAL</span>
-                    <h6 class="ad-block__title">GIẢM 50% PHÍM CƠ</h6>
-                    <p class="ad-block__sub">Số lượng có hạn trong ngày</p>
-                </div>
-            </a>
+            @if (Model.AdBlocks.Any())
+            {
+                for (int ai = 0; ai < Model.AdBlocks.Count; ai++)
+                {
+                    var ad = Model.AdBlocks[ai];
+                    <a href="@(ad.Link ?? "/products")" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="@(200 + ai * 100)">
+                        <img src="@Asset(ad.HinhAnh)" alt="" class="ad-block__img">
+                        <div class="ad-block__overlay">
+                            @if (!string.IsNullOrWhiteSpace(ad.Nhan))
+                            {
+                                <span class="ad-block__tag">@ad.Nhan</span>
+                            }
+                            <h6 class="ad-block__title">@ad.TieuDe</h6>
+                            @if (!string.IsNullOrWhiteSpace(ad.MoTa))
+                            {
+                                <p class="ad-block__sub">@ad.MoTa</p>
+                            }
+                        </div>
+                    </a>
+                }
+            }
+            else
+            {
+                <a href="/products?category=keyboard" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="200">
+                    <img src="/assets/images/banners/keyboard-banner.jpg" alt="" class="ad-block__img">
+                    <div class="ad-block__overlay">
+                        <span class="ad-block__tag">PROMOTION</span>
+                        <h6 class="ad-block__title">TUẦN LỄ LOGITECH G</h6>
+                        <p class="ad-block__sub">Giảm đến 40% phụ kiện</p>
+                    </div>
+                </a>
+                <a href="/products?tag=sale" class="ad-block mb-3" data-aos="fade-right" data-aos-delay="300">
+                    <img src="/assets/images/banners/mouse-banner.jpg" alt="" class="ad-block__img">
+                    <div class="ad-block__overlay">
+                        <span class="ad-block__tag">FLASH DEAL</span>
+                        <h6 class="ad-block__title">GIẢM 50% PHÍM CƠ</h6>
+                        <p class="ad-block__sub">Số lượng có hạn trong ngày</p>
+                    </div>
+                </a>
+            }
         </aside>
 
         @* COL 2 — Sale + Featured *@
@@ -122,7 +146,7 @@
                 {
                     foreach (var sp in Model.FeaturedProducts)
                     {
-                        <article class="p-card">
+                        <a href="/products/@sp.Slug" class="p-card" style="text-decoration:none;color:inherit">
                             @if (sp.IsSale && sp.DiscountPercent() != null)
                             {
                                 <span class="p-card__tag p-card__tag--sale">-@sp.DiscountPercent()%</span>
@@ -132,14 +156,12 @@
                                 <span class="p-card__tag p-card__tag--hot">HOT</span>
                             }
                             <div class="p-card__media">
-                                <a href="/products/@sp.Slug"><img src="@sp.MainImagePath()" alt="@sp.Ten"></a>
-                                <button class="p-card__quick" data-product-id="@sp.Id"><i class="fa-solid fa-plus"></i> Chọn nhanh</button>
+                                <img src="@sp.MainImagePath()" alt="@sp.Ten">
+                                <button type="button" class="p-card__quick" data-product-id="@sp.Id"><i class="fa-solid fa-plus"></i> Chọn nhanh</button>
                             </div>
                             <div class="p-card__body">
                                 <span class="p-card__brand">@((sp.ThuongHieu?.Ten ?? "").ToUpper())</span>
-                                <h6 class="p-card__name">
-                                    <a href="/products/@sp.Slug" style="color:inherit;text-decoration:none">@sp.Ten</a>
-                                </h6>
+                                <h6 class="p-card__name">@sp.Ten</h6>
                                 <p class="p-card__desc">@Limit(sp.MoTaNgan, 50)</p>
                                 <div class="p-card__bottom">
                                     <div class="p-card__prices">
@@ -151,7 +173,7 @@
                                     </div>
                                 </div>
                             </div>
-                        </article>
+                        </a>
                     }
                 }
                 else
@@ -166,19 +188,31 @@
         </section>
     </div>
 
-    @* Partners *@
-    <div class="partners mt-5" data-aos="fade-up">
-        <h5 class="partners__title">CÁC HÃNG HỢP TÁC</h5>
-        <div class="partners__row">
-            @for (int i = 1; i <= 12; i++)
-            {
-                var n = i.ToString("D2");
-                <div class="partners__item" data-aos="zoom-in" data-aos-delay="@((i - 1) * 60)">
-                    <img src="/assets/images/brands/brand-@(n).jpg" alt="">
-                </div>
-            }
+    @* Partners — lấy từ Admin > Nhà phân phối (hãng bật "Hiện ở trang chủ" và có logo) *@
+    @if (Model.Partners.Count > 0)
+    {
+        <div class="partners mt-5" data-aos="fade-up">
+            <h5 class="partners__title">CÁC HÃNG HỢP TÁC</h5>
+            <div class="partners__row">
+                @for (int i = 0; i < Model.Partners.Count; i++)
+                {
+                    var partner = Model.Partners[i];
+                    if (string.IsNullOrWhiteSpace(partner.Website))
+                    {
+                        <div class="partners__item" data-aos="zoom-in" data-aos-delay="@(Math.Min(i, 11) * 60)" title="@partner.Ten">
+                            <img src="@Asset(partner.Logo)" alt="@partner.Ten">
+                        </div>
+                    }
+                    else
+                    {
+                        <a class="partners__item" href="@partner.Website" target="_blank" rel="noopener noreferrer" data-aos="zoom-in" data-aos-delay="@(Math.Min(i, 11) * 60)" title="@partner.Ten">
+                            <img src="@Asset(partner.Logo)" alt="@partner.Ten">
+                        </a>
+                    }
+                }
+            </div>
         </div>
-    </div>
+    }
 </main>
 
 @section Scripts {

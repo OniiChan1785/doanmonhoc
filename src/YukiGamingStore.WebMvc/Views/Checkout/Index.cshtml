@@ -3,6 +3,7 @@
     ViewData["Title"] = "Thanh toán - YUKI Gaming Store";
     long tamTinh = ViewBag.TamTinh; long phiShip = ViewBag.PhiShip; long giamGia = ViewBag.GiamGia; long tongTien = ViewBag.TongTien;
     string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+    var savedAddresses = (List<DiaChi>)ViewBag.SavedAddresses;
 }
 
 <nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
@@ -18,6 +19,12 @@
     {
         <div class="alert alert-danger my-3 py-2 small">
             <i class="fa-solid fa-circle-exclamation me-1"></i>@TempData["CheckoutError"]
+        </div>
+    }
+    @if (ViewBag.CouponNotice != null)
+    {
+        <div class="alert alert-warning my-3 py-2 small">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>@ViewBag.CouponNotice
         </div>
     }
     <header class="checkout-head" data-aos="fade-up">
@@ -38,50 +45,77 @@
             <div class="col-lg-7" data-aos="fade-right">
                 <section class="co-panel mb-4">
                     <h3 class="co-panel__title"><i class="fa-solid fa-truck-fast"></i> Thông Tin Giao Hàng</h3>
+
+                    @if (savedAddresses.Any())
+                    {
+                        <div class="co-options mb-3" id="coSavedAddresses">
+                            @for (int ai = 0; ai < savedAddresses.Count; ai++)
+                            {
+                                var a = savedAddresses[ai];
+                                <label class="co-option @(ai == 0 ? "is-selected" : "")">
+                                    <input type="radio" name="dia_chi_luu" value="@ai" data-ten="@a.TenNguoiNhan" data-sdt="@a.SoDienThoai"
+                                           data-tinh="@a.TinhThanh" data-quan="@a.QuanHuyen" data-xa="@a.PhuongXa" data-diachi="@a.DiaChiCuThe" checked="@(ai == 0)">
+                                    <span class="co-option__radio"></span>
+                                    <span class="co-option__icon"><i class="fa-solid fa-location-dot"></i></span>
+                                    <span class="co-option__info">
+                                        <strong>@a.TenNguoiNhan · @a.SoDienThoai @(a.IsMacDinh ? "(Mặc định)" : "")</strong>
+                                        <small>@a.DiaChiCuThe, @a.PhuongXa, @a.QuanHuyen, @a.TinhThanh</small>
+                                    </span>
+                                </label>
+                            }
+                            <label class="co-option">
+                                <input type="radio" name="dia_chi_luu" value="new">
+                                <span class="co-option__radio"></span>
+                                <span class="co-option__icon"><i class="fa-solid fa-plus"></i></span>
+                                <span class="co-option__info"><strong>Nhập địa chỉ mới</strong></span>
+                            </label>
+                        </div>
+                    }
+
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="co-label">Họ và tên</label>
                             <div class="co-field"><i class="fa-regular fa-user"></i>
-                                <input type="text" name="ten_nguoi_nhan" value="@ViewBag.HoTen" placeholder="Nguyễn Văn A" required></div>
+                                <input type="text" id="coTenNguoiNhan" name="ten_nguoi_nhan" value="@ViewBag.HoTen" placeholder="Nguyễn Văn A" required></div>
                         </div>
                         <div class="col-md-6">
                             <label class="co-label">Số điện thoại</label>
                             <div class="co-field"><i class="fa-solid fa-phone"></i>
-                                <input type="tel" name="sdt_nguoi_nhan" placeholder="0901 234 567" required></div>
+                                <input type="tel" id="coSdt" name="sdt_nguoi_nhan" placeholder="0901 234 567" required></div>
                         </div>
                         <div class="col-12">
                             <label class="co-label">Email</label>
                             <div class="co-field"><i class="fa-regular fa-envelope"></i>
                                 <input type="email" name="email" value="@ViewBag.Email" placeholder="email@example.com"></div>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="co-label">Tỉnh / Thành phố</label>
                             <div class="co-field"><i class="fa-solid fa-city"></i>
-                                <select name="tinh_thanh" required>
-                                    <option value="">-- Chọn --</option>
-                                    @foreach (var tinh in new[] { "TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng", "Cần Thơ", "Hải Phòng" })
-                                    {
-                                        <option value="@tinh">@tinh</option>
-                                    }
+                                <select name="tinh_thanh" id="coTinhThanh" required>
+                                    <option value="">-- Đang tải... --</option>
                                 </select>
                             </div>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="co-label">Quận / Huyện</label>
                             <div class="co-field"><i class="fa-solid fa-map-pin"></i>
-                                <select name="quan_huyen" required>
-                                    <option value="">-- Chọn --</option>
-                                    @foreach (var quan in new[] { "Quận 1", "Quận 3", "Quận 7", "Thủ Đức", "Bình Thạnh", "Tân Bình" })
-                                    {
-                                        <option value="@quan">@quan</option>
-                                    }
+                                <select name="quan_huyen" id="coQuanHuyen" required disabled>
+                                    <option value="">-- Chọn Tỉnh/Thành trước --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="co-label">Phường / Xã</label>
+                            <div class="co-field"><i class="fa-solid fa-map-location-dot"></i>
+                                <select name="phuong_xa" id="coPhuongXa" disabled>
+                                    <option value="">-- Chọn Quận/Huyện trước --</option>
                                 </select>
                             </div>
                         </div>
                         <div class="col-12">
                             <label class="co-label">Địa chỉ cụ thể</label>
                             <div class="co-field"><i class="fa-solid fa-location-dot"></i>
-                                <input type="text" name="dia_chi_giao_hang" placeholder="Số nhà, tên đường, phường..." required></div>
+                                <input type="text" id="coDiaChiCuThe" name="dia_chi_giao_hang" placeholder="Số nhà, tên đường..." required></div>
                         </div>
                         <div class="col-12">
                             <label class="co-label">Ghi chú đơn hàng (tuỳ chọn)</label>
@@ -101,11 +135,11 @@
                             <span class="co-option__price">@(phiShip == 0 ? "Miễn phí" : F(phiShip) + "đ")</span>
                         </label>
                         <label class="co-option">
-                            <input type="radio" name="phi_ship" value="40000">
+                            <input type="radio" name="phi_ship" value="@CartHelper.ExpressShippingFee">
                             <span class="co-option__radio"></span>
                             <span class="co-option__icon"><i class="fa-solid fa-bolt"></i></span>
                             <span class="co-option__info"><strong>Giao hàng hỏa tốc</strong><small>Trong 2 giờ · Nội thành</small></span>
-                            <span class="co-option__price">+40.000đ</span>
+                            <span class="co-option__price">+@F(CartHelper.ExpressShippingFee)đ</span>
                         </label>
                     </div>
                 </section>
@@ -163,10 +197,7 @@
                     <div class="co-summary__row"><span>Phí vận chuyển</span>
                         <strong id="coShip">@(phiShip == 0 ? Html.Raw("<span class=\"txt-green\">Miễn phí</span>") : Html.Raw(F(phiShip) + "đ"))</strong>
                     </div>
-                    @if (giamGia > 0)
-                    {
-                        <div class="co-summary__row"><span>Ưu đãi</span><strong class="txt-red">-@F(giamGia)đ</strong></div>
-                    }
+                    <div class="co-summary__row" id="coDiscountRow" style="@(giamGia > 0 ? null : "display:none")"><span>Ưu đãi</span><strong class="txt-red" id="coDiscount">-@F(giamGia)đ</strong></div>
                     <div class="co-summary__total"><span>Tổng cộng</span><strong id="coTotal">@F(tongTien)đ</strong></div>
 
                     <button type="submit" class="co-place-btn"><i class="fa-solid fa-lock"></i> ĐẶT HÀNG NGAY</button>
@@ -186,6 +217,101 @@
 @section Scripts {
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // ===== 3 ô chọn liên hoàn Tỉnh/Thành -> Quận/Huyện -> Phường/Xã, dữ liệu từ OpenAPI Provinces VN =====
+    var PROVINCE_API = 'https://provinces.open-api.vn/api/v1';
+    var tinhSelect = document.getElementById('coTinhThanh');
+    var quanSelect = document.getElementById('coQuanHuyen');
+    var xaSelect = document.getElementById('coPhuongXa');
+
+    function setOptions(select, items, placeholder) {
+        select.innerHTML = '<option value="">' + placeholder + '</option>';
+        items.forEach(function (item) {
+            var opt = document.createElement('option');
+            opt.value = item.name;
+            opt.dataset.code = item.code;
+            opt.textContent = item.name;
+            select.appendChild(opt);
+        });
+    }
+
+    function loadProvinces() {
+        return fetch(PROVINCE_API + '/p/')
+            .then(function (r) { return r.json(); })
+            .then(function (list) { setOptions(tinhSelect, list, '-- Chọn Tỉnh/Thành phố --'); })
+            .catch(function () { tinhSelect.innerHTML = '<option value="">Không tải được danh sách (kiểm tra mạng)</option>'; });
+    }
+
+    function loadDistricts(provinceCode) {
+        quanSelect.disabled = true;
+        xaSelect.disabled = true;
+        xaSelect.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>';
+        if (!provinceCode) { quanSelect.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return Promise.resolve(); }
+        quanSelect.innerHTML = '<option value="">-- Đang tải... --</option>';
+        return fetch(PROVINCE_API + '/p/' + provinceCode + '?depth=2')
+            .then(function (r) { return r.json(); })
+            .then(function (data) { setOptions(quanSelect, data.districts || [], '-- Chọn Quận/Huyện --'); quanSelect.disabled = false; })
+            .catch(function () { quanSelect.innerHTML = '<option value="">Không tải được danh sách</option>'; });
+    }
+
+    function loadWards(districtCode) {
+        xaSelect.disabled = true;
+        if (!districtCode) { xaSelect.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>'; return Promise.resolve(); }
+        xaSelect.innerHTML = '<option value="">-- Đang tải... --</option>';
+        return fetch(PROVINCE_API + '/d/' + districtCode + '?depth=2')
+            .then(function (r) { return r.json(); })
+            .then(function (data) { setOptions(xaSelect, data.wards || [], '-- Chọn Phường/Xã --'); xaSelect.disabled = false; })
+            .catch(function () { xaSelect.innerHTML = '<option value="">Không tải được danh sách</option>'; });
+    }
+
+    tinhSelect.addEventListener('change', function () {
+        var opt = tinhSelect.selectedOptions[0];
+        loadDistricts(opt ? opt.dataset.code : null);
+    });
+    quanSelect.addEventListener('change', function () {
+        var opt = quanSelect.selectedOptions[0];
+        loadWards(opt ? opt.dataset.code : null);
+    });
+
+    // Chọn địa chỉ đã lưu -> tự điền vào form (mặc định chọn địa chỉ gần nhất/mặc định)
+    var savedWrap = document.getElementById('coSavedAddresses');
+    var tenEl = document.getElementById('coTenNguoiNhan'), sdtEl = document.getElementById('coSdt'),
+        diaChiEl = document.getElementById('coDiaChiCuThe');
+
+    function selectByName(select, name) {
+        if (!name) return false;
+        var found = Array.from(select.options).some(function (o) { return o.value === name; });
+        if (found) select.value = name;
+        return found;
+    }
+
+    function fill(radio) {
+        if (radio.value === 'new') { diaChiEl.value = ''; diaChiEl.focus(); return; }
+        tenEl.value = radio.dataset.ten || '';
+        sdtEl.value = radio.dataset.sdt || '';
+        diaChiEl.value = radio.dataset.diachi || '';
+        selectByName(tinhSelect, radio.dataset.tinh);
+        var tinhOpt = tinhSelect.selectedOptions[0];
+        loadDistricts(tinhOpt ? tinhOpt.dataset.code : null).then(function () {
+            selectByName(quanSelect, radio.dataset.quan);
+            var quanOpt = quanSelect.selectedOptions[0];
+            return loadWards(quanOpt ? quanOpt.dataset.code : null);
+        }).then(function () {
+            selectByName(xaSelect, radio.dataset.xa);
+        });
+    }
+
+    // Việc gắn/gỡ class is-selected đã do listener chung của .co-options (bên dưới) xử lý.
+    if (savedWrap) {
+        savedWrap.querySelectorAll('input[name="dia_chi_luu"]').forEach(function (r) {
+            r.addEventListener('change', function () { fill(r); });
+        });
+    }
+
+    loadProvinces().then(function () {
+        var first = savedWrap ? savedWrap.querySelector('input[name="dia_chi_luu"]:checked') : null;
+        if (first) fill(first);
+    });
+
     document.querySelectorAll('.co-options').forEach(group => {
         group.addEventListener('change', function (e) {
             if (e.target.type !== 'radio') return;
@@ -214,7 +340,14 @@ document.addEventListener('DOMContentLoaded', function () {
             var ok = res.success !== false;
             msg.textContent = res.message || (ok ? 'Áp dụng thành công' : 'Mã không hợp lệ');
             msg.className = 'co-coupon-msg ' + (ok ? 'txt-green' : 'txt-red');
-            if (ok) setTimeout(function () { location.reload(); }, 700); else btn.disabled = false;
+            // Cập nhật tổng tiền tại chỗ thay vì tải lại trang, để không mất thông tin giao hàng khách đã nhập.
+            if (ok && res.data && typeof res.data.giam_gia === 'number') {
+                GIAM_GIA = res.data.giam_gia;
+                document.getElementById('coDiscount').textContent = '-' + fmt(GIAM_GIA);
+                document.getElementById('coDiscountRow').style.display = GIAM_GIA > 0 ? '' : 'none';
+                recompute();
+            }
+            btn.disabled = false;
         }).catch(function () { msg.textContent = 'Có lỗi, thử lại'; msg.className = 'co-coupon-msg txt-red'; btn.disabled = false; });
     });
 });

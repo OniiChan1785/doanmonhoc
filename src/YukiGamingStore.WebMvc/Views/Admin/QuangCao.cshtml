@@ -1,0 +1,123 @@
+@model List<Banner>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý quảng cáo";
+    var categories = (List<DanhMuc>)ViewBag.Categories;
+    var canAdd = Model.Count < BannerRules.MaxAdBlocks;
+}
+<h1 class="admin-page-title">Quản lý quảng cáo</h1>
+<p class="admin-page-sub">Các ô quảng cáo (ad-block) nằm ở cột trái trang chủ, dưới mục "Top bán chạy". Tối đa @BannerRules.MaxAdBlocks ô. Sửa ảnh, nhãn, tiêu đề, nội dung và trang đích cho từng ô; bên trái là bản xem trước.</p>
+
+<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
+    <a class="admin-btn admin-btn--ghost" href="/admin/banner"><i class="fa-solid fa-arrow-left"></i> Về quản lý banner</a>
+    <a class="admin-btn admin-btn--ghost" href="/" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square"></i> Xem trang chủ</a>
+    <form method="post" action="/admin/quang-cao/them" class="ms-auto">
+        <button class="admin-btn admin-btn--primary" type="submit" @(canAdd ? "" : "disabled")><i class="fa-solid fa-plus"></i> Thêm ô quảng cáo (@Model.Count/@BannerRules.MaxAdBlocks)</button>
+    </form>
+</div>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="ad-manage-grid">
+@for (var i = 0; i < Model.Count; i++)
+{
+    var ad = Model[i];
+    <form class="admin-panel ad-card" id="ad-form-@ad.Id" method="post" action="/admin/quang-cao/@ad.Id" enctype="multipart/form-data" data-ad-card>
+        <div class="ad-card__title">Ô quảng cáo @(i + 1) <span class="admin-badge @(ad.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(ad.IsActive ? "Đang hiện" : "Đang ẩn")</span></div>
+
+        <div class="ad-card__preview">
+            <div class="ad-block">
+                <img src="@Asset(ad.HinhAnh)" alt="" class="ad-block__img" data-prev-img>
+                <div class="ad-block__overlay">
+                    <span class="ad-block__tag" data-prev-nhan>@ad.Nhan</span>
+                    <h6 class="ad-block__title" data-prev-tieude>@ad.TieuDe</h6>
+                    <p class="ad-block__sub" data-prev-mota>@ad.MoTa</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="ad-card__fields">
+            <div class="admin-field"><label class="admin-field__label">Nhãn nhỏ (vd: PROMOTION, FLASH DEAL)</label><input class="admin-field__input" name="nhan" value="@ad.Nhan" data-bind="nhan" maxlength="40" /></div>
+            <div class="admin-field"><label class="admin-field__label">Tiêu đề</label><input class="admin-field__input" name="tieuDe" value="@ad.TieuDe" data-bind="tieude" maxlength="120" required /></div>
+            <div class="admin-field"><label class="admin-field__label">Nội dung ngắn</label><input class="admin-field__input" name="moTa" value="@ad.MoTa" data-bind="mota" maxlength="200" /></div>
+            <div class="admin-field">
+                <label class="admin-field__label">Bấm vào quảng cáo sẽ chuyển tới trang</label>
+                <select class="admin-field__select mb-2" data-link-picker>
+                    <option value="">- Chọn nhanh trang đích -</option>
+                    <option value="/products">Tất cả sản phẩm</option>
+                    <option value="/products?tag=sale">Sản phẩm khuyến mãi</option>
+                    <option value="/products-2nd">Sản phẩm 2ND</option>
+                    @foreach (var c in categories)
+                    {
+                        <option value="/products?category=@c.Slug">Danh mục: @c.Ten</option>
+                    }
+                </select>
+                <input class="admin-field__input" name="link" value="@ad.Link" data-link-input placeholder="/products?category=mousepad" />
+            </div>
+            <div class="admin-field">
+                <label class="admin-field__label">Đổi hình ảnh (để trống nếu giữ ảnh cũ)</label>
+                <input type="file" class="admin-field__input" name="anh" accept="image/png,image/jpeg,image/webp,image/gif" data-file />
+            </div>
+            <label class="d-flex align-items-center gap-2 mb-3">
+                <input type="checkbox" name="isActive" value="true" checked="@ad.IsActive" />
+                <input type="hidden" name="isActive" value="false" />
+                Hiển thị ô quảng cáo này ở trang chủ
+            </label>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Lưu ô quảng cáo @(i + 1)</button>
+                @if (Model.Count > 1)
+                {
+                    <button class="admin-btn admin-btn--ghost" type="submit" form="ad-delete-@ad.Id" onclick="return confirm('Xóa ô quảng cáo này?');"><i class="fa-solid fa-trash"></i> Xóa ô này</button>
+                }
+            </div>
+        </div>
+    </form>
+}
+</div>
+
+@foreach (var ad in Model)
+{
+    <form id="ad-delete-@ad.Id" method="post" action="/admin/quang-cao/@ad.Id/xoa" hidden></form>
+}
+
+@section Styles {
+    <style>
+        .ad-manage-grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
+        .ad-card { display: grid; grid-template-columns: 320px 1fr; gap: 22px; align-items: start; }
+        .ad-card__title { grid-column: 1 / -1; font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+        .ad-card__preview .ad-block { cursor: default; }
+        @@media (max-width: 760px) { .ad-manage-grid { grid-template-columns: 1fr; } .ad-card { grid-template-columns: 1fr; } }
+    </style>
+}
+
+@section Scripts {
+    <script>
+        document.querySelectorAll('[data-ad-card]').forEach(function (card) {
+            function bind(attr, previewAttr) {
+                var input = card.querySelector('[data-bind="' + attr + '"]');
+                var target = card.querySelector('[' + previewAttr + ']');
+                if (input && target) input.addEventListener('input', function () { target.textContent = input.value; });
+            }
+            bind('nhan', 'data-prev-nhan');
+            bind('tieude', 'data-prev-tieude');
+            bind('mota', 'data-prev-mota');
+
+            var picker = card.querySelector('[data-link-picker]');
+            var linkInput = card.querySelector('[data-link-input]');
+            picker.addEventListener('change', function () { if (picker.value) linkInput.value = picker.value; });
+
+            var file = card.querySelector('[data-file]');
+            var img = card.querySelector('[data-prev-img]');
+            file.addEventListener('change', function () {
+                if (file.files[0]) img.src = URL.createObjectURL(file.files[0]);
+            });
+        });
+    </script>
+}

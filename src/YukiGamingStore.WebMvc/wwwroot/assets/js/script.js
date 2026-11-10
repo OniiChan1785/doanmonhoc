@@ -97,6 +97,7 @@ function initHeroSlider() {
     var track     = document.getElementById('heroTrack');
     var heroTitle = document.getElementById('heroTitle');
     var heroDesc  = document.getElementById('heroDesc');
+    var heroCta   = document.getElementById('heroCta');
     if (!track || !next || !prev) return;
 
     function updateHero() {
@@ -105,6 +106,7 @@ function initHeroSlider() {
         if (!active) return;
         heroTitle.innerText = active.dataset.title;
         heroDesc.innerText  = active.dataset.desc;
+        if (heroCta && active.dataset.link) heroCta.setAttribute('href', active.dataset.link);
         var heroBg = document.getElementById('heroBg');
         if (heroBg) {
             heroBg.style.backgroundImage    = active.style.backgroundImage;
@@ -114,17 +116,20 @@ function initHeroSlider() {
         }
     }
 
-    next.addEventListener('click', function () {
+    function goNext() {
         var items = track.querySelectorAll('.hero-card');
         track.appendChild(items[0]);
         updateHero();
-    });
+    }
+    next.addEventListener('click', goNext);
     prev.addEventListener('click', function () {
         var items = track.querySelectorAll('.hero-card');
         track.prepend(items[items.length - 1]);
         updateHero();
     });
-    setInterval(function () { next.click(); }, 2500);
+    // Gọi thẳng goNext() thay vì next.click(): cú "bấm giả" từng lan lên document
+    // và làm menu avatar / chuông thông báo bị đóng sau vài giây.
+    setInterval(goNext, 2500);
     updateHero();
 }
 /* #endregion */
@@ -493,39 +498,8 @@ function initCartDrawer() {
         if (e.key === 'Escape' && drawer.classList.contains('is-open')) close();
     });
 
-    // Delegated events (works for items added later too)
-    if (list) {
-        list.addEventListener('click', function (e) {
-            // Remove with confirm
-            var rm = e.target.closest('.cart-item__remove');
-            if (rm) {
-                var item = rm.closest('.cart-item');
-                if (!item) return;
-                var nameEl = item.querySelector('.cart-item__name');
-                var name   = nameEl ? nameEl.textContent.trim() : 'sản phẩm này';
-                showConfirm(name).then(function (confirmed) {
-                    if (!confirmed) return;
-                    item.style.transition = 'opacity .3s, transform .3s';
-                    item.style.opacity = '0';
-                    item.style.transform = 'translateX(30px)';
-                    setTimeout(function () { item.remove(); updateCartCount(); }, 300);
-                });
-                return;
-            }
-            // Qty +/-
-            var qtyBtn = e.target.closest('.qty-input__btn');
-            if (qtyBtn) {
-                var group = qtyBtn.closest('.qty-input');
-                var input = group.querySelector('input');
-                var isPlus = qtyBtn.textContent.trim() === '+';
-                var n = parseInt(input.value) || 1;
-                input.value = isPlus ? n + 1 : Math.max(1, n - 1);
-                updateCartCount();
-            }
-        });
-    }
-
-    updateCartCount();
+    // Qty +/- và xóa trong ngăn kéo: xử lý bằng AJAX thật trong _Layout.cshtml
+    // (gọi /gio-hang/{id} rồi nạp lại #cartList từ server), tránh 2 listener cùng bắt 1 click.
 }
 
 /* Badge + drawer count = total quantity; also recompute total price */
@@ -598,18 +572,7 @@ function initDetailPage() {
         responsive: { 0: { items: 1 }, 576: { items: 2 }, 992: { items: 4 } }
     });
 
-    // Detail qty +/-
-    var qtyMinus = document.getElementById('detailQtyMinus');
-    var qtyPlus  = document.getElementById('detailQtyPlus');
-    var qtyInput = document.getElementById('detailQtyInput');
-    if (qtyMinus && qtyPlus && qtyInput) {
-        qtyMinus.addEventListener('click', function () {
-            qtyInput.value = Math.max(1, (parseInt(qtyInput.value) || 1) - 1);
-        });
-        qtyPlus.addEventListener('click', function () {
-            qtyInput.value = (parseInt(qtyInput.value) || 1) + 1;
-        });
-    }
+    // Detail qty +/- — do products/show.cshtml tự xử lý (tránh gắn 2 listener -> tăng/giảm gấp đôi).
 
     // Star pick
     var starPick = document.getElementById('starPick');
@@ -686,53 +649,6 @@ function initProfileTabs() {
             e.preventDefault();
             activate(el.dataset.tab);
         });
-    });
-}
-/* #endregion */
-
-/* ==========================================
-   #region FAKE AUTH (demo: admin / 12456)
-========================================== */
-var FAKE_USER = { username: 'admin', password: '12456' };
-
-function initFakeAuth() {
-    var emailEl = document.getElementById('loginEmail');
-    var passEl  = document.getElementById('loginPass');
-    if (!emailEl || !passEl) return; // chỉ chạy ở trang login
-    var form = emailEl.closest('form');
-    if (!form) return;
-
-    var submitBtn = form.querySelector('.auth-form__btn-submit');
-    var msg = document.createElement('div');
-    msg.className = 'auth-msg';
-    if (submitBtn) form.insertBefore(msg, submitBtn);
-
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var u = emailEl.value.trim();
-        var p = passEl.value;
-
-        if (u === FAKE_USER.username && p === FAKE_USER.password) {
-            try { localStorage.setItem('yuki_user', u); } catch (err) {}
-            // Hiện modal Tarik chào mừng — KHÔNG tự tắt, bấm màn hình mới đóng rồi về trang chủ
-            var m = document.getElementById('tarikModal');
-            if (!m) { window.location.href = 'index.html'; return; }
-            m.style.display = 'flex';
-            setTimeout(function () { m.classList.add('tarik-modal--visible'); }, 20);
-            setTimeout(function () {
-                document.addEventListener('click', function onClk(e) {
-                    if (e.target.closest('.tarik-modal__cta')) return; // nút CTA tự điều hướng
-                    document.removeEventListener('click', onClk);
-                    m.classList.remove('tarik-modal--visible');
-                    setTimeout(function () { m.style.display = 'none'; window.location.href = 'index.html'; }, 400);
-                });
-            }, 120);
-        } else {
-            msg.className = 'auth-msg auth-msg--err';
-            msg.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> Sai tài khoản hoặc mật khẩu! (admin / 12456)';
-            form.classList.add('auth-shake');
-            setTimeout(function () { form.classList.remove('auth-shake'); }, 500);
-        }
     });
 }
 /* #endregion */
@@ -854,6 +770,11 @@ function buildUserDropdown(userLink) {
    #region PRODUCT LINKS (mọi sản phẩm -> detail.html)
 ========================================== */
 function initProductLinks() {
+    // ASP.NET OVERRIDE: mọi thẻ sản phẩm thật (p-card, deal-card, top-card...) đã tự bọc
+    // trong <a href="/products/{slug}"> ở Razor view. Hàm cũ bên dưới điều hướng tới
+    // 'detail.html' (trang tĩnh không tồn tại) khi bấm vùng không phải text/ảnh -> 404.
+    return;
+    /* eslint-disable no-unreachable */
     var cards = document.querySelectorAll('.p-card, .deal-card, .top-card, .wishlist-card');
     cards.forEach(function (card) {
         card.style.cursor = 'pointer';
@@ -1042,62 +963,6 @@ function initCartPage() {
     }
 
     recompute();
-}
-/* #endregion */
-
-/* ==========================================
-   #region REGISTER (demo)
-========================================== */
-function initFakeRegister() {
-    var form = document.getElementById('registerForm');
-    if (!form) return;
-    var name  = document.getElementById('regName');
-    var email = document.getElementById('regEmail');
-    var p1    = document.getElementById('regPass');
-    var p2    = document.getElementById('regPass2');
-
-    var msg = document.createElement('div');
-    msg.className = 'auth-msg';
-    var submitBtn = form.querySelector('.auth-form__btn-submit');
-    if (submitBtn) form.insertBefore(msg, submitBtn);
-
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (p1.value !== p2.value) {
-            msg.className = 'auth-msg auth-msg--err';
-            msg.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> Mật khẩu xác nhận không khớp!';
-            form.classList.add('auth-shake');
-            setTimeout(function () { form.classList.remove('auth-shake'); }, 500);
-            return;
-        }
-        msg.className = 'auth-msg auth-msg--ok';
-        msg.innerHTML = '<i class="fa-solid fa-circle-check"></i> Tạo tài khoản thành công! Đang đăng nhập...';
-        try { localStorage.setItem('yuki_user', (email.value || name.value || '').trim()); } catch (err) {}
-        setTimeout(function () { window.location.href = 'index.html'; }, 1000);
-    });
-}
-/* #endregion */
-
-/* ==========================================
-   #region FORGOT PASSWORD
-========================================== */
-function initForgotPassword() {
-    var form = document.getElementById('forgotForm');
-    var email = document.getElementById('forgotEmail');
-    var msg = document.getElementById('forgotMsg');
-    if (!form || !email) return;
-
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (!email.value.trim()) { return; }
-        if (msg) {
-            msg.className = 'auth-msg auth-msg--ok';
-            msg.innerHTML = '<i class="fa-solid fa-circle-check"></i> Đã gửi link đặt lại tới ' + email.value.trim() + '. Vui lòng kiểm tra email!';
-        }
-        var btn = form.querySelector('.auth-form__btn-submit');
-        if (btn) { btn.textContent = 'ĐÃ GỬI ✓'; }
-        email.value = '';
-    });
 }
 /* #endregion */
 
@@ -1426,15 +1291,12 @@ function initAuthSwitcher() {
 ========================================== */
 document.addEventListener('DOMContentLoaded', function () {
     initTogglePassword();
-    initFakeAuth();
-    initFakeRegister();
     initAuthState();
     initProductLinks();
     initSetupsFilter();
     initCountUp();
     initCartPage();
     initCheckout();
-    initForgotPassword();
     initShop();
     initContactForm();
     initSiteBackground();

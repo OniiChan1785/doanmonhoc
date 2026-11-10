@@ -74,6 +74,24 @@
                     }
                 </ul>
 
+                @{
+                    const long sliderMax = 10000000;
+                    long curMin = f.PriceMin ?? 0;
+                    long curMax = f.PriceMax ?? sliderMax;
+                }
+                <div class="price-slider" id="priceSlider" data-max="@sliderMax">
+                    <div class="price-slider__values">
+                        <span id="priceSliderMinLabel">@curMin.ToString("#,##0")đ</span>
+                        <span>-</span>
+                        <span id="priceSliderMaxLabel">@curMax.ToString("#,##0")đ</span>
+                    </div>
+                    <div class="price-slider__track">
+                        <input type="range" id="priceSliderMin" min="0" max="@sliderMax" step="100000" value="@curMin">
+                        <input type="range" id="priceSliderMax" min="0" max="@sliderMax" step="100000" value="@curMax">
+                    </div>
+                    <button type="button" class="btn-outline w-100 mt-2" id="priceSliderApply"><span>Lọc theo giá</span></button>
+                </div>
+
                 <div class="shop-filter__promo">
                     <i class="fa-solid fa-gift"></i>
                     <p>Gợi ý: chọn gear theo nhu cầu, ưu tiên sản phẩm còn tồn kho và đánh giá cao.</p>
@@ -82,12 +100,12 @@
         </aside>
 
         <section class="col-lg-9" data-aos="fade-up" data-aos-delay="60">
-            <form method="GET" action="/products" class="shop-toolbar">
+            <form method="GET" action="/products" class="shop-toolbar" id="shopToolbarForm">
                 @if (!string.IsNullOrEmpty(f.Q)) { <input type="hidden" name="q" value="@f.Q"> }
                 @if (!string.IsNullOrEmpty(f.Category)) { <input type="hidden" name="category" value="@f.Category"> }
                 @if (!string.IsNullOrEmpty(f.Brand)) { <input type="hidden" name="brand" value="@f.Brand"> }
-                @if (f.PriceMin.HasValue) { <input type="hidden" name="price_min" value="@f.PriceMin"> }
-                @if (f.PriceMax.HasValue) { <input type="hidden" name="price_max" value="@f.PriceMax"> }
+                <input type="hidden" name="price_min" id="toolbarPriceMin" value="@f.PriceMin">
+                <input type="hidden" name="price_max" id="toolbarPriceMax" value="@f.PriceMax">
                 <span class="shop-toolbar__count">Hiển thị <strong>@Model.Products.TotalItems</strong> sản phẩm</span>
                 <div class="shop-toolbar__sort">
                     <i class="fa-solid fa-arrow-down-wide-short"></i>
@@ -146,5 +164,33 @@
 </main>
 
 @section Scripts {
-    <script>AOS.init({ duration: 700, once: true });</script>
+    <script>
+        AOS.init({ duration: 700, once: true });
+        (function () {
+            var wrap = document.getElementById('priceSlider');
+            if (!wrap) return;
+            var max = parseInt(wrap.dataset.max, 10);
+            var minRange = document.getElementById('priceSliderMin');
+            var maxRange = document.getElementById('priceSliderMax');
+            var minLabel = document.getElementById('priceSliderMinLabel');
+            var maxLabel = document.getElementById('priceSliderMaxLabel');
+            function fmt(n) { return Number(n).toLocaleString('vi-VN') + 'đ'; }
+            function sync() {
+                var lo = parseInt(minRange.value, 10), hi = parseInt(maxRange.value, 10);
+                if (lo > hi) { var t = lo; lo = hi; hi = t; }
+                minLabel.textContent = fmt(lo);
+                maxLabel.textContent = hi >= max ? fmt(max) + '+' : fmt(hi);
+            }
+            minRange.addEventListener('input', sync);
+            maxRange.addEventListener('input', sync);
+            sync();
+            document.getElementById('priceSliderApply').addEventListener('click', function () {
+                var lo = parseInt(minRange.value, 10), hi = parseInt(maxRange.value, 10);
+                if (lo > hi) { var t = lo; lo = hi; hi = t; }
+                document.getElementById('toolbarPriceMin').value = lo > 0 ? lo : '';
+                document.getElementById('toolbarPriceMax').value = hi < max ? hi : '';
+                document.getElementById('shopToolbarForm').submit();
+            });
+        })();
+    </script>
 }

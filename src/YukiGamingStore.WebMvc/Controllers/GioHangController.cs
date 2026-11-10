@@ -23,6 +23,17 @@ public class GioHangController : Controller
         _logger = logger;
     }
 
+    // GET /gio-hang/drawer — nội dung ngăn kéo giỏ hàng (HTML fragment, nạp qua AJAX)
+    [HttpGet("/gio-hang/drawer")]
+    public IActionResult Drawer()
+    {
+        var items = CartHelper.GetCart(HttpContext.Session);
+        dynamic totals = CartHelper.Totals(HttpContext.Session, items);
+        Response.Headers["X-Cart-Count"] = ((int)CartHelper.Count(HttpContext.Session)).ToString();
+        Response.Headers["X-Cart-Subtotal"] = ((long)totals.tam_tinh).ToString();
+        return PartialView("_DrawerItems", items);
+    }
+
     // GET /gio-hang — trang giỏ hàng
     [HttpGet("/gio-hang")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -49,6 +60,8 @@ public class GioHangController : Controller
         }
 
         Response.Headers["X-Cart-Source"] = "SessionFallback";
+        ViewBag.CouponNotice = await CouponHelper.RevalidateSessionCouponAsync(
+            _db, HttpContext.Session, items.Sum(i => i.ThanhTien), cancellationToken);
         dynamic t = CartHelper.Totals(HttpContext.Session, items);
         ViewBag.TamTinh = (long)t.tam_tinh;
         ViewBag.PhiShip = (long)t.phi_ship;
@@ -59,7 +72,6 @@ public class GioHangController : Controller
 
     // POST /gio-hang — thêm vào giỏ (JSON)
     [HttpPost("/gio-hang")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Add(
         [FromBody] AddCartRequest req,
         CancellationToken cancellationToken)
@@ -163,7 +175,6 @@ public class GioHangController : Controller
 
     // PATCH /gio-hang/{itemId} — cập nhật số lượng
     [HttpPatch("/gio-hang/{itemId:int}")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Update(
         int itemId,
         [FromBody] UpdateCartRequest req,
@@ -206,7 +217,6 @@ public class GioHangController : Controller
 
     // DELETE /gio-hang/{itemId} — xóa khỏi giỏ
     [HttpDelete("/gio-hang/{itemId:int}")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Remove(int itemId, CancellationToken cancellationToken)
     {
         var items = CartHelper.GetCart(HttpContext.Session);
@@ -243,7 +253,6 @@ public class GioHangController : Controller
 
     // POST /gio-hang/coupon — áp mã giảm giá
     [HttpPost("/gio-hang/coupon")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Coupon(
         [FromBody] CouponRequest req,
         CancellationToken cancellationToken)
@@ -279,19 +288,11 @@ public class GioHangController : Controller
         decimal tamTinh = items.Sum(i => i.ThanhTien);
         var code = (req.MaCode ?? "").Trim();
 
-        var mg = await _db.MaGiamGias.FirstOrDefaultAsync(m => m.MaCode == code && m.TrangThai && m.DeletedAt == null);
-        if (mg == null) return Json(new { success = false, message = "Mã giảm giá không hợp lệ." });
-        var today = DateTime.Today;
-        if (mg.NgayBatDau.HasValue && mg.NgayBatDau.Value.Date > today) return Json(new { success = false, message = "Mã chưa đến ngày sử dụng." });
-        if (mg.NgayHetHan.HasValue && mg.NgayHetHan.Value.Date < today) return Json(new { success = false, message = "Mã đã hết hạn." });
-        if (tamTinh < mg.GiaTriDonToiThieu) return Json(new { success = false, message = $"Đơn tối thiểu {mg.GiaTriDonToiThieu:#,##0}đ để dùng mã." });
-        if (mg.SoLanSuDungToiDa.HasValue && mg.SoLanDaDung >= mg.SoLanSuDungToiDa.Value) return Json(new { success = false, message = "Mã đã hết lượt sử dụng." });
+        var couponResult = await CouponHelper.ValidateAsync(_db, code, tamTinh, cancellationToken);
+        if (!couponResult.Success) return Json(new { success = false, message = couponResult.Message });
 
-        decimal giam = mg.Loai == "phan_tram" ? tamTinh * mg.GiaTri / 100m : mg.GiaTri;
-        if (giam > tamTinh) giam = tamTinh;
-        CartHelper.SetCoupon(HttpContext.Session, code, giam);
-
-        return Json(new { success = true, message = $"Áp dụng mã thành công! Giảm {giam:#,##0}đ.", data = CartHelper.Totals(HttpContext.Session, items) });
+        CartHelper.SetCoupon(HttpContext.Session, code, couponResult.Discount);
+        return Json(new { success = true, message = couponResult.Message, data = CartHelper.Totals(HttpContext.Session, items) });
     }
 
     private void SaveApiState(CartStateApiModel state)

@@ -10,6 +10,10 @@
 {
     <div class="alert alert-success">@TempData["AdminMsg"]</div>
 }
+@if (TempData["AdminWarn"] != null)
+{
+    <div class="alert alert-warning">@TempData["AdminWarn"] <a href="/dev/mailbox" target="_blank">Mở hộp thư thử nghiệm</a></div>
+}
 @if (TempData["AdminError"] != null)
 {
     <div class="alert alert-danger">@TempData["AdminError"]</div>

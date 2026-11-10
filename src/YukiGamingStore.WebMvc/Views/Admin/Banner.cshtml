@@ -1,0 +1,43 @@
+@model List<Banner>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Quản lý banner";
+    string ViTriText(string v) => v == "hero" ? "Hero slider" : "Ô quảng cáo (ad block)";
+}
+<h1 class="admin-page-title">Quản lý banner</h1>
+<p class="admin-page-sub">Ảnh hero slider trang chủ, các ô quảng cáo (ad block) bên sidebar, và popup chào mừng / mua sắm.</p>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+
+<div class="admin-panel mb-4 d-flex flex-wrap align-items-center gap-3">
+    <a class="admin-btn admin-btn--xl" href="/admin/quang-cao"><i class="fa-solid fa-bullhorn"></i> Quản lý quảng cáo</a>
+    <a class="admin-btn admin-btn--xl" href="/admin/popup"><i class="fa-solid fa-window-restore"></i> Quản lý chào mừng &amp; mua sắm</a>
+    <span class="admin-table__muted" style="max-width:360px">Quảng cáo: sửa các ô ở sidebar trang chủ. Chào mừng &amp; mua sắm: nội dung popup sau khi đăng nhập và sau khi đặt hàng.</span>
+    <a class="admin-btn admin-btn--primary ms-auto" href="/admin/banner/them"><i class="fa-solid fa-plus"></i> Thêm banner</a>
+</div>
+
+<div class="admin-table-wrap">
+    <table class="admin-table"><thead><tr><th>Ảnh</th><th>Tiêu đề</th><th>Vị trí</th><th>Liên kết</th><th>Thứ tự</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    @foreach (var b in Model)
+    {
+        <tr class="admin-table__row">
+            <td><img src="@Asset(b.HinhAnh)" alt="" style="width:64px;height:40px;border-radius:6px;object-fit:cover"></td>
+            <td><strong>@b.TieuDe</strong>@if (!string.IsNullOrWhiteSpace(b.Nhan)) { <div class="admin-table__muted">@b.Nhan</div> }</td>
+            <td>@ViTriText(b.ViTri)</td>
+            <td class="admin-table__muted">@b.Link</td>
+            <td>@b.ThuTu</td>
+            <td><span class="admin-badge @(b.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(b.IsActive ? "Hiện" : "Ẩn")</span></td>
+            <td>
+                <div class="d-flex flex-wrap gap-1">
+                    <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/banner/@b.Id/sua">Sửa</a>
+                    <form method="post" action="/admin/banner/@b.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">@(b.IsActive ? "Ẩn" : "Hiện")</button></form>
+                    <form method="post" action="/admin/banner/@b.Id/xoa" onsubmit="return confirm('Xóa banner này?');"><button class="admin-btn admin-btn--sm admin-btn--ghost">Xóa</button></form>
+                </div>
+            </td>
+        </tr>
+    }
+    </tbody></table>
+</div>

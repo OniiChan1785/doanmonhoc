@@ -9,12 +9,16 @@
         ["dang_giao"] = ("Đang giao", "order-status--shipping", "fa-truck"),
         ["da_giao"] = ("Đã giao", "order-status--done", "fa-check"),
         ["da_huy"] = ("Đã hủy", "order-status--cancel", "fa-xmark"),
+        ["da_hoan_tien"] = ("Đã hoàn tiền", "order-status--cancel", "fa-rotate-left"),
     };
     var s = statusMap.TryGetValue(Model.TrangThaiDonHang, out var v) ? v : ("Đang xử lý", "order-status--pending", "fa-clock");
     var levels = new Dictionary<string, int> { ["cho_xac_nhan"] = 1, ["dang_chuan_bi"] = 2, ["dang_giao"] = 3, ["da_giao"] = 4 };
     int level = levels.TryGetValue(Model.TrangThaiDonHang, out var lv) ? lv : 1;
-    bool daHuy = Model.TrangThaiDonHang == "da_huy";
+    bool daHuy = Model.TrangThaiDonHang is "da_huy" or "da_hoan_tien";
     bool coTheHuy = Model.TrangThaiDonHang is "cho_xac_nhan" or "dang_chuan_bi";
+    var hoanTra = (YeuCauHoanTra?)ViewBag.HoanTra;
+    bool coTheHoanTra = Model.TrangThaiDonHang == "da_giao" && hoanTra == null &&
+        Model.UpdatedAt.HasValue && Model.UpdatedAt.Value >= DateTime.Now.AddDays(-7);
     string PtLabel(string p) => p switch { "cod" => "COD - Thanh toán khi nhận hàng", "momo" => "Ví MoMo", "vnpay" => "VNPAY", _ => p.ToUpper() };
 }
 
@@ -102,6 +106,37 @@
                     <form action="/don-hang/@Model.MaDonHang/huy" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn hàng này?')">
                         <button type="submit" class="order-detail__cancel-btn"><i class="fa-solid fa-xmark"></i> Hủy đơn hàng</button>
                     </form>
+                }
+            </section>
+
+            <section class="order-detail__panel">
+                <h3 class="order-detail__panel-title"><i class="fa-solid fa-rotate-left"></i> Hoàn tiền / Hoàn hàng</h3>
+                @if (hoanTra != null)
+                {
+                    var htLabel = hoanTra.TrangThai switch
+                    {
+                        "da_duyet" => ("Đã duyệt — đang hoàn tiền", "txt-green"),
+                        "tu_choi" => ("Đã từ chối", "txt-red"),
+                        _ => ("Chờ admin duyệt", "")
+                    };
+                    <div class="order-detail__info-row"><i class="fa-solid fa-circle-info"></i><span class="order-detail__info-value @htLabel.Item2">@htLabel.Item1</span></div>
+                    <p class="order-detail__info-value" style="margin-top:6px"><em>Lý do:</em> @hoanTra.LyDo</p>
+                    @if (!string.IsNullOrWhiteSpace(hoanTra.GhiChuAdmin))
+                    {
+                        <p class="order-detail__info-value"><em>Phản hồi từ shop:</em> @hoanTra.GhiChuAdmin</p>
+                    }
+                }
+                else if (coTheHoanTra)
+                {
+                    <p class="order-detail__info-value mb-2">Không hài lòng với đơn này? Gửi yêu cầu hoàn tiền/hoàn hàng trong vòng 7 ngày kể từ khi nhận hàng.</p>
+                    <form action="/don-hang/@Model.MaDonHang/hoan-tra" method="POST">
+                        <textarea class="admin-field__input mb-2" name="lyDo" rows="3" placeholder="Lý do hoàn tiền/hoàn hàng (bắt buộc)" required style="width:100%"></textarea>
+                        <button type="submit" class="order-detail__cancel-btn"><i class="fa-solid fa-rotate-left"></i> Gửi yêu cầu hoàn tiền/hoàn hàng</button>
+                    </form>
+                }
+                else
+                {
+                    <p class="order-detail__info-value">@(Model.TrangThaiDonHang == "da_giao" ? "Đã quá 7 ngày kể từ khi nhận hàng nên không thể gửi yêu cầu." : "Chỉ áp dụng cho đơn đã giao.")</p>
                 }
             </section>
 

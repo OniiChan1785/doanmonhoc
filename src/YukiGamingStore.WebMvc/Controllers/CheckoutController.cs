@@ -28,11 +28,13 @@ public class CheckoutController : Controller
 
     // GET /thanh-toan
     [HttpGet("/thanh-toan")]
-    public IActionResult Index()
+    public async Task<IActionResult> Index()
     {
         var items = CartHelper.GetCart(HttpContext.Session);
         if (items.Count == 0) return Redirect("/gio-hang");
 
+        ViewBag.CouponNotice = await CouponHelper.RevalidateSessionCouponAsync(
+            _db, HttpContext.Session, items.Sum(i => i.ThanhTien), HttpContext.RequestAborted);
         dynamic t = CartHelper.Totals(HttpContext.Session, items);
         ViewBag.TamTinh = (long)t.tam_tinh;
         ViewBag.PhiShip = (long)t.phi_ship;
@@ -40,14 +42,20 @@ public class CheckoutController : Controller
         ViewBag.TongTien = (long)t.tong_tien;
         ViewBag.HoTen = User.Identity?.Name ?? "";
         ViewBag.Email = User.FindFirstValue(ClaimTypes.Email) ?? "";
+
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        ViewBag.SavedAddresses = await _db.DiaChis
+            .Where(x => x.TaiKhoanId == uid && x.DeletedAt == null)
+            .OrderByDescending(x => x.IsMacDinh)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync();
         return View(items);
     }
 
     // POST /thanh-toan — tạo đơn hàng
     [HttpPost("/thanh-toan")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Place(string ten_nguoi_nhan, string sdt_nguoi_nhan, string? email,
-        string tinh_thanh, string quan_huyen, string dia_chi_giao_hang, string? ghi_chu,
+        string tinh_thanh, string quan_huyen, string? phuong_xa, string dia_chi_giao_hang, string? ghi_chu,
         long phi_ship, string phuong_thuc_thanh_toan,
         CancellationToken cancellationToken)
     {
@@ -56,12 +64,35 @@ public class CheckoutController : Controller
 
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         decimal tamTinh = items.Sum(i => i.ThanhTien);
-        dynamic t = CartHelper.Totals(HttpContext.Session, items);
-        decimal giamGia = (long)t.giam_gia;
+
+        // Phí ship do server quyết định theo lựa chọn giao hàng, không tin số tiền gửi lên từ form
+        // (sửa form gửi phi_ship âm sẽ kéo tổng tiền đơn hàng về 0).
+        phi_ship = phi_ship == CartHelper.ExpressShippingFee
+            ? CartHelper.ExpressShippingFee
+            : CartHelper.StandardShippingFee(tamTinh);
+
+        // Kiểm tra lại mã giảm giá ngay tại thời điểm đặt hàng (không tin số liệu cũ trong session):
+        // tránh trường hợp mã hết hạn/hết lượt/đơn không còn đủ tối thiểu giữa lúc xem trang và lúc bấm đặt hàng.
+        var maGiamGiaCode = CartHelper.CouponCode(HttpContext.Session);
+        decimal giamGia = 0;
+        if (!string.IsNullOrWhiteSpace(maGiamGiaCode))
+        {
+            var couponCheck = await CouponHelper.ValidateAsync(_db, maGiamGiaCode, tamTinh, cancellationToken);
+            if (couponCheck.Success)
+            {
+                giamGia = couponCheck.Discount;
+            }
+            else
+            {
+                CartHelper.ClearCoupon(HttpContext.Session);
+                maGiamGiaCode = null;
+                TempData["CheckoutError"] = $"Mã giảm giá không còn áp dụng được ({couponCheck.Message}). Vui lòng kiểm tra lại đơn hàng.";
+                return Redirect("/thanh-toan");
+            }
+        }
         decimal tongTien = tamTinh + phi_ship - giamGia;
 
         var ma = "SKT" + DateTime.Now.ToString("yyMMddHHmmssfff");
-        var maGiamGiaCode = CartHelper.CouponCode(HttpContext.Session);
 
         try
         {
@@ -75,6 +106,7 @@ public class CheckoutController : Controller
                 DeliveryAddress = dia_chi_giao_hang,
                 Province = tinh_thanh,
                 District = quan_huyen,
+                Ward = phuong_xa,
                 ShippingFee = phi_ship,
                 Discount = giamGia,
                 CouponCode = maGiamGiaCode,
@@ -97,6 +129,9 @@ public class CheckoutController : Controller
                 TempData["CheckoutError"] = result.Message ?? "Không tạo được đơn hàng.";
                 return Redirect("/thanh-toan");
             }
+
+            await SaveRecentAddressAsync(uid, ten_nguoi_nhan, sdt_nguoi_nhan, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, cancellationToken);
+            await NotifyOrderPlacedAsync(uid, ma, ten_nguoi_nhan, tongTien, items, cancellationToken);
 
             CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
             CartHelper.ClearCoupon(HttpContext.Session);
@@ -139,6 +174,7 @@ public class CheckoutController : Controller
             DiaChiGiaoHang = dia_chi_giao_hang,
             TinhThanh = tinh_thanh,
             QuanHuyen = quan_huyen,
+            PhuongXa = phuong_xa,
             TamTinh = tamTinh,
             PhiShip = phi_ship,
             GiamGia = giamGia,
@@ -171,14 +207,6 @@ public class CheckoutController : Controller
             TrangThai = "pending", CreatedAt = DateTime.Now, UpdatedAt = DateTime.Now,
         });
 
-        // Thông báo cho admin có đơn mới
-        _db.ThongBaos.Add(new ThongBao
-        {
-            DoiTuong = "admin", Loai = "don_hang", TieuDe = "Đơn hàng mới " + ma,
-            NoiDung = $"Khách {ten_nguoi_nhan} vừa đặt đơn {ma} trị giá {tongTien:#,##0}đ.",
-            Link = "/admin/don-hang", DaDoc = false, CreatedAt = DateTime.Now,
-        });
-
         if (giamGia > 0 && !string.IsNullOrWhiteSpace(maGiamGiaCode))
         {
             var coupon = await _db.MaGiamGias.FirstOrDefaultAsync(m => m.MaCode == maGiamGiaCode.Trim());
@@ -192,11 +220,80 @@ public class CheckoutController : Controller
         await _db.SaveChangesAsync();
         await fallbackTransaction.CommitAsync(cancellationToken);
 
+        await SaveRecentAddressAsync(uid, ten_nguoi_nhan, sdt_nguoi_nhan, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, cancellationToken);
+        await NotifyOrderPlacedAsync(uid, ma, ten_nguoi_nhan, tongTien, items, cancellationToken);
+
         // Xóa giỏ + coupon
         CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
         CartHelper.ClearCoupon(HttpContext.Session);
 
         return Redirect("/don-hang/thanh-cong/" + ma);
+    }
+
+    // Lưu/ cập nhật địa chỉ gần nhất của khách để lần thanh toán sau có thể chọn lại.
+    private async Task SaveRecentAddressAsync(
+        long uid, string tenNguoiNhan, string sdt, string tinhThanh, string quanHuyen, string? phuongXa, string diaChiCuThe,
+        CancellationToken cancellationToken)
+    {
+        var existing = await _db.DiaChis.FirstOrDefaultAsync(x =>
+            x.TaiKhoanId == uid && x.DeletedAt == null &&
+            x.DiaChiCuThe == diaChiCuThe && x.TinhThanh == tinhThanh && x.QuanHuyen == quanHuyen,
+            cancellationToken);
+
+        if (existing != null)
+        {
+            existing.TenNguoiNhan = tenNguoiNhan;
+            existing.SoDienThoai = sdt;
+            existing.PhuongXa = phuongXa;
+            existing.NgayCapNhat = DateTime.Now;
+        }
+        else
+        {
+            var hasAny = await _db.DiaChis.AnyAsync(x => x.TaiKhoanId == uid && x.DeletedAt == null, cancellationToken);
+            _db.DiaChis.Add(new DiaChi
+            {
+                TaiKhoanId = uid,
+                TenNguoiNhan = tenNguoiNhan,
+                SoDienThoai = sdt,
+                TinhThanh = tinhThanh,
+                QuanHuyen = quanHuyen,
+                PhuongXa = phuongXa,
+                DiaChiCuThe = diaChiCuThe,
+                IsMacDinh = !hasAny,
+                NgayTao = DateTime.Now,
+                NgayCapNhat = DateTime.Now,
+            });
+        }
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    // Báo đơn mới cho admin + báo đặt hàng thành công cho chính khách hàng (kèm ảnh sản phẩm đầu tiên).
+    private async Task NotifyOrderPlacedAsync(
+        long uid, string ma, string tenNguoiNhan, decimal tongTien, List<CartItem> items,
+        CancellationToken cancellationToken)
+    {
+        var firstImage = items.Select(i => i.Anh).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
+        var itemSummary = items.Count == 1
+            ? items[0].Ten
+            : $"{items[0].Ten} và {items.Count - 1} sản phẩm khác";
+
+        _db.ThongBaos.Add(new ThongBao
+        {
+            DoiTuong = "admin", Loai = "don_hang", TieuDe = "Đơn hàng mới " + ma,
+            NoiDung = $"Khách {tenNguoiNhan} vừa đặt đơn {ma} trị giá {tongTien:#,##0}đ.",
+            Link = "/admin/don-hang", DaDoc = false, CreatedAt = DateTime.Now,
+        });
+
+        _db.ThongBaos.Add(new ThongBao
+        {
+            TaiKhoanId = uid, DoiTuong = "customer", Loai = "don_hang",
+            TieuDe = "Đặt hàng thành công " + ma,
+            NoiDung = $"Bạn đã đặt {itemSummary}, tổng {tongTien:#,##0}đ. YUKI sẽ xử lý đơn sớm nhất.",
+            HinhAnh = firstImage,
+            Link = "/don-hang/" + ma, DaDoc = false, CreatedAt = DateTime.Now,
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
     }
 
     private static bool IsOrderUnavailable(Exception exception, CancellationToken cancellationToken) =>

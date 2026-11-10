@@ -17,6 +17,12 @@
 </nav>
 
 <main class="cart-page container-fluid px-4 px-xl-5">
+    @if (ViewBag.CouponNotice != null)
+    {
+        <div class="alert alert-warning my-3 py-2 small">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>@ViewBag.CouponNotice
+        </div>
+    }
     <section class="cart-page__hero" data-aos="fade-up">
         <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Checkout Lab</span>
         <h1 class="cart-page__title">Giỏ hàng</h1>

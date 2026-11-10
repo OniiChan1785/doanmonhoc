@@ -4,8 +4,13 @@
     ViewData["Title"] = "Tài khoản " + Model.HoTen;
     var donHangs = (List<DonHang>)ViewBag.DonHangs;
 }
-<h1 class="admin-page-title">@Model.HoTen</h1>
-<p class="admin-page-sub">@Model.Email · @(Model.SoDienThoai ?? "chưa có SĐT") · Hạng @Model.HangThanhVien · @Model.DiemTichLuy điểm tích lũy</p>
+<div class="d-flex align-items-center gap-3 mb-2">
+    <img src="@Asset(Model.Avatar)" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">
+    <div>
+        <h1 class="admin-page-title mb-0">@Model.HoTen</h1>
+        <p class="admin-page-sub mb-0">@Model.Email · @(Model.SoDienThoai ?? "chưa có SĐT") · Hạng @Model.HangThanhVien · @Model.DiemTichLuy điểm tích lũy</p>
+    </div>
+</div>
 
 <div class="mb-3 d-flex gap-2">
     @if (Model.Role != "admin")

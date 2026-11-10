@@ -1,0 +1,18 @@
+@* Chatbot tư vấn mua hàng — góc dưới phải. Nội dung chat nạp bằng JS (chat-widget.js), lưu sessionStorage. *@
+<div class="chat-widget" id="chatWidget">
+    <div class="chat-widget__panel" id="chatWidgetPanel" data-chat-panel role="dialog" aria-modal="false" aria-label="Chat tư vấn mua hàng" aria-hidden="true">
+        <div class="chat-widget__header">
+            <h6>🎮 Yuki AI Tư Vấn</h6>
+            <button type="button" class="chat-widget__close" data-chat-close aria-label="Đóng hộp chat"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="chat-widget__body" data-chat-body role="log" aria-live="polite" aria-relevant="additions"></div>
+        <form class="chat-widget__form" data-chat-form>
+            <input type="text" class="chat-widget__input" data-chat-input placeholder="Hỏi về gear gaming..." maxlength="500" autocomplete="off" aria-label="Nhập câu hỏi tư vấn">
+            <button type="submit" class="chat-widget__send" data-chat-send aria-label="Gửi câu hỏi"><i class="fa-solid fa-paper-plane"></i></button>
+        </form>
+    </div>
+    <button type="button" class="chat-widget__fab" data-chat-fab aria-label="Mở chat tư vấn" aria-expanded="false" aria-controls="chatWidgetPanel">
+        <i class="fa-solid fa-comment"></i>
+        <i class="fa-solid fa-xmark"></i>
+    </button>
+</div>

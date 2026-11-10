@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Orders;
 using YukiGamingStore.Models;
 
@@ -24,13 +25,19 @@ public class DonHangController : Controller
         _logger = logger;
     }
 
-    // GET /don-hang/thanh-cong/{ma} — trang đặt hàng thành công (công khai)
+    // GET /don-hang/thanh-cong/{ma} — trang đặt hàng thành công, chỉ chủ đơn xem được.
+    // Mã đơn ghép từ thời điểm đặt (SKT + ngày giờ) nên đoán được; nếu để công khai thì ai dò trúng mã
+    // cũng xem được tên, số điện thoại, địa chỉ của khách.
     [HttpGet("/don-hang/thanh-cong/{ma}")]
+    [Authorize]
     public async Task<IActionResult> Success(string ma, CancellationToken cancellationToken)
     {
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        ViewBag.PopupDatHang = await _db.PopupContents.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Ma == PopupContent.DatHang, cancellationToken);
         try
         {
-            var apiOrder = await _orderApi.GetPublicOrderAsync(ma, cancellationToken);
+            var apiOrder = await _orderApi.GetOrderAsync(ma, uid, cancellationToken);
             Response.Headers["X-Order-Source"] = "ApiGateway";
             if (apiOrder is null)
                 return NotFound();
@@ -43,7 +50,7 @@ public class DonHangController : Controller
             Response.Headers["X-Order-Source"] = "DatabaseFallback";
         }
 
-        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma);
+        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid);
         if (don == null) return NotFound();
         return View(don);
     }
@@ -88,7 +95,10 @@ public class DonHangController : Controller
             Response.Headers["X-Order-Source"] = "ApiGateway";
             if (apiOrder is null)
                 return NotFound();
-            return View(apiOrder.ToModel());
+            var model = apiOrder.ToModel();
+            ViewBag.HoanTra = await _db.YeuCauHoanTras.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.DonHangId == model.Id, cancellationToken);
+            return View(model);
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
@@ -100,13 +110,68 @@ public class DonHangController : Controller
         var don = await _db.DonHangs.Include(d => d.ChiTiets)
             .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid);
         if (don == null) return NotFound();
+        ViewBag.HoanTra = await _db.YeuCauHoanTras.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.DonHangId == don.Id, cancellationToken);
         return View(don);
+    }
+
+    // POST /don-hang/{ma}/hoan-tra — khách gửi yêu cầu hoàn tiền/hoàn hàng cho đơn đã giao
+    [HttpPost("/don-hang/{ma}/hoan-tra")]
+    [Authorize]
+    public async Task<IActionResult> RequestRefund(string ma, string lyDo, CancellationToken cancellationToken)
+    {
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid, cancellationToken);
+        if (don == null) return NotFound();
+
+        if (string.IsNullOrWhiteSpace(lyDo))
+        {
+            TempData["OrderErr"] = "Vui lòng nhập lý do hoàn tiền/hoàn hàng.";
+            return Redirect("/don-hang/" + ma);
+        }
+        if (don.TrangThaiDonHang != "da_giao")
+        {
+            TempData["OrderErr"] = "Chỉ có thể gửi yêu cầu hoàn tiền/hoàn hàng cho đơn đã giao.";
+            return Redirect("/don-hang/" + ma);
+        }
+        if (!don.UpdatedAt.HasValue || don.UpdatedAt.Value < DateTime.Now.AddDays(-7))
+        {
+            TempData["OrderErr"] = "Đã quá 7 ngày kể từ khi nhận hàng nên không thể gửi yêu cầu.";
+            return Redirect("/don-hang/" + ma);
+        }
+        if (await _db.YeuCauHoanTras.AnyAsync(x => x.DonHangId == don.Id, cancellationToken))
+        {
+            TempData["OrderErr"] = "Đơn hàng này đã có yêu cầu hoàn tiền/hoàn hàng trước đó.";
+            return Redirect("/don-hang/" + ma);
+        }
+
+        _db.YeuCauHoanTras.Add(new YeuCauHoanTra
+        {
+            DonHangId = don.Id,
+            TaiKhoanId = uid,
+            LyDo = lyDo.Trim(),
+            SoTienHoan = don.TongTien,
+            TrangThai = "cho_duyet",
+            CreatedAt = DateTime.Now,
+        });
+
+        _db.ThongBaos.Add(new ThongBao
+        {
+            DoiTuong = "admin", Loai = "hoan_tra",
+            TieuDe = "Yêu cầu hoàn tiền/hoàn hàng — " + don.MaDonHang,
+            NoiDung = $"Khách {don.TenNguoiNhan} vừa gửi yêu cầu hoàn tiền/hoàn hàng cho đơn {don.MaDonHang}.",
+            Link = "/admin/hoan-tra",
+            DaDoc = false, CreatedAt = DateTime.Now,
+        });
+
+        await _db.SaveChangesAsync(cancellationToken);
+        TempData["OrderMsg"] = "Đã gửi yêu cầu hoàn tiền/hoàn hàng. Shop sẽ xem xét và phản hồi sớm.";
+        return Redirect("/don-hang/" + ma);
     }
 
     // POST /don-hang/{ma}/huy — hủy đơn
     [HttpPost("/don-hang/{ma}/huy")]
     [Authorize]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Cancel(string ma, CancellationToken cancellationToken)
     {
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -127,19 +192,27 @@ public class DonHangController : Controller
             Response.Headers["X-Order-Source"] = "DatabaseFallback";
         }
 
-        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid);
+        var don = await _db.DonHangs.AsNoTracking().Include(d => d.ChiTiets)
+            .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid, cancellationToken);
         if (don == null) return NotFound();
-        if (don.TrangThaiDonHang is "cho_xac_nhan" or "dang_chuan_bi")
-        {
-            don.TrangThaiDonHang = "da_huy";
-            don.UpdatedAt = DateTime.Now;
-            await _db.SaveChangesAsync();
-            TempData["OrderMsg"] = "Đã hủy đơn hàng.";
-        }
-        else
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        // Đổi trạng thái có điều kiện: bấm hủy 2 lần liên tiếp thì chỉ lần đầu được hoàn kho.
+        var now = DateTime.Now;
+        var cancelled = await _db.DonHangs
+            .Where(d => d.Id == don.Id && (d.TrangThaiDonHang == "cho_xac_nhan" || d.TrangThaiDonHang == "dang_chuan_bi"))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(d => d.TrangThaiDonHang, "da_huy")
+                .SetProperty(d => d.UpdatedAt, now), cancellationToken);
+        if (cancelled == 0)
         {
             TempData["OrderErr"] = "Đơn hàng không thể hủy ở trạng thái hiện tại.";
+            return Redirect("/don-hang/" + ma);
         }
+
+        await OrderStock.ReleaseAsync(_db, don.ChiTiets, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        TempData["OrderMsg"] = "Đã hủy đơn hàng.";
         return Redirect("/don-hang/" + ma);
     }
 

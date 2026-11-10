@@ -24,6 +24,8 @@ public class TaiKhoan
     public string? RememberToken { get; set; }
     public DateTime? NgayTao { get; set; }
     public DateTime? DeletedAt { get; set; }
+    public int SoLanDangNhapSai { get; set; }       // số lần nhập sai mật khẩu liên tiếp
+    public DateTime? KhoaDangNhapDen { get; set; }  // tạm khóa đăng nhập tới thời điểm này
 
     public ICollection<DiaChi> DiaChis { get; set; } = new List<DiaChi>();
     public ICollection<DonHang> DonHangs { get; set; } = new List<DonHang>();

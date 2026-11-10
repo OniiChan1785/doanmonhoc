@@ -1,8 +1,11 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
 
@@ -13,15 +16,18 @@ public class NguoiDungController : Controller
 {
     private readonly YukiDbContext _db;
     private readonly IUserApiClient _userApi;
+    private readonly IWebHostEnvironment _env;
     private readonly ILogger<NguoiDungController> _logger;
 
     public NguoiDungController(
         YukiDbContext db,
         IUserApiClient userApi,
+        IWebHostEnvironment env,
         ILogger<NguoiDungController> logger)
     {
         _db = db;
         _userApi = userApi;
+        _env = env;
         _logger = logger;
     }
 
@@ -79,13 +85,13 @@ public class NguoiDungController : Controller
     }
 
     [HttpPost("/nguoi-dung/ho-so")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Update(
         string hoTen,
         string email,
         string? soDienThoai,
         DateTime? ngaySinh,
         string? gioiTinh,
+        IFormFile? avatar,
         CancellationToken cancellationToken)
     {
         var uid = CurrentUserId();
@@ -96,6 +102,8 @@ public class NguoiDungController : Controller
             return Redirect("/nguoi-dung?tab=profile");
         }
 
+        var avatarPath = await StoreAvatarAsync(avatar);
+
         try
         {
             var result = await _userApi.UpdateProfileAsync(
@@ -103,6 +111,17 @@ public class NguoiDungController : Controller
             Response.Headers["X-User-Source"] = "ApiGateway";
             TempData[result.Success ? "Success" : "Error"] = result.Message
                 ?? (result.Success ? "Đã cập nhật hồ sơ." : "Không cập nhật được hồ sơ.");
+            if (result.Success)
+            {
+                var apiUser = await _db.TaiKhoans.FirstOrDefaultAsync(x => x.Id == uid, cancellationToken);
+                if (apiUser != null)
+                {
+                    if (avatarPath != null) apiUser.Avatar = avatarPath;
+                    await _db.SaveChangesAsync(cancellationToken);
+                    await RefreshSignInAsync(apiUser.Id);
+                }
+                await NotifyAsync(uid, "Hồ sơ đã được cập nhật", "Thông tin cá nhân của bạn vừa được thay đổi.", "/nguoi-dung?tab=profile");
+            }
             return Redirect("/nguoi-dung?tab=profile");
         }
         catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
@@ -129,14 +148,36 @@ public class NguoiDungController : Controller
         user.SoDienThoai = soDienThoai;
         user.NgaySinh = ngaySinh;
         user.GioiTinh = gioiTinh;
+        if (avatarPath != null) user.Avatar = avatarPath;
         await _db.SaveChangesAsync();
+
+        await RefreshSignInAsync(user.Id);
+        await NotifyAsync(uid, "Hồ sơ đã được cập nhật", "Thông tin cá nhân của bạn vừa được thay đổi.", "/nguoi-dung?tab=profile");
 
         TempData["Success"] = "Đã cập nhật hồ sơ.";
         return Redirect("/nguoi-dung?tab=profile");
     }
 
+    // Lưu ảnh đại diện khách tự tải lên, trả về đường dẫn tương đối (null nếu không có file mới).
+    private async Task<string?> StoreAvatarAsync(IFormFile? avatar)
+    {
+        if (!UploadHelper.TryGetImageExtension(avatar, out var ext)) return null;
+
+        var uploadDir = Path.Combine(_env.WebRootPath, "uploads", "avatars");
+        Directory.CreateDirectory(uploadDir);
+        var fileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{Guid.NewGuid():N}{ext}";
+        await using (var stream = System.IO.File.Create(Path.Combine(uploadDir, fileName)))
+        {
+            await avatar!.CopyToAsync(stream);
+        }
+        return $"uploads/avatars/{fileName}";
+    }
+
+    // Cập nhật lại cookie đăng nhập để tên/avatar mới hiển thị ngay, không cần đăng nhập lại.
+    // Sau khi đổi mật khẩu cũng phải gọi: cookie mới mang "dấu" mật khẩu mới, còn phiên ở thiết bị khác bị đăng xuất.
+    private Task RefreshSignInAsync(long accountId) => AccountSession.SignInAsync(HttpContext, _db, accountId);
+
     [HttpPost("/nguoi-dung/mat-khau")]
-    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> UpdatePassword(
         string currentPassword,
         string password,
@@ -144,9 +185,11 @@ public class NguoiDungController : Controller
         CancellationToken cancellationToken)
     {
         var uid = CurrentUserId();
-        if (string.IsNullOrWhiteSpace(password) || password.Length < 8 || password != confirmPassword)
+        var passwordError = PasswordPolicy.Validate(password)
+            ?? (password != confirmPassword ? "Xác nhận mật khẩu mới không khớp." : null);
+        if (passwordError != null)
         {
-            TempData["Error"] = "Mật khẩu mới tối thiểu 8 ký tự và xác nhận phải khớp.";
+            TempData["Error"] = passwordError;
             return Redirect("/nguoi-dung?tab=security");
         }
 
@@ -157,6 +200,11 @@ public class NguoiDungController : Controller
             Response.Headers["X-User-Source"] = "ApiGateway";
             TempData[result.Success ? "Success" : "Error"] = result.Message
                 ?? (result.Success ? "Đã đổi mật khẩu." : "Không đổi được mật khẩu.");
+            if (result.Success)
+            {
+                await RefreshSignInAsync(uid);
+                await NotifyAsync(uid, "Mật khẩu đã được đổi", "Mật khẩu tài khoản của bạn vừa được thay đổi, các thiết bị khác đã bị đăng xuất. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.", "/nguoi-dung?tab=security");
+            }
             return Redirect("/nguoi-dung?tab=security");
         }
         catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
@@ -178,8 +226,38 @@ public class NguoiDungController : Controller
 
         user.MatKhau = BCrypt.Net.BCrypt.HashPassword(password);
         await _db.SaveChangesAsync();
+        await RefreshSignInAsync(user.Id);
+        await NotifyAsync(uid, "Mật khẩu đã được đổi", "Mật khẩu tài khoản của bạn vừa được thay đổi, các thiết bị khác đã bị đăng xuất. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.", "/nguoi-dung?tab=security");
         TempData["Success"] = "Đã đổi mật khẩu.";
         return Redirect("/nguoi-dung?tab=security");
+    }
+
+    // GET /thong-bao/{id} — mở 1 thông báo của khách hàng, đánh dấu đã đọc rồi chuyển tới trang liên quan
+    [HttpGet("/thong-bao/{id:long}")]
+    public async Task<IActionResult> ThongBaoOpen(long id)
+    {
+        var uid = CurrentUserId();
+        var item = await _db.ThongBaos.FirstOrDefaultAsync(x =>
+            x.Id == id && x.DoiTuong == "customer" && (x.TaiKhoanId == uid || x.TaiKhoanId == null));
+        if (item == null) return Redirect("/nguoi-dung");
+        if (!item.DaDoc)
+        {
+            item.DaDoc = true;
+            await _db.SaveChangesAsync();
+        }
+        return Redirect(string.IsNullOrWhiteSpace(item.Link) ? "/nguoi-dung" : item.Link);
+    }
+
+    // Tạo 1 thông báo cho chính khách hàng khi có hành động của họ tác động vào DB.
+    internal async Task NotifyAsync(long uid, string tieuDe, string noiDung, string? link, string? hinhAnh = null)
+    {
+        _db.ThongBaos.Add(new ThongBao
+        {
+            TaiKhoanId = uid, DoiTuong = "customer", Loai = "he_thong",
+            TieuDe = tieuDe, NoiDung = noiDung, HinhAnh = hinhAnh,
+            Link = link, DaDoc = false, CreatedAt = DateTime.Now,
+        });
+        await _db.SaveChangesAsync();
     }
 
     private long CurrentUserId() =>

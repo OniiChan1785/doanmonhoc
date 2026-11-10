@@ -5,6 +5,14 @@
 }
 <h1 class="admin-page-title">Quản lý mã giảm giá</h1>
 <p class="admin-page-sub">Tạo mã khuyến mãi và bật/tắt trạng thái áp dụng.</p>
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
 <form class="admin-panel mb-4" method="post" action="/admin/ma-giam-gia">
     <div class="admin-form-grid">
         <div class="admin-field"><label class="admin-field__label">Mã</label><input class="admin-field__input" name="maCode" required /></div>
@@ -22,14 +30,16 @@
 {
     <tr class="admin-table__row">
         <td><strong>@c.MaCode</strong></td>
-        <td>@c.Loai</td>
+        <td>@(c.Loai == "phan_tram" ? "Phần trăm" : "Số tiền")</td>
         <td>@(c.Loai == "phan_tram" ? c.GiaTri.ToString("0") + "%" : Vnd(c.GiaTri))</td>
         <td>@c.SoLanDaDung/@(c.SoLanSuDungToiDa?.ToString() ?? "∞")</td>
         <td>@(c.NgayBatDau?.ToString("dd/MM/yy") ?? "—") → @(c.NgayHetHan?.ToString("dd/MM/yy") ?? "—")</td>
         <td><span class="admin-badge @(c.TrangThai ? "admin-badge--done" : "admin-badge--cancel")">@(c.TrangThai ? "Bật" : "Tắt")</span></td>
-        <td class="d-flex gap-1">
-            <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/ma-giam-gia/@c.Id/sua">Sửa</a>
-            <form method="post" action="/admin/ma-giam-gia/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form>
+        <td>
+            <div class="d-flex flex-wrap gap-1">
+                <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/ma-giam-gia/@c.Id/sua">Sửa</a>
+                <form method="post" action="/admin/ma-giam-gia/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form>
+            </div>
         </td>
     </tr>
 }

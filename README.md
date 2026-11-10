@@ -54,6 +54,36 @@ docs/                          # Tài liệu hướng dẫn chạy
 
 Profile được lưu trong `YukiGamingStore.slnLaunch` và khởi động đủ WebMvc, ApiGateway cùng năm core service.
 
+## Cài trên máy mới
+
+Không sao chép thư mục `bin`, `obj` hoặc `.vs` giữa các máy. Các thư mục này chứa
+artifact và đường dẫn tuyệt đối của máy đã build. Hãy clone repository rồi để .NET
+tạo lại chúng:
+
+```powershell
+git clone <URL_REPOSITORY>
+cd doanmonhoc
+dotnet restore YukiGamingStore.sln --force
+dotnet build YukiGamingStore.sln --no-restore
+```
+
+Yêu cầu cài sẵn .NET 10 SDK, Visual Studio 2022 có workload **ASP.NET and web
+development**, SQL Server và SSMS. Các `appsettings.json` được commit chỉ chứa cấu
+hình localhost an toàn để chạy development. Cấu hình riêng từng máy đặt trong
+`appsettings.Development.local.json` hoặc User Secrets; các file local này không
+được đưa lên Git.
+
+Ví dụ cấu hình Gemini trên mỗi máy:
+
+```powershell
+dotnet user-secrets set "Gemini:ApiKey" "KEY_CUA_BAN" --project .\src\YukiGamingStore.WebMvc\YukiGamingStore.WebMvc.csproj
+```
+
+Không commit API key, OAuth secret, SMTP password hoặc connection string có mật
+khẩu. Nếu SQL Server không dùng `localhost`, tạo
+`src/YukiGamingStore.WebMvc/appsettings.Development.local.json` và các file local
+tương ứng cho service cần đổi connection string.
+
 ## Cổng chạy
 
 | Thành phần | Địa chỉ |

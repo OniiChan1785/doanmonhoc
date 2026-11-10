@@ -1,0 +1,74 @@
+@model List<PopupContent>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Chào mừng & mua sắm";
+    string Ten(string ma) => ma switch
+    {
+        "dang_nhap" => "Popup chào mừng (hiện sau khi đăng nhập)",
+        "dat_hang" => "Popup mua sắm (hiện sau khi đặt hàng thành công)",
+        _ => ma
+    };
+}
+<h1 class="admin-page-title">Chào mừng &amp; mua sắm</h1>
+<p class="admin-page-sub">Nội dung hai popup hiện trên trang khách hàng. Tắt "Hiển thị" nếu không muốn popup xuất hiện.</p>
+
+<div class="mb-3">
+    <a class="admin-btn admin-btn--ghost" href="/admin/banner"><i class="fa-solid fa-arrow-left"></i> Về quản lý banner</a>
+</div>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="popup-manage-grid">
+@foreach (var p in Model)
+{
+    <form class="admin-panel popup-card" method="post" action="/admin/popup/@p.Ma" enctype="multipart/form-data">
+        <div class="popup-card__title">@Ten(p.Ma) <span class="admin-badge @(p.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(p.IsActive ? "Đang hiện" : "Đang ẩn")</span></div>
+
+        <div class="popup-card__preview">
+            <img src="@Asset(p.HinhAnh)" alt="" class="popup-card__img">
+        </div>
+
+        <div class="popup-card__fields">
+            <div class="admin-field"><label class="admin-field__label">Nhãn nhỏ (có thể để trống)</label><input class="admin-field__input" name="nhan" value="@p.Nhan" maxlength="40" /></div>
+            <div class="admin-field"><label class="admin-field__label">Tiêu đề lớn</label><input class="admin-field__input" name="tieuDe" value="@p.TieuDe" maxlength="120" required /></div>
+            <div class="admin-field">
+                <label class="admin-field__label">Nội dung</label>
+                <textarea class="admin-field__input" name="noiDung" rows="3" maxlength="300">@p.NoiDung</textarea>
+                <div class="admin-table__muted mt-1">Bôi chữ muốn tô màu đỏ bằng cặp hai dấu sao, ví dụ <code>**Tarik**</code>. Nhấn Enter để xuống dòng.</div>
+            </div>
+            @if (p.Ma == PopupContent.DangNhap)
+            {
+                <div class="admin-field"><label class="admin-field__label">Chữ trên nút (bấm nút sẽ vào trang chủ)</label><input class="admin-field__input" name="nutChu" value="@p.NutChu" maxlength="60" /></div>
+            }
+            <div class="admin-field">
+                <label class="admin-field__label">Đổi hình nền (để trống nếu giữ ảnh cũ)</label>
+                <input type="file" class="admin-field__input" name="anh" accept="image/png,image/jpeg,image/webp,image/gif" />
+            </div>
+            <label class="d-flex align-items-center gap-2 mb-3">
+                <input type="checkbox" name="isActive" value="true" checked="@p.IsActive" />
+                <input type="hidden" name="isActive" value="false" />
+                Hiển thị popup này
+            </label>
+            <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Lưu popup</button>
+        </div>
+    </form>
+}
+</div>
+
+@section Styles {
+    <style>
+        .popup-manage-grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
+        .popup-card { display: grid; grid-template-columns: 320px 1fr; gap: 22px; align-items: start; }
+        .popup-card__title { grid-column: 1 / -1; font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+        .popup-card__preview { border-radius: 8px; overflow: hidden; }
+        .popup-card__img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; }
+        @@media (max-width: 760px) { .popup-card { grid-template-columns: 1fr; } }
+    </style>
+}

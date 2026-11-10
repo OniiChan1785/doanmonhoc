@@ -1,98 +1,115 @@
-@using YukiGamingStore.Controllers
+@model YukiGamingStore.Controllers.AdminController.DashboardModel
 @using System.Text.Json
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Dashboard";
-    var revenue = (List<AdminController.RevenuePoint>)ViewBag.DoanhThu7Ngay;
-    var orders = (List<DonHang>)ViewBag.DonMoi;
-    var statusCounts = (Dictionary<string, int>)ViewBag.TrangThaiCounts;
-    var statusOrder = new[] { "cho_xac_nhan", "dang_chuan_bi", "dang_giao", "da_giao", "da_huy" };
-    var statusLabels = statusOrder.Select(StatusText).ToList();
-    var statusData = statusOrder.Select(s => statusCounts.GetValueOrDefault(s, 0)).ToList();
+    var ranges = new (string Value, string Label)[] { ("7d", "7 ngày"), ("30d", "30 ngày"), ("90d", "90 ngày"), ("12m", "12 tháng") };
 }
-<h1 class="admin-page-title">Dashboard</h1>
-<p class="admin-page-sub">Tổng quan nhanh tình hình cửa hàng YUKI Gaming.</p>
+
+<div class="dash-head">
+    <div>
+        <h1 class="admin-page-title">Dashboard</h1>
+        <p class="admin-page-sub">
+            Tổng quan cửa hàng YUKI Gaming
+            <span class="dash-live" id="dashLive" title="Số liệu tự làm mới mỗi 30 giây">
+                <span class="dash-live__dot"></span> Tự cập nhật · <span id="dashUpdated">@Model.GeneratedAt.ToString("HH:mm:ss")</span>
+            </span>
+        </p>
+    </div>
+    <div class="dash-range" role="group" aria-label="Khoảng thời gian">
+        @foreach (var r in ranges)
+        {
+            <button type="button" class="dash-range__btn @(r.Value == Model.Range ? "is-active" : "")" data-range="@r.Value">@r.Label</button>
+        }
+    </div>
+</div>
 
 <div class="admin-stats">
-    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--green"><i class="fa-solid fa-coins"></i></span></div><div class="admin-stat__value">@Vnd((decimal)ViewBag.DoanhThu)</div><div class="admin-stat__label">Doanh thu đã giao</div></div>
-    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--cyan"><i class="fa-solid fa-box"></i></span></div><div class="admin-stat__value">@ViewBag.SoDon</div><div class="admin-stat__label">Đơn hàng</div></div>
-    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--amber"><i class="fa-solid fa-clock"></i></span></div><div class="admin-stat__value">@ViewBag.ChoXuLy</div><div class="admin-stat__label">Chờ xác nhận</div></div>
-    <div class="admin-card admin-stat"><div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--red"><i class="fa-solid fa-keyboard"></i></span></div><div class="admin-stat__value">@ViewBag.SoSanPham</div><div class="admin-stat__label">Sản phẩm</div></div>
+    <div class="admin-card admin-stat" data-kpi="revenue">
+        <div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--green"><i class="fa-solid fa-coins"></i></span><span class="dash-trend" data-trend></span></div>
+        <div class="admin-stat__value" data-value>@Vnd(Model.Revenue.Value)</div>
+        <div class="admin-stat__label">Doanh thu đơn đã giao</div>
+    </div>
+    <div class="admin-card admin-stat" data-kpi="orders">
+        <div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--cyan"><i class="fa-solid fa-box"></i></span><span class="dash-trend" data-trend></span></div>
+        <div class="admin-stat__value" data-value>@Model.Orders.Value</div>
+        <div class="admin-stat__label">Đơn hàng mới</div>
+    </div>
+    <div class="admin-card admin-stat" data-kpi="averageOrder">
+        <div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--amber"><i class="fa-solid fa-receipt"></i></span><span class="dash-trend" data-trend></span></div>
+        <div class="admin-stat__value" data-value>@Vnd(Model.AverageOrder.Value)</div>
+        <div class="admin-stat__label">Giá trị trung bình / đơn đã giao</div>
+    </div>
+    <div class="admin-card admin-stat" data-kpi="newCustomers">
+        <div class="admin-stat__top"><span class="admin-stat__icon admin-stat__icon--red"><i class="fa-solid fa-user-plus"></i></span><span class="dash-trend" data-trend></span></div>
+        <div class="admin-stat__value" data-value>@Model.NewCustomers.Value</div>
+        <div class="admin-stat__label">Khách hàng mới</div>
+    </div>
 </div>
 
-<div class="admin-grid-2 mt-4">
+<div class="dash-todo">
+    <a class="dash-todo__item" data-todo="pendingOrders" href="/admin/don-hang?status=cho_xac_nhan">
+        <i class="fa-solid fa-hourglass-half"></i><span class="dash-todo__count">@Model.Todo.PendingOrders</span><span class="dash-todo__label">Đơn chờ xác nhận</span>
+    </a>
+    <a class="dash-todo__item" data-todo="pendingRefunds" href="/admin/hoan-tra?status=cho_duyet">
+        <i class="fa-solid fa-rotate-left"></i><span class="dash-todo__count">@Model.Todo.PendingRefunds</span><span class="dash-todo__label">Yêu cầu hoàn trả chờ duyệt</span>
+    </a>
+    <a class="dash-todo__item" data-todo="unhandledContacts" href="/admin/lien-he">
+        <i class="fa-solid fa-envelope-open-text"></i><span class="dash-todo__count">@Model.Todo.UnhandledContacts</span><span class="dash-todo__label">Liên hệ chưa xử lý</span>
+    </a>
+    <a class="dash-todo__item" data-todo="lowStock" href="/admin/nhap-hang/tao?sap-het=1" title="Tạo phiếu nhập điền sẵn các sản phẩm sắp hết">
+        <i class="fa-solid fa-triangle-exclamation"></i><span class="dash-todo__count">@Model.Todo.LowStock</span><span class="dash-todo__label">Sản phẩm sắp hết (≤ 5) · Nhập hàng</span>
+    </a>
+</div>
+
+<div class="admin-grid-2 dash-grid">
     <section class="admin-panel">
-        <div class="admin-panel__head"><h2 class="admin-panel__title">Doanh thu 7 ngày</h2></div>
-        <canvas id="revenueChart" height="220"></canvas>
+        <div class="admin-panel__head">
+            <h2 class="admin-panel__title">Doanh thu &amp; đơn hàng</h2>
+            <span class="dash-muted" id="dashRangeNote"></span>
+        </div>
+        <div class="dash-chart">
+            <canvas id="trendChart"></canvas>
+            <div class="dash-empty" id="trendEmpty" hidden>
+                <i class="fa-regular fa-chart-bar"></i>
+                <p>Chưa có đơn hàng nào trong khoảng này.</p>
+                <small>Thử chọn 90 ngày hoặc 12 tháng để xem thêm.</small>
+            </div>
+        </div>
     </section>
     <section class="admin-panel">
-        <div class="admin-panel__head"><h2 class="admin-panel__title">Tỉ lệ trạng thái đơn hàng</h2></div>
-        <canvas id="statusChart" height="220"></canvas>
+        <div class="admin-panel__head">
+            <h2 class="admin-panel__title">Trạng thái đơn hàng</h2>
+            <span class="dash-muted">Bấm để lọc</span>
+        </div>
+        <div class="dash-chart dash-chart--donut"><canvas id="statusChart"></canvas></div>
     </section>
 </div>
 
-<div class="admin-table-wrap mt-4">
-    <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Đơn mới nhất</h2><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang">Xem tất cả</a></div>
-    <table class="admin-table">
-        <thead><tr><th>Mã đơn</th><th>Khách</th><th>Tổng</th><th>Trạng thái</th></tr></thead>
-        <tbody>
-        @foreach (var item in orders)
-        {
-            <tr class="admin-table__row"><td><a href="/admin/don-hang/@item.Id" class="admin-table__edit-link">@item.MaDonHang</a></td><td>@(item.TaiKhoan?.HoTen ?? item.TenNguoiNhan)</td><td class="admin-table__price">@Vnd(item.TongTien)</td><td><span class="admin-badge">@StatusText(item.TrangThaiDonHang)</span></td></tr>
-        }
-        </tbody>
-    </table>
+<div class="admin-grid-2 dash-grid">
+    <section class="admin-table-wrap">
+        <div class="admin-table-wrap__head"><h2 class="admin-panel__title">Đơn mới nhất</h2><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang">Xem tất cả</a></div>
+        <table class="admin-table">
+            <thead><tr><th>Mã đơn</th><th>Khách</th><th>Thời gian</th><th>Tổng</th><th>Trạng thái</th></tr></thead>
+            <tbody id="recentOrders"></tbody>
+        </table>
+    </section>
+    <section class="admin-panel">
+        <div class="admin-panel__head">
+            <h2 class="admin-panel__title">Bán chạy trong kỳ</h2>
+            <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/san-pham">Sản phẩm</a>
+        </div>
+        <ol class="dash-top" id="topProducts"></ol>
+    </section>
 </div>
+
+<p class="dash-muted dash-foot" id="dashTotals"></p>
+<div class="dash-toast" id="dashToast" role="status" aria-live="polite" hidden></div>
+
+@* JsonSerializer mặc định mã hóa < > & thành <..., nên tên khách/sản phẩm không thể đóng thẻ script. *@
+<script type="application/json" id="dashboardData">@Html.Raw(JsonSerializer.Serialize(Model, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
 
 @section Scripts {
 <script src="~/assets/js/chart.umd.min.js"></script>
-<script>
-(function () {
-    var revenueLabels = @Html.Raw(JsonSerializer.Serialize(revenue.Select(r => r.Label)));
-    var revenueData = @Html.Raw(JsonSerializer.Serialize(revenue.Select(r => r.Amount)));
-    var gridColor = 'rgba(255,255,255,.08)';
-    var textColor = getComputedStyle(document.body).getPropertyValue('--text-muted') || '#8b92a5';
-
-    new Chart(document.getElementById('revenueChart'), {
-        type: 'line',
-        data: {
-            labels: revenueLabels,
-            datasets: [{
-                label: 'Doanh thu',
-                data: revenueData,
-                borderColor: '#ff003c',
-                backgroundColor: 'rgba(255,0,60,.15)',
-                tension: .35,
-                fill: true,
-                pointRadius: 4,
-                pointBackgroundColor: '#ff003c'
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: { legend: { display: false } },
-            scales: {
-                x: { grid: { color: gridColor }, ticks: { color: textColor } },
-                y: { grid: { color: gridColor }, ticks: { color: textColor, callback: function (v) { return v.toLocaleString('vi-VN') + 'đ'; } } }
-            }
-        }
-    });
-
-    new Chart(document.getElementById('statusChart'), {
-        type: 'doughnut',
-        data: {
-            labels: @Html.Raw(JsonSerializer.Serialize(statusLabels)),
-            datasets: [{
-                data: @Html.Raw(JsonSerializer.Serialize(statusData)),
-                backgroundColor: ['#ffb703', '#00ffff', '#7b61ff', '#39ff14', '#ff003c'],
-                borderWidth: 0
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: { legend: { position: 'bottom', labels: { color: textColor } } }
-        }
-    });
-})();
-</script>
+<script src="~/assets/js/admin-dashboard.js"></script>
 }

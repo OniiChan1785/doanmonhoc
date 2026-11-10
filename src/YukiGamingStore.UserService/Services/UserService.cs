@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.UserService.Data;
 using YukiGamingStore.UserService.DTOs;
@@ -128,27 +130,38 @@ public sealed class UserService(
         ForgotPasswordRequest request,
         CancellationToken cancellationToken)
     {
-        const string genericMessage = "Nếu email đã đăng ký, mã OTP đã được gửi tới hộp thư của bạn.";
         var email = request.Email?.Trim();
         if (string.IsNullOrWhiteSpace(email))
             return Failure("Vui lòng nhập email.", "email");
 
         var user = await db.TaiKhoans.FirstOrDefaultAsync(
-            item => item.Email == email && item.DeletedAt == null && item.IsActive,
+            item => item.Email == email && item.DeletedAt == null,
             cancellationToken);
-        // Không tiết lộ email có tồn tại hay không: luôn trả về thông báo chung.
         if (user is null)
-            return new UserOperationResult(true, genericMessage, null, null);
+            return Failure("Email này chưa được đăng ký tài khoản.", "email");
+        if (!user.IsActive)
+            return Failure("Tài khoản này đã bị khóa. Vui lòng liên hệ hỗ trợ.", "email");
 
-        var otp = Random.Shared.Next(100000, 999999).ToString();
         var now = DateTime.Now;
-        db.PasswordResetTokens.Add(new PasswordResetToken
+        var last = await db.PasswordResetTokens
+            .Where(item => item.TaiKhoanId == user.Id)
+            .OrderByDescending(item => item.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (last is not null && (now - last.CreatedAt).TotalSeconds < OtpResendSeconds)
+        {
+            var wait = OtpResendSeconds - (int)(now - last.CreatedAt).TotalSeconds;
+            return Failure($"Mã vừa được gửi. Vui lòng đợi {wait} giây rồi yêu cầu gửi lại.", "email");
+        }
+
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var token = new PasswordResetToken
         {
             TaiKhoanId = user.Id,
             Token = otp,
             ExpiresAt = now.AddMinutes(10),
             CreatedAt = now
-        });
+        };
+        db.PasswordResetTokens.Add(token);
         await db.SaveChangesAsync(cancellationToken);
 
         try
@@ -157,20 +170,28 @@ public sealed class UserService(
                 user.Email,
                 "Mã OTP đặt lại mật khẩu YukiGamingStore",
                 $"""
-                <p>Xin chào {user.HoTen},</p>
+                <p>Xin chào {WebUtility.HtmlEncode(user.HoTen)},</p>
                 <p>Mã OTP đặt lại mật khẩu của bạn là:</p>
                 <p style="font-size:28px;font-weight:bold;letter-spacing:4px;">{otp}</p>
-                <p>Mã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu đổi mật khẩu, hãy bỏ qua email này.</p>
+                <p>Mã có hiệu lực trong 10 phút và chỉ được nhập sai tối đa 5 lần. Nếu bạn không yêu cầu đổi mật khẩu, hãy bỏ qua email này.</p>
                 """,
                 cancellationToken);
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Could not send OTP email to {Email}.", user.Email);
+            db.PasswordResetTokens.Remove(token);
+            await db.SaveChangesAsync(cancellationToken);
+            return Failure("Không gửi được email OTP: máy chủ email chưa được cấu hình đúng hoặc từ chối đăng nhập. Vui lòng liên hệ quản trị viên.", "email");
         }
 
-        return new UserOperationResult(true, genericMessage, null, null);
+        var at = user.Email.IndexOf('@');
+        var masked = at > 0 ? user.Email[..Math.Min(2, at)] + "***" + user.Email[at..] : user.Email;
+        return new UserOperationResult(true, $"Đã gửi mã OTP tới {masked}. Mã có hiệu lực 10 phút, nhớ kiểm tra cả thư mục Spam.", null, null);
     }
+
+    private const int MaxOtpAttempts = 5;
+    private const int OtpResendSeconds = 60;
 
     public async Task<UserOperationResult> ResetPasswordAsync(
         ResetPasswordRequest request,
@@ -191,12 +212,29 @@ public sealed class UserService(
             return Failure("Mã OTP không đúng hoặc đã hết hạn.", "otp");
 
         var now = DateTime.Now;
-        var resetToken = await db.PasswordResetTokens.FirstOrDefaultAsync(
-            item => item.TaiKhoanId == user.Id && item.Token == request.Otp
-                && item.UsedAt == null && item.ExpiresAt > now,
-            cancellationToken);
-        if (resetToken is null)
-            return Failure("Mã OTP không đúng hoặc đã hết hạn.", "otp");
+        var active = await db.PasswordResetTokens
+            .Where(item => item.TaiKhoanId == user.Id && item.UsedAt == null && item.ExpiresAt > now)
+            .OrderByDescending(item => item.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is null)
+            return Failure("Mã OTP đã hết hạn hoặc chưa được yêu cầu. Hãy bấm gửi lại mã.", "otp");
+
+        if (active.Token != request.Otp.Trim())
+        {
+            active.Attempts++;
+            string message;
+            if (active.Attempts >= MaxOtpAttempts)
+            {
+                active.UsedAt = now;
+                message = $"Bạn đã nhập sai {MaxOtpAttempts} lần, mã này đã bị hủy. Hãy gửi lại mã mới.";
+            }
+            else
+            {
+                message = $"Mã OTP không đúng. Bạn còn {MaxOtpAttempts - active.Attempts} lần thử.";
+            }
+            await db.SaveChangesAsync(cancellationToken);
+            return Failure(message, "otp");
+        }
 
         user.MatKhau = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
 

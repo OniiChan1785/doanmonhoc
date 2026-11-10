@@ -26,11 +26,15 @@ public class YukiDbContext : DbContext
     public DbSet<ChiTietDonHang> ChiTietDonHangs => Set<ChiTietDonHang>();
     public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
     public DbSet<Banner> Banners => Set<Banner>();
+    public DbSet<PopupContent> PopupContents => Set<PopupContent>();
     public DbSet<Setup> Setups => Set<Setup>();
     public DbSet<NhaPhanPhoi> NhaPhanPhois => Set<NhaPhanPhoi>();
+    public DbSet<PhieuNhap> PhieuNhaps => Set<PhieuNhap>();
+    public DbSet<ChiTietPhieuNhap> ChiTietPhieuNhaps => Set<ChiTietPhieuNhap>();
     public DbSet<LienHe> LienHes => Set<LienHe>();
     public DbSet<ThongBao> ThongBaos => Set<ThongBao>();
     public DbSet<LichSuDiem> LichSuDiems => Set<LichSuDiem>();
+    public DbSet<YeuCauHoanTra> YeuCauHoanTras => Set<YeuCauHoanTra>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {

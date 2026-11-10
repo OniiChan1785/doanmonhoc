@@ -12,7 +12,21 @@
     <div class="alert alert-danger">@ViewBag.Error</div>
 }
 
-<form class="admin-panel mb-4" method="post" action="@ViewBag.FormAction">
+<form class="admin-panel mb-4" method="post" action="@ViewBag.FormAction" enctype="multipart/form-data">
+    <div class="d-flex align-items-center gap-3 mb-3">
+        @if (!string.IsNullOrWhiteSpace(Model.Avatar))
+        {
+            <img src="@Asset(Model.Avatar)" alt="" data-avatar-preview style="width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0">
+        }
+        else
+        {
+            <span data-avatar-preview-ph style="width:72px;height:72px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:1.4rem;background:var(--admin-line,#2a2d36);flex-shrink:0">@(string.IsNullOrWhiteSpace(Model.HoTen) ? "?" : Model.HoTen.Substring(0, 1).ToUpper())</span>
+        }
+        <div class="admin-field" style="flex:1">
+            <label class="admin-field__label">Ảnh đại diện (JPG, PNG, WEBP, GIF; để trống nếu giữ ảnh cũ)</label>
+            <input type="file" class="admin-field__input" name="anh" accept="image/png,image/jpeg,image/webp,image/gif" data-avatar-file />
+        </div>
+    </div>
     <div class="admin-form-grid">
         <div class="admin-field"><label class="admin-field__label">Họ tên</label><input class="admin-field__input" name="hoTen" value="@Model.HoTen" required /></div>
         <div class="admin-field"><label class="admin-field__label">Email</label><input class="admin-field__input" type="email" name="email" value="@Model.Email" required /></div>
@@ -31,13 +45,32 @@
         </div>
         @if (isEdit)
         {
-            <div class="admin-field"><label class="admin-field__label">Mật khẩu mới (để trống nếu không đổi)</label><input class="admin-field__input" type="password" name="matKhauMoi" placeholder="Tối thiểu 8 ký tự" /></div>
+            <div class="admin-field"><label class="admin-field__label">Mật khẩu mới (để trống nếu không đổi)</label><input class="admin-field__input" type="password" name="matKhauMoi" placeholder="@YukiGamingStore.Helpers.PasswordPolicy.Hint" /></div>
         }
         else
         {
-            <div class="admin-field"><label class="admin-field__label">Mật khẩu</label><input class="admin-field__input" type="password" name="matKhau" placeholder="Tối thiểu 8 ký tự" required /></div>
+            <div class="admin-field"><label class="admin-field__label">Mật khẩu</label><input class="admin-field__input" type="password" name="matKhau" placeholder="@YukiGamingStore.Helpers.PasswordPolicy.Hint" required /></div>
         }
     </div>
     <button class="admin-btn admin-btn--primary">@(isEdit ? "Lưu thay đổi" : "Tạo tài khoản")</button>
     <a class="admin-btn admin-btn--ghost" href="/admin/tai-khoan">Hủy</a>
 </form>
+
+@section Scripts {
+    <script>
+        (function () {
+            var file = document.querySelector('[data-avatar-file]');
+            if (!file) return;
+            file.addEventListener('change', function () {
+                if (!file.files[0]) return;
+                var url = URL.createObjectURL(file.files[0]);
+                var old = document.querySelector('[data-avatar-preview], [data-avatar-preview-ph]');
+                if (!old) return;
+                var img = document.createElement('img');
+                img.src = url; img.alt = ''; img.setAttribute('data-avatar-preview', '');
+                img.style.cssText = 'width:72px;height:72px;border-radius:50%;object-fit:cover;flex-shrink:0';
+                old.replaceWith(img);
+            });
+        })();
+    </script>
+}

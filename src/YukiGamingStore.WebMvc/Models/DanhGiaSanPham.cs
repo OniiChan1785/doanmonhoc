@@ -17,6 +17,7 @@ public class DanhGiaSanPham
     public bool IsVerifiedPurchase { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime NgayTao { get; set; }
+    public DateTime? NgayCapNhat { get; set; }
     public SanPham? SanPham { get; set; }
     public TaiKhoan? TaiKhoan { get; set; }
 }

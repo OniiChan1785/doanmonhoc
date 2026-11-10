@@ -49,12 +49,16 @@ public static class CartHelper
             : 0;
     }
 
+    public const long ExpressShippingFee = 40000;
+
+    public static long StandardShippingFee(decimal tamTinh) => (tamTinh == 0 || tamTinh >= 500000) ? 0 : 30000;
+
     // Trả về object tổng tiền theo đúng hợp đồng JS: tam_tinh, phi_ship, giam_gia, tong_tien
     public static object Totals(ISession session, List<CartItem>? items = null)
     {
         items ??= GetCart(session);
         decimal tamTinh = items.Sum(i => i.ThanhTien);
-        decimal phiShip = (tamTinh == 0 || tamTinh >= 500000) ? 0 : 30000;
+        decimal phiShip = StandardShippingFee(tamTinh);
 
         decimal giamGia = 0;
         var d = session.GetString(DiscountKey);

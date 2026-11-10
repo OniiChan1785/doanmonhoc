@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="csrf-token" content="">
+    <partial name="_CsrfToken" />
     <title>@(ViewData["Title"] ?? "YUKI Gaming Store - Đỉnh Cao Trải Nghiệm")</title>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
     <link rel="stylesheet" href="~/assets/css/style.css">
     <link rel="stylesheet" href="~/assets/css/custom.css">
+    <link rel="stylesheet" href="~/assets/css/chat-widget.css">
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body class="dark-theme">
@@ -104,13 +105,92 @@
     <script src="https://unpkg.com/aos@@2.3.1/dist/aos.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@@tsparticles/slim@@3/tsparticles.slim.bundle.min.js"></script>
     <script src="~/assets/js/script.js"></script>
+    @* Ngăn kéo giỏ hàng: nạp dữ liệu thật từ server + thêm nhanh vào giỏ (nút "Chọn nhanh") *@
+    <script>
+        (function () {
+            function formatVnd(n) { return Number(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+
+            function refreshCartDrawer() {
+                return fetch('/gio-hang/drawer', { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+                    .then(function (r) {
+                        var count = r.headers.get('X-Cart-Count') || '0';
+                        var subtotal = r.headers.get('X-Cart-Subtotal') || '0';
+                        return r.text().then(function (html) { return { html: html, count: count, subtotal: subtotal }; });
+                    })
+                    .then(function (res) {
+                        var list = document.getElementById('cartList');
+                        if (list) list.innerHTML = res.html;
+                        document.querySelectorAll('#cartBadge, #cartCount').forEach(function (b) {
+                            b.textContent = res.count;
+                            if (b.id === 'cartBadge') b.style.display = (parseInt(res.count) > 0) ? '' : 'none';
+                        });
+                        var sub = document.getElementById('cartSubtotal');
+                        if (sub) sub.textContent = formatVnd(res.subtotal) + 'đ';
+                    })
+                    .catch(function () {});
+            }
+            window.refreshCartDrawer = refreshCartDrawer;
+
+            function openDrawer() {
+                var d = document.getElementById('cartDrawer');
+                if (!d) return;
+                d.classList.add('is-open'); d.setAttribute('aria-hidden', 'false'); document.body.classList.add('is-locked');
+            }
+
+            // Đồng bộ nội dung ngăn kéo ngay khi tải trang
+            document.addEventListener('DOMContentLoaded', refreshCartDrawer);
+
+            // Tăng/giảm số lượng + xóa trong ngăn kéo: gọi API thật, rồi nạp lại cho khớp server
+            document.addEventListener('click', function (e) {
+                var row = e.target.closest('.cart-item');
+                if (!row || !document.getElementById('cartList') || !document.getElementById('cartList').contains(row)) return;
+                var id = row.dataset.itemId;
+
+                if (e.target.closest('[data-drawer-plus]') || e.target.closest('[data-drawer-minus]')) {
+                    var input = row.querySelector('.qty-input input');
+                    var q = (parseInt(input.value) || 1) + (e.target.closest('[data-drawer-plus]') ? 1 : -1);
+                    if (q < 1) return;
+                    fetch('/gio-hang/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin', body: JSON.stringify({ so_luong: q }) })
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) { if (res.success) refreshCartDrawer(); });
+                    return;
+                }
+                if (e.target.closest('[data-drawer-remove]')) {
+                    fetch('/gio-hang/' + id, { method: 'DELETE', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) { if (res.success) refreshCartDrawer(); });
+                }
+            });
+
+            // Nút "Chọn nhanh" trên mọi thẻ sản phẩm (trang chủ, danh sách...) — thêm thẳng vào giỏ
+            document.addEventListener('click', function (e) {
+                var btn = e.target.closest('.p-card__quick[data-product-id]');
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (btn.disabled) return;
+                var productId = parseInt(btn.dataset.productId);
+                btn.disabled = true;
+                fetch('/gio-hang', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin', body: JSON.stringify({ san_pham_id: productId, so_luong: 1 }) })
+                    .then(function (r) { return r.json(); })
+                    .then(function (res) {
+                        btn.disabled = false;
+                        if (!res || !res.success) { alert((res && res.message) || 'Không thêm được sản phẩm'); return; }
+                        refreshCartDrawer().then(function () { setTimeout(openDrawer, 150); });
+                    })
+                    .catch(function () { btn.disabled = false; alert('Có lỗi khi thêm vào giỏ, vui lòng thử lại.'); });
+            });
+        })();
+    </script>
     <script>
         (function () {
             var menu = document.getElementById('userMenu');
             if (!menu) return;
             var trigger = menu.querySelector('.user-menu__trigger');
             if (trigger) trigger.addEventListener('click', function (e) { e.stopPropagation(); menu.classList.toggle('is-open'); });
-            document.addEventListener('click', function (e) { if (!menu.contains(e.target)) menu.classList.remove('is-open'); });
+            document.addEventListener('click', function (e) { if (e.isTrusted && !menu.contains(e.target)) menu.classList.remove('is-open'); });
             document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.classList.remove('is-open'); });
         })();
     </script>
@@ -121,7 +201,7 @@
             if (!nm) return;
             var trig = nm.querySelector('.notif-menu__trigger');
             if (trig) trig.addEventListener('click', function (e) { e.stopPropagation(); nm.classList.toggle('is-open'); });
-            document.addEventListener('click', function (e) { if (!nm.contains(e.target)) nm.classList.remove('is-open'); });
+            document.addEventListener('click', function (e) { if (e.isTrusted && !nm.contains(e.target)) nm.classList.remove('is-open'); });
             document.addEventListener('keydown', function (e) { if (e.key === 'Escape') nm.classList.remove('is-open'); });
         })();
     </script>
@@ -140,6 +220,9 @@
             });
         })();
     </script>
+
+    <partial name="_ChatWidget" />
+    <script src="~/assets/js/chat-widget.js"></script>
 
     @await RenderSectionAsync("Scripts", required: false)
 </body>

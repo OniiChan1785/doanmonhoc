@@ -1,0 +1,64 @@
+@model NhaPhanPhoi
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = (string)ViewBag.FormTitle;
+    var isEdit = Model.Id > 0;
+}
+<h1 class="admin-page-title">@ViewBag.FormTitle</h1>
+<p class="admin-page-sub"><a href="/admin/nha-phan-phoi" class="admin-table__muted">Nhà phân phối</a> / @(isEdit ? Model.Ten : "Thêm mới")</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="@ViewBag.FormAction" enctype="multipart/form-data">
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Tên nhà phân phối *</label><input class="admin-field__input" name="Ten" value="@Model.Ten" maxlength="200" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Quốc gia</label><input class="admin-field__input" name="QuocGia" value="@Model.QuocGia" /></div>
+        <div class="admin-field"><label class="admin-field__label">Email liên hệ</label><input class="admin-field__input" type="email" name="Email" value="@Model.Email" /></div>
+        <div class="admin-field"><label class="admin-field__label">Số điện thoại</label><input class="admin-field__input" name="Sdt" value="@Model.Sdt" /></div>
+        <div class="admin-field"><label class="admin-field__label">Website (bấm logo ở trang chủ sẽ mở trang này)</label><input class="admin-field__input" type="url" name="Website" value="@Model.Website" placeholder="https://..." /></div>
+        <div class="admin-field">
+            <label class="admin-field__label">Trạng thái hợp tác</label>
+            <select class="admin-field__select" name="TrangThai">
+                <option value="active" selected="@(Model.TrangThai == "active")">Đang hợp tác</option>
+                <option value="paused" selected="@(Model.TrangThai == "paused")">Tạm ngưng</option>
+                <option value="ended" selected="@(Model.TrangThai == "ended")">Kết thúc</option>
+            </select>
+        </div>
+        <div class="admin-field"><label class="admin-field__label">Hợp đồng đến ngày</label><input class="admin-field__input" type="date" name="HopDongDen" value="@Model.HopDongDen?.ToString("yyyy-MM-dd")" /></div>
+        <div class="admin-field"><label class="admin-field__label">Thứ tự trên trang chủ (nhỏ đứng trước)</label><input class="admin-field__input" type="number" name="ThuTu" value="@Model.ThuTu" min="0" max="999" /></div>
+    </div>
+
+    <div class="admin-field"><label class="admin-field__label">Ghi chú</label><input class="admin-field__input" name="GhiChu" value="@Model.GhiChu" /></div>
+
+    <div class="admin-field mb-3">
+        <label class="admin-field__label">Logo</label>
+        <div class="mb-2">
+            <img id="logoPreview" src="@(string.IsNullOrWhiteSpace(Model.Logo) ? "" : Asset(Model.Logo))" alt="" style="max-width:220px;max-height:80px;object-fit:contain;background:#fff;border-radius:8px;padding:6px;@(string.IsNullOrWhiteSpace(Model.Logo) ? "display:none" : "")">
+        </div>
+        <input type="file" class="admin-field__input" name="logoFile" id="logoFile" accept="image/png,image/jpeg,image/webp,image/gif" />
+        <small class="admin-table__muted">@(string.IsNullOrWhiteSpace(Model.Logo) ? "Bắt buộc nếu muốn hiện ở trang chủ." : "Để trống nếu giữ logo hiện tại.") Nên dùng ảnh nền trắng, khoảng 240×80px.</small>
+    </div>
+
+    <label class="d-flex align-items-center gap-2 mb-3">
+        <input type="checkbox" name="HienTrangChu" value="true" checked="@Model.HienTrangChu" />
+        Hiện logo ở mục "Các hãng hợp tác" trên trang chủ
+    </label>
+
+    <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> @(isEdit ? "Cập nhật" : "Lưu nhà phân phối")</button>
+    <a class="admin-btn admin-btn--ghost" href="/admin/nha-phan-phoi">Hủy</a>
+</form>
+
+@section Scripts {
+    <script>
+        document.getElementById('logoFile').addEventListener('change', function (e) {
+            var file = e.target.files && e.target.files[0];
+            var preview = document.getElementById('logoPreview');
+            if (!file) return;
+            preview.src = URL.createObjectURL(file);
+            preview.style.display = '';
+        });
+    </script>
+}

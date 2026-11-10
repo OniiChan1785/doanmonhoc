@@ -1,0 +1,76 @@
+@model List<YeuCauHoanTra>
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Hoàn tiền / Hoàn hàng";
+    string curStatus = ViewBag.Status ?? "";
+    string TrangThaiText(string t) => t switch { "da_duyet" => "Đã duyệt", "tu_choi" => "Đã từ chối", _ => "Chờ duyệt" };
+    string TrangThaiCls(string t) => t switch { "da_duyet" => "admin-badge--done", "tu_choi" => "admin-badge--cancel", _ => "admin-badge--pending" };
+    var filters = new (string key, string label)[] { ("", "Tất cả"), ("cho_duyet", "Chờ duyệt"), ("da_duyet", "Đã duyệt"), ("tu_choi", "Đã từ chối") };
+}
+<h1 class="admin-page-title">Hoàn tiền / Hoàn hàng</h1>
+<p class="admin-page-sub">Yêu cầu hoàn tiền/hoàn hàng khách gửi trên đơn đã giao. Duyệt sẽ tự hoàn hàng vào kho và chuyển đơn sang "Đã hoàn tiền".</p>
+
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
+}
+@if (TempData["AdminError"] != null)
+{
+    <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+
+<div class="admin-panel mb-3 d-flex gap-2 flex-wrap">
+    @foreach (var f in filters)
+    {
+        <a class="admin-btn admin-btn--sm @(curStatus == f.key ? "admin-btn--primary" : "admin-btn--ghost")" href="/admin/hoan-tra?status=@f.key">@f.label</a>
+    }
+</div>
+
+<div class="admin-table-wrap">
+    <table class="admin-table">
+        <thead><tr><th>Đơn hàng</th><th>Khách</th><th>Lý do</th><th>Số tiền hoàn</th><th>Ngày gửi</th><th>Trạng thái</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var yc in Model)
+        {
+            <tr class="admin-table__row">
+                <td><a class="admin-table__edit-link" href="/admin/don-hang/@yc.DonHang?.Id">@(yc.DonHang?.MaDonHang ?? "—")</a></td>
+                <td>@(yc.TaiKhoan?.HoTen ?? "—")</td>
+                <td style="max-width:260px">@yc.LyDo</td>
+                <td class="admin-table__price">@Vnd(yc.SoTienHoan)</td>
+                <td>@yc.CreatedAt.ToString("dd/MM/yyyy HH:mm")</td>
+                <td>
+                    <span class="admin-badge @TrangThaiCls(yc.TrangThai)">@TrangThaiText(yc.TrangThai)</span>
+                    @if (yc.TrangThai == "tu_choi" && !string.IsNullOrWhiteSpace(yc.GhiChuAdmin))
+                    {
+                        <div class="admin-table__muted mt-1">@yc.GhiChuAdmin</div>
+                    }
+                </td>
+                <td>
+                    @if (yc.TrangThai == "cho_duyet")
+                    {
+                        <div class="d-flex flex-wrap gap-1 align-items-start">
+                            <form method="post" action="/admin/hoan-tra/@yc.Id/duyet" onsubmit="return confirm('Duyệt yêu cầu này? Hàng sẽ được cộng lại vào kho.');">
+                                <button class="admin-btn admin-btn--sm admin-btn--primary">Duyệt</button>
+                            </form>
+                            <form method="post" action="/admin/hoan-tra/@yc.Id/tu-choi" class="d-flex gap-1" onsubmit="return this.querySelector('[name=ghiChu]').value.trim() !== '';">
+                                <input class="admin-field__input admin-field__input--sm" name="ghiChu" placeholder="Lý do từ chối" style="min-width:150px" />
+                                <button class="admin-btn admin-btn--sm admin-btn--ghost">Từ chối</button>
+                            </form>
+                        </div>
+                    }
+                </td>
+            </tr>
+        }
+        @if (Model.Count == 0)
+        {
+            <tr><td colspan="7" class="admin-table__muted text-center py-4">Chưa có yêu cầu nào.</td></tr>
+        }
+        </tbody>
+    </table>
+</div>
+
+@section Styles {
+    <style>
+        .admin-field__input--sm { padding: 6px 10px; font-size: 13px; }
+    </style>
+}

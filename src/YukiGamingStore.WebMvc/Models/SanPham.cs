@@ -23,6 +23,7 @@ public class SanPham
     public int SoLuongDanhGia { get; set; }
     public bool IsHot { get; set; }
     public bool IsSale { get; set; }
+    public string? Tag { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime? NgayTao { get; set; }
     public DateTime? NgayCapNhat { get; set; }

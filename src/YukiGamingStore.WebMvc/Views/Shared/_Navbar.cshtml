@@ -1,10 +1,26 @@
-﻿@{
+﻿@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject YukiDbContext Db
+@{
     var path = (Context.Request.Path.Value ?? "/").ToLower();
     string Active(string p) => (p == "/" ? path == "/" : path.StartsWith(p)) ? "navbar__link--active" : "";
     var isAuth = User.Identity?.IsAuthenticated == true;
     var hoTen = User.Identity?.Name ?? "U";
     var uInitial = string.IsNullOrEmpty(hoTen) ? "U" : hoTen.Substring(0, 1).ToUpper();
     var isAdmin = User.IsInRole("admin");
+    var userAvatar = User.FindFirstValue("avatar");
+
+    var unreadNotifCount = 0;
+    var recentNotifs = new List<ThongBao>();
+    if (isAuth)
+    {
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        unreadNotifCount = await Db.ThongBaos.CountAsync(x =>
+            x.DoiTuong == "customer" && !x.DaDoc && (x.TaiKhoanId == uid || x.TaiKhoanId == null));
+        recentNotifs = await Db.ThongBaos.Where(x =>
+            x.DoiTuong == "customer" && (x.TaiKhoanId == uid || x.TaiKhoanId == null))
+            .OrderByDescending(x => x.CreatedAt).Take(8).ToListAsync();
+    }
 }
 @* Thanh điều hướng chính và trình đơn người dùng *@
 <nav class="navbar" id="mainNav">
@@ -35,12 +51,36 @@
                 <div class="notif-menu" id="notifMenu">
                     <button type="button" class="navbar__icon-btn navbar__icon-btn--btn notif-menu__trigger" aria-label="Thông báo">
                         <i class="fa-solid fa-bell"></i>
-                        <span class="navbar__badge" id="notifBadge">0</span>
+                        <span class="navbar__badge" id="notifBadge" style="@(unreadNotifCount > 0 ? "" : "display:none")">@(unreadNotifCount > 9 ? "9+" : unreadNotifCount.ToString())</span>
                     </button>
                     <div class="notif-menu__panel">
                         <div class="notif-menu__head">Thông báo</div>
                         <div class="notif-menu__list" id="notifList">
-                            <p class="notif-menu__empty">Chưa có thông báo nào.</p>
+                            @if (!isAuth)
+                            {
+                                <p class="notif-menu__empty">Đăng nhập để xem thông báo.</p>
+                            }
+                            else if (recentNotifs.Count == 0)
+                            {
+                                <p class="notif-menu__empty">Chưa có thông báo nào.</p>
+                            }
+                            else
+                            {
+                                @foreach (var tb in recentNotifs)
+                                {
+                                    <a href="/thong-bao/@tb.Id" class="notif-item @(tb.DaDoc ? "" : "notif-item--unread")">
+                                        @if (!string.IsNullOrWhiteSpace(tb.HinhAnh))
+                                        {
+                                            <img class="notif-item__img" src="@Asset(tb.HinhAnh)" alt="">
+                                        }
+                                        <div class="notif-item__col">
+                                            <p class="notif-item__title">@tb.TieuDe</p>
+                                            <p class="notif-item__body">@tb.NoiDung</p>
+                                            <span class="notif-item__time">@tb.CreatedAt.ToString("dd/MM HH:mm")</span>
+                                        </div>
+                                    </a>
+                                }
+                            }
                         </div>
                     </div>
                 </div>
@@ -54,11 +94,11 @@
                 {
                     <div class="user-menu" id="userMenu">
                         <button type="button" class="navbar__icon-btn user-menu__trigger" aria-label="Tài khoản">
-                            <span class="user-menu__avatar">@uInitial</span>
+                            <span class="user-menu__avatar">@if (!string.IsNullOrWhiteSpace(userAvatar)) { <img src="@Asset(userAvatar)" alt=""> } else { @uInitial }</span>
                         </button>
                         <div class="user-menu__panel">
                             <div class="user-menu__head">
-                                <span class="user-menu__avatar user-menu__avatar--lg">@uInitial</span>
+                                <span class="user-menu__avatar user-menu__avatar--lg">@if (!string.IsNullOrWhiteSpace(userAvatar)) { <img src="@Asset(userAvatar)" alt=""> } else { @uInitial }</span>
                                 <div class="user-menu__head-info">
                                     <div class="user-menu__name">@hoTen</div>
                                     <div class="user-menu__rank"><i class="fa-solid fa-bolt"></i> Game thủ YUKI</div>

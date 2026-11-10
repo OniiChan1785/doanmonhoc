@@ -34,21 +34,48 @@
 
     @if (active == "profile")
     {
-        <form class="m-panel p-4" method="post" action="/nguoi-dung/ho-so">
+        <form class="m-panel p-4" method="post" action="/nguoi-dung/ho-so" enctype="multipart/form-data">
+            <div class="d-flex align-items-center gap-3 mb-4">
+                <img id="avatarPreview" src="@Asset(Model.Avatar)" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.15)">
+                <div>
+                    <label class="btn-outline mb-0" style="cursor:pointer" for="avatarInput"><span>Đổi ảnh đại diện</span></label>
+                    <input type="file" id="avatarInput" name="avatar" accept="image/*" hidden>
+                </div>
+            </div>
             <div class="row g-3"><div class="col-md-6"><label class="form-label">Họ tên</label><input class="form-control" name="hoTen" value="@Model.HoTen" /></div><div class="col-md-6"><label class="form-label">Email</label><input class="form-control" name="email" value="@Model.Email" /></div><div class="col-md-6"><label class="form-label">SĐT</label><input class="form-control" name="soDienThoai" value="@Model.SoDienThoai" /></div><div class="col-md-3"><label class="form-label">Ngày sinh</label><input class="form-control" type="date" name="ngaySinh" value="@Model.NgaySinh?.ToString("yyyy-MM-dd")" /></div><div class="col-md-3"><label class="form-label">Giới tính</label><select class="form-select" name="gioiTinh"><option value="">Chọn</option><option value="nam" selected="@(Model.GioiTinh == "nam")">Nam</option><option value="nu" selected="@(Model.GioiTinh == "nu")">Nữ</option><option value="khac" selected="@(Model.GioiTinh == "khac")">Khác</option></select></div></div>
             <button class="btn-main mt-4"><span>Lưu hồ sơ</span></button>
         </form>
+        <script>
+            document.getElementById('avatarInput').addEventListener('change', function (e) {
+                var file = e.target.files[0];
+                if (file) document.getElementById('avatarPreview').src = URL.createObjectURL(file);
+            });
+        </script>
     }
     else if (active == "security")
     {
         <form class="m-panel p-4" method="post" action="/nguoi-dung/mat-khau">
-            <div class="row g-3"><div class="col-md-4"><label class="form-label">Mật khẩu hiện tại</label><input class="form-control" type="password" name="currentPassword" /></div><div class="col-md-4"><label class="form-label">Mật khẩu mới</label><input class="form-control" type="password" name="password" /></div><div class="col-md-4"><label class="form-label">Xác nhận mật khẩu</label><input class="form-control" type="password" name="confirmPassword" /></div></div>
+            <div class="row g-3"><div class="col-md-4"><label class="form-label">Mật khẩu hiện tại</label><input class="form-control" type="password" name="currentPassword" /></div><div class="col-md-4"><label class="form-label">Mật khẩu mới</label><input class="form-control" type="password" name="password" placeholder="@YukiGamingStore.Helpers.PasswordPolicy.Hint" /></div><div class="col-md-4"><label class="form-label">Xác nhận mật khẩu</label><input class="form-control" type="password" name="confirmPassword" /></div></div>
             <button class="btn-main mt-4"><span>Đổi mật khẩu</span></button>
         </form>
     }
     else if (active == "wishlist")
     {
-        <div class="row g-4">@foreach (var w in wishlist) { var p = w.SanPham; <div class="col-md-4"><div class="p-card h-100 p-3"><h5>@p?.Ten</h5><p class="text-secondary">@Vnd(p?.GiaBan ?? 0)</p><a href="/products/@p?.Slug" class="btn-outline">Xem sản phẩm</a></div></div> }</div>
+        <div class="row g-4">
+            @foreach (var w in wishlist)
+            {
+                var p = w.SanPham;
+                <div class="col-md-4">
+                    <a href="/products/@p?.Slug" class="p-card h-100 text-decoration-none" style="display:block">
+                        <div class="p-card__media"><img src="@(p?.MainImagePath())" alt="@p?.Ten"></div>
+                        <div class="p-card__body">
+                            <h6 class="p-card__name">@p?.Ten</h6>
+                            <span class="p-card__price">@Vnd(p?.GiaBan ?? 0)</span>
+                        </div>
+                    </a>
+                </div>
+            }
+        </div>
     }
     else if (active == "orders")
     {
@@ -76,10 +103,10 @@
     else
     {
         <div class="admin-stats">
-            <div class="admin-card admin-stat"><div class="admin-stat__value">@orders.Count</div><div class="admin-stat__label">Đơn hàng gần đây</div></div>
-            <div class="admin-card admin-stat"><div class="admin-stat__value">@wishlist.Count</div><div class="admin-stat__label">Sản phẩm yêu thích</div></div>
-            <div class="admin-card admin-stat"><div class="admin-stat__value">@addresses.Count</div><div class="admin-stat__label">Địa chỉ</div></div>
-            <div class="admin-card admin-stat"><div class="admin-stat__value">@reviews.Count</div><div class="admin-stat__label">Đánh giá</div></div>
+            <a class="admin-card admin-stat text-decoration-none" href="/nguoi-dung?tab=orders"><div class="admin-stat__value">@orders.Count</div><div class="admin-stat__label">Đơn hàng gần đây</div></a>
+            <a class="admin-card admin-stat text-decoration-none" href="/nguoi-dung?tab=wishlist"><div class="admin-stat__value">@wishlist.Count</div><div class="admin-stat__label">Sản phẩm yêu thích</div></a>
+            <a class="admin-card admin-stat text-decoration-none" href="/nguoi-dung?tab=addresses"><div class="admin-stat__value">@addresses.Count</div><div class="admin-stat__label">Địa chỉ</div></a>
+            <a class="admin-card admin-stat text-decoration-none" href="/nguoi-dung?tab=reviews"><div class="admin-stat__value">@reviews.Count</div><div class="admin-stat__label">Đánh giá</div></a>
         </div>
     }
 </main>

@@ -1,0 +1,74 @@
+@model Banner
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = (string)ViewBag.FormTitle;
+    var categories = (List<DanhMuc>)ViewBag.Categories;
+    var isEdit = Model.Id > 0;
+}
+<h1 class="admin-page-title">@ViewBag.FormTitle</h1>
+<p class="admin-page-sub">Hero slider hiển thị toàn bộ banner "Hero slider" theo thứ tự. Ô quảng cáo sidebar lấy tối đa 2 banner loại "Ô quảng cáo" theo thứ tự.</p>
+
+@if (ViewBag.Error != null)
+{
+    <div class="alert alert-danger">@ViewBag.Error</div>
+}
+
+<form class="admin-panel mb-4" method="post" action="@ViewBag.FormAction" enctype="multipart/form-data">
+    <div class="admin-form-grid">
+        <div class="admin-field"><label class="admin-field__label">Tiêu đề</label><input class="admin-field__input" name="TieuDe" value="@Model.TieuDe" required /></div>
+        <div class="admin-field"><label class="admin-field__label">Mô tả ngắn</label><input class="admin-field__input" name="MoTa" value="@Model.MoTa" /></div>
+        <div class="admin-field"><label class="admin-field__label">Nhãn nhỏ (vd: PROMOTION, FLASH DEAL - chỉ dùng cho ô quảng cáo)</label><input class="admin-field__input" name="Nhan" value="@Model.Nhan" /></div>
+        <div class="admin-field">
+            <label class="admin-field__label">Vị trí hiển thị</label>
+            <select class="admin-field__select" name="ViTri">
+                <option value="hero" selected="@(Model.ViTri == "hero")">Hero slider (banner lớn đầu trang)</option>
+                <option value="ad_block" selected="@(Model.ViTri == "ad_block")">Ô quảng cáo (sidebar, tối đa 2 ô)</option>
+            </select>
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Chọn trang đến (tự điền ô Liên kết bên dưới)</label>
+            <select class="admin-field__select" id="linkCategoryPicker">
+                <option value="">- Chọn nhanh -</option>
+                <option value="/products">Tất cả sản phẩm</option>
+                <option value="/products?tag=sale">Sản phẩm khuyến mãi</option>
+                <option value="/products-2nd">Sản phẩm 2ND</option>
+                @foreach (var c in categories)
+                {
+                    <option value="/products?category=@c.Slug">Danh mục: @c.Ten</option>
+                }
+            </select>
+        </div>
+        <div class="admin-field">
+            <label class="admin-field__label">Liên kết khi bấm vào banner</label>
+            <input class="admin-field__input" id="linkInput" name="Link" value="@Model.Link" placeholder="/products?category=mice" />
+        </div>
+        <div class="admin-field"><label class="admin-field__label">Thứ tự hiển thị</label><input class="admin-field__input" type="number" name="ThuTu" value="@Model.ThuTu" min="0" /></div>
+    </div>
+
+    <div class="admin-field mb-3">
+        <label class="admin-field__label">Ảnh banner</label>
+        @if (!string.IsNullOrWhiteSpace(Model.HinhAnh))
+        {
+            <div class="mb-2"><img src="@Asset(Model.HinhAnh)" alt="" style="max-width:260px;max-height:140px;border-radius:8px;object-fit:cover"></div>
+        }
+        <input type="file" class="admin-field__input" name="anh" accept="image/*" />
+        <small class="admin-table__muted">@(isEdit ? "Để trống nếu giữ nguyên ảnh cũ." : "Bắt buộc chọn ảnh khi tạo mới.")</small>
+    </div>
+
+    <label class="d-flex align-items-center gap-2 mb-3">
+        <input type="checkbox" name="IsActive" value="true" checked="@Model.IsActive" />
+        <input type="hidden" name="IsActive" value="false" />
+        Hiển thị banner này
+    </label>
+
+    <button class="admin-btn admin-btn--primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> @(isEdit ? "Cập nhật banner" : "Lưu banner")</button>
+    <a class="admin-btn admin-btn--ghost" href="/admin/banner">Hủy</a>
+</form>
+
+@section Scripts {
+    <script>
+        document.getElementById('linkCategoryPicker').addEventListener('change', function (e) {
+            if (e.target.value) document.getElementById('linkInput').value = e.target.value;
+        });
+    </script>
+}

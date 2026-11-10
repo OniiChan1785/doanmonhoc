@@ -45,7 +45,29 @@ Chọn **một** trong hai cách:
 1. Mở SSMS, chạy `db\01_schema.sql` (tạo bảng).
 2. Chạy tiếp `db\02_data.sql` (nạp dữ liệu).
 
-> Nếu tên server SQL trên máy mới khác `localhost`, sửa lại dòng `ConnectionStrings:Default` trong `appsettings.json` cho khớp.
+### Đồng bộ schema sau khi khôi phục database
+
+Backup và hai script gốc có thể thiếu bảng/cột được bổ sung trong code hiện tại.
+Sau khi dựng database bằng một trong hai cách trên, chạy tại thư mục repository:
+
+```powershell
+pwsh -File .\scripts\Update-DatabaseSchema.ps1
+```
+
+Script dùng Windows Authentication và chạy các cập nhật SQL theo thứ tự phụ thuộc.
+Nó bổ sung schema còn thiếu và hai nội dung popup mặc định; không chạy lại dữ liệu
+mẫu, không cập nhật hạn coupon. Các cập nhật chạy trong cùng một transaction.
+Có thể chạy lại trên database đã cập nhật.
+Nếu dùng SQL Server khác: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
+
+Ví dụ lỗi khi chưa cập nhật: `Invalid object name 'popup_contents'` tại trang đăng
+nhập hoặc `Invalid column name 'ngay_cap_nhat'` tại trang chi tiết sản phẩm.
+
+> Nếu tên server SQL trên máy mới khác `localhost`, không sửa cấu hình dùng chung.
+> Hãy ghi đè connection string trong `appsettings.Development.local.json` (file này
+> không commit) hoặc User Secrets. WebMvc dùng khóa `ConnectionStrings:Default`;
+> các service lần lượt dùng `CatalogDatabase`, `CartDatabase`, `OrderDatabase`,
+> `PaymentDatabase` và `UserDatabase`.
 
 ## 4. Tài khoản demo
 | Vai trò | Email | Mật khẩu |
@@ -53,7 +75,38 @@ Chọn **một** trong hai cách:
 | Quản trị (Admin) | admin@skt.test | Admin@12345 |
 | Khách hàng | khach@skt.test | User@12345 |
 
-## 5. Tình trạng hiện tại
+## 5. Bật đăng nhập Google / Facebook
+
+Nút Google/Facebook ở trang đăng nhập chỉ hoạt động khi đã có khóa OAuth do chính chủ tài khoản tạo.
+Chưa có khóa thì bấm nút sẽ báo "Đăng nhập bằng Google chưa được cấu hình." (đúng như thiết kế, không phải lỗi).
+
+**Google** — https://console.cloud.google.com
+1. Tạo project → *APIs & Services → OAuth consent screen* → chọn *External*, điền tên app; ở chế độ Testing thêm Gmail sẽ dùng thử vào *Test users*.
+2. *Credentials → Create credentials → OAuth client ID → Web application*.
+3. *Authorized redirect URIs*: `https://localhost:7268/dang-nhap/google/callback` và `http://localhost:5227/dang-nhap/google/callback`.
+4. Lấy **Client ID** và **Client Secret**.
+
+**Facebook** — https://developers.facebook.com
+1. *Create App* → mục đích *Authenticate and request data from users with Facebook Login*.
+2. *App settings → Basic* → lấy **App ID** và **App Secret**.
+3. *Facebook Login → Settings → Valid OAuth Redirect URIs*: `https://localhost:7268/dang-nhap/facebook/callback` (Facebook bắt buộc HTTPS → chạy profile https, cổng 7268).
+4. Khi app ở chế độ Development, chỉ tài khoản được thêm vào mục *Roles* của app mới đăng nhập được.
+
+Điền khóa vào `src/YukiGamingStore.WebMvc/appsettings.Development.local.json` (file này không commit), giữ nguyên mục `Gemini` đang có:
+
+```json
+{
+  "Gemini": { "ApiKey": "..." },
+  "Authentication": {
+    "Google":   { "ClientId": "...", "ClientSecret": "..." },
+    "Facebook": { "AppId": "...",    "AppSecret": "..." }
+  }
+}
+```
+
+Chạy lại app là nút hoạt động. Tài khoản mới tạo qua Google/Facebook chưa có mật khẩu; muốn đăng nhập bằng email thì dùng "Quên mật khẩu" để đặt mật khẩu qua OTP.
+
+## 6. Tình trạng hiện tại
 - ✅ WebMvc, EF Core và SQL Server đang hoạt động ổn định.
 - ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
 - ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
