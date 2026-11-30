@@ -23,7 +23,10 @@ public sealed record ProductListItemDto(
     int ReviewCount,
     bool IsHot,
     bool IsSale,
-    string? MainImage);
+    string? MainImage,
+    // Khoảng giá theo màu (Shared/VariantPriceRules); bằng Price khi các màu cùng giá.
+    decimal LowestPrice,
+    decimal HighestPrice);
 
 public sealed record CartProductDto(
     long Id,
@@ -32,7 +35,13 @@ public sealed record CartProductDto(
     string? BrandName,
     decimal Price,
     int Stock,
-    string? MainImage);
+    string? MainImage,
+    IReadOnlyList<CartVariantDto> Variants);
+
+// Màu đang bán (theo thứ tự Id như trang chi tiết). Giỏ/đơn dùng để cộng giá chênh lệch theo màu.
+// Không trả tồn theo màu: tồn kho dùng để chặn đặt hàng là tồn của sản phẩm (bien_the_san_pham.so_luong_ton
+// không được cập nhật khi bán hay nhập kho).
+public sealed record CartVariantDto(string Name, decimal PriceDiff);
 
 public sealed record ProductImageDto(long Id, string Path, int Order, bool IsMain);
 

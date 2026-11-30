@@ -211,6 +211,23 @@ public class DonHangController : Controller
         }
 
         await OrderStock.ReleaseAsync(_db, don.ChiTiets, cancellationToken);
+
+        // Giống OrderService.CancelAsync: trả lượt mã giảm giá và vô hiệu thanh toán còn "pending".
+        await OrderStock.ReleaseCouponAndPaymentAsync(_db, don, cancellationToken);
+
+        // Giống OrderService.CancelAsync: báo admin biết khách tự hủy.
+        _db.ThongBaos.Add(new ThongBao
+        {
+            DoiTuong = "admin",
+            Loai = "trang_thai_don",
+            TieuDe = "Khách hủy đơn " + don.MaDonHang,
+            NoiDung = $"Khách {don.TenNguoiNhan} đã tự hủy đơn {don.MaDonHang}. Tồn kho và lượt mã giảm giá đã được hoàn lại.",
+            Link = $"/admin/don-hang/{don.Id}",
+            DaDoc = false,
+            CreatedAt = now,
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
         TempData["OrderMsg"] = "Đã hủy đơn hàng.";
         return Redirect("/don-hang/" + ma);

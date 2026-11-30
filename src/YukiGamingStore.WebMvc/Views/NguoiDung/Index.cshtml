@@ -42,7 +42,7 @@
                     <input type="file" id="avatarInput" name="avatar" accept="image/*" hidden>
                 </div>
             </div>
-            <div class="row g-3"><div class="col-md-6"><label class="form-label">Họ tên</label><input class="form-control" name="hoTen" value="@Model.HoTen" /></div><div class="col-md-6"><label class="form-label">Email</label><input class="form-control" name="email" value="@Model.Email" /></div><div class="col-md-6"><label class="form-label">SĐT</label><input class="form-control" name="soDienThoai" value="@Model.SoDienThoai" /></div><div class="col-md-3"><label class="form-label">Ngày sinh</label><input class="form-control" type="date" name="ngaySinh" value="@Model.NgaySinh?.ToString("yyyy-MM-dd")" /></div><div class="col-md-3"><label class="form-label">Giới tính</label><select class="form-select" name="gioiTinh"><option value="">Chọn</option><option value="nam" selected="@(Model.GioiTinh == "nam")">Nam</option><option value="nu" selected="@(Model.GioiTinh == "nu")">Nữ</option><option value="khac" selected="@(Model.GioiTinh == "khac")">Khác</option></select></div></div>
+            <div class="row g-3"><div class="col-md-6"><label class="form-label">Họ tên</label><input class="form-control" name="hoTen" value="@Model.HoTen" /></div><div class="col-md-6"><label class="form-label">Email</label><input class="form-control" type="email" name="email" value="@Model.Email" required maxlength="254" autocomplete="email" /></div><div class="col-md-6"><label class="form-label">SĐT</label><input class="form-control" name="soDienThoai" value="@Model.SoDienThoai" /></div><div class="col-md-3"><label class="form-label">Ngày sinh</label><input class="form-control" type="date" name="ngaySinh" value="@Model.NgaySinh?.ToString("yyyy-MM-dd")" /></div><div class="col-md-3"><label class="form-label">Giới tính</label><select class="form-select" name="gioiTinh"><option value="">Chọn</option><option value="nam" selected="@(Model.GioiTinh == "nam")">Nam</option><option value="nu" selected="@(Model.GioiTinh == "nu")">Nữ</option><option value="khac" selected="@(Model.GioiTinh == "khac")">Khác</option></select></div></div>
             <button class="btn-main mt-4"><span>Lưu hồ sơ</span></button>
         </form>
         <script>
@@ -58,6 +58,14 @@
             <div class="row g-3"><div class="col-md-4"><label class="form-label">Mật khẩu hiện tại</label><input class="form-control" type="password" name="currentPassword" /></div><div class="col-md-4"><label class="form-label">Mật khẩu mới</label><input class="form-control" type="password" name="password" placeholder="@YukiGamingStore.Helpers.PasswordPolicy.Hint" /></div><div class="col-md-4"><label class="form-label">Xác nhận mật khẩu</label><input class="form-control" type="password" name="confirmPassword" /></div></div>
             <button class="btn-main mt-4"><span>Đổi mật khẩu</span></button>
         </form>
+    }
+    else if (active == "wishlist" && !wishlist.Any())
+    {
+        <div class="m-panel text-center text-secondary py-5 w-100">
+            <i class="fa-regular fa-heart" style="font-size:2.5rem;opacity:.3"></i>
+            <p class="mt-3">Bạn chưa lưu sản phẩm yêu thích nào.</p>
+            <a href="/products" class="btn-outline text-decoration-none"><span>Khám phá Gear</span></a>
+        </div>
     }
     else if (active == "wishlist")
     {
@@ -77,13 +85,114 @@
             }
         </div>
     }
+    else if (active == "orders" && !orders.Any())
+    {
+        <div class="m-panel text-center text-secondary py-5 w-100">
+            <i class="fa-solid fa-box-open" style="font-size:2.5rem;opacity:.3"></i>
+            <p class="mt-3">Bạn chưa có đơn hàng nào.</p>
+            <a href="/products" class="btn-main text-decoration-none"><span>Mua sắm ngay</span></a>
+        </div>
+    }
     else if (active == "orders")
     {
-        <div class="m-panel p-0 overflow-hidden"><table class="table table-dark table-hover mb-0"><thead><tr><th>Mã đơn</th><th>Ngày</th><th>Tổng</th><th>Trạng thái</th><th></th></tr></thead><tbody>@foreach (var o in orders) { <tr><td>@o.MaDonHang</td><td>@o.CreatedAt?.ToString("dd/MM/yyyy")</td><td>@Vnd(o.TongTien)</td><td>@StatusText(o.TrangThaiDonHang)</td><td><a href="/don-hang/@o.MaDonHang">Chi tiết</a></td></tr> }</tbody></table></div>
+        @* overflow-hidden giữ bo góc của khung; table-responsive bên trong cho cuộn ngang trên mobile,
+           nếu không các cột Tổng/Trạng thái/Chi tiết bị cắt mất ở màn hình hẹp. *@
+        <div class="m-panel p-0 overflow-hidden"><div class="table-responsive"><table class="table table-dark table-hover mb-0 text-nowrap"><thead><tr><th>Mã đơn</th><th>Ngày</th><th>Tổng</th><th>Trạng thái</th><th></th></tr></thead><tbody>@foreach (var o in orders) { <tr><td>@o.MaDonHang</td><td>@o.CreatedAt?.ToString("dd/MM/yyyy")</td><td>@Vnd(o.TongTien)</td><td>@StatusText(o.TrangThaiDonHang)</td><td><a href="/don-hang/@o.MaDonHang">Chi tiết</a></td></tr> }</tbody></table></div></div>
     }
     else if (active == "addresses")
     {
-        <div class="row g-3">@foreach (var a in addresses) { <div class="col-md-6"><div class="m-panel p-3 h-100"><strong>@a.TenNguoiNhan</strong> @(a.IsMacDinh ? Html.Raw("<span class='badge bg-danger ms-2'>Mặc định</span>") : null)<div class="text-secondary">@a.SoDienThoai</div><div>@a.DiaChiCuThe, @a.PhuongXa, @a.QuanHuyen, @a.TinhThanh</div></div></div> }</div>
+        <div class="d-flex justify-content-end mb-3">
+            <button type="button" class="btn-main" data-bs-toggle="collapse" data-bs-target="#addressForm" aria-expanded="false" aria-controls="addressForm">
+                <span><i class="fa-solid fa-plus me-1"></i> Thêm địa chỉ mới</span>
+            </button>
+        </div>
+        <form id="addressForm" class="m-panel p-4 mb-4 collapse" method="post" action="/nguoi-dung/dia-chi">
+            <h5 class="fw-bold mb-3">Địa chỉ mới</h5>
+            <div class="row g-3">
+                <div class="col-md-6"><label class="form-label" for="adTen">Tên người nhận</label><input class="form-control" id="adTen" name="tenNguoiNhan" maxlength="100" required value="@Model.HoTen" /></div>
+                <div class="col-md-6"><label class="form-label" for="adSdt">Số điện thoại</label><input class="form-control" id="adSdt" name="soDienThoai" type="tel" inputmode="numeric" pattern="0[0-9]{9,10}" maxlength="11" title="Số điện thoại 10-11 chữ số, bắt đầu bằng 0" required value="@Model.SoDienThoai" /></div>
+                <div class="col-md-4" id="adTinhWrap"><label class="form-label" for="adTinh">Tỉnh/Thành phố</label><select class="form-select" id="adTinh" name="tinhThanh" required><option value="">-- Đang tải... --</option></select></div>
+                <div class="col-md-4" id="adQuanWrap"><label class="form-label" for="adQuan">Quận/Huyện</label><select class="form-select" id="adQuan" name="quanHuyen" required disabled><option value="">-- Chọn Tỉnh/Thành trước --</option></select></div>
+                <div class="col-md-4" id="adXaWrap"><label class="form-label" for="adXa">Phường/Xã</label><select class="form-select" id="adXa" name="phuongXa" disabled><option value="">-- Chọn Quận/Huyện trước --</option></select></div>
+                <div class="col-12"><label class="form-label" for="adCuThe">Địa chỉ cụ thể</label><input class="form-control" id="adCuThe" name="diaChiCuThe" maxlength="255" placeholder="Số nhà, tên đường..." required /></div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="adMacDinh" name="isMacDinh" value="true" @(addresses.Any() ? "" : "checked disabled") />
+                        <label class="form-check-label" for="adMacDinh">Đặt làm địa chỉ mặc định@(addresses.Any() ? "" : " (địa chỉ đầu tiên luôn là mặc định)")</label>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex gap-2 mt-4">
+                <button class="btn-main" type="submit"><span>Lưu địa chỉ</span></button>
+                <button class="btn-outline" type="button" data-bs-toggle="collapse" data-bs-target="#addressForm"><span>Hủy</span></button>
+            </div>
+        </form>
+        @if (!addresses.Any())
+        {
+            <div class="m-panel text-center text-secondary py-5 w-100">
+                <i class="fa-solid fa-location-dot" style="font-size:2.5rem;opacity:.3"></i>
+                <p class="mt-3 mb-0">Bạn chưa lưu địa chỉ nào. Bấm "Thêm địa chỉ mới" để tạo sổ địa chỉ giao hàng.</p>
+            </div>
+        }
+        <div class="row g-3">@foreach (var a in addresses) { <div class="col-md-6"><div class="m-panel p-3 h-100"><strong>@a.TenNguoiNhan</strong> @(a.IsMacDinh ? Html.Raw("<span class='badge bg-danger ms-2'>Mặc định</span>") : null)<div class="text-secondary">@a.SoDienThoai</div><div>@a.DiaChiCuThe@(string.IsNullOrWhiteSpace(a.PhuongXa) ? "" : ", " + a.PhuongXa), @a.QuanHuyen, @a.TinhThanh</div></div></div> }</div>
+        <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            // Tỉnh/Quận/Phường liên hoàn giống trang thanh toán (OpenAPI Provinces VN).
+            // Không tải được (mất mạng) thì đổi sang ô nhập tay để vẫn lưu được địa chỉ.
+            var API = 'https://provinces.open-api.vn/api/v1';
+            var tinh = document.getElementById('adTinh'), quan = document.getElementById('adQuan'), xa = document.getElementById('adXa');
+            function toText(select, placeholder) {
+                var input = document.createElement('input');
+                input.className = 'form-control'; input.id = select.id; input.name = select.name;
+                input.required = select.required; input.maxLength = 100; input.placeholder = placeholder;
+                select.replaceWith(input);
+            }
+            function offline() {
+                toText(tinh, 'Tỉnh/Thành phố'); toText(quan, 'Quận/Huyện'); toText(xa, 'Phường/Xã (không bắt buộc)');
+            }
+            function fill(select, items, placeholder) {
+                select.innerHTML = '<option value="">' + placeholder + '</option>';
+                items.forEach(function (item) {
+                    var opt = document.createElement('option');
+                    opt.value = item.name; opt.dataset.code = item.code; opt.textContent = item.name;
+                    select.appendChild(opt);
+                });
+            }
+            fetch(API + '/p/').then(function (r) { return r.json(); })
+                .then(function (list) { fill(tinh, list, '-- Chọn Tỉnh/Thành phố --'); })
+                .catch(offline);
+            tinh.addEventListener('change', function () {
+                var code = tinh.selectedOptions[0] && tinh.selectedOptions[0].dataset.code;
+                quan.disabled = true; xa.disabled = true;
+                xa.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>';
+                if (!code) { quan.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return; }
+                quan.innerHTML = '<option value="">-- Đang tải... --</option>';
+                fetch(API + '/p/' + code + '?depth=2').then(function (r) { return r.json(); })
+                    .then(function (d) { fill(quan, d.districts || [], '-- Chọn Quận/Huyện --'); quan.disabled = false; })
+                    .catch(function () { quan.innerHTML = '<option value="">Không tải được danh sách</option>'; });
+            });
+            quan.addEventListener('change', function () {
+                var code = quan.selectedOptions[0] && quan.selectedOptions[0].dataset.code;
+                xa.disabled = true;
+                if (!code) { xa.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>'; return; }
+                xa.innerHTML = '<option value="">-- Đang tải... --</option>';
+                fetch(API + '/d/' + code + '?depth=2').then(function (r) { return r.json(); })
+                    .then(function (d) { fill(xa, d.wards || [], '-- Chọn Phường/Xã --'); xa.disabled = false; })
+                    .catch(function () { xa.innerHTML = '<option value="">Không tải được danh sách</option>'; });
+            });
+            @if (TempData["AddressFormOpen"] != null)
+            {
+                @:document.getElementById('addressForm').classList.add('show');
+            }
+        });
+        </script>
+    }
+    else if (active == "reviews" && !reviews.Any())
+    {
+        <div class="m-panel text-center text-secondary py-5 w-100">
+            <i class="fa-regular fa-comment-dots" style="font-size:2.5rem;opacity:.3"></i>
+            <p class="mt-3 mb-0">Bạn chưa để lại đánh giá nào.</p>
+        </div>
     }
     else if (active == "reviews")
     {
@@ -93,7 +202,13 @@
                 <div class="col-md-6">
                     <div class="m-panel p-3">
                         <strong>@r.SanPham?.Ten</strong>
-                        <div class="text-warning">@(new string('*', r.SoSao))</div>
+                        <div class="stars text-warning" title="@r.SoSao/5 sao">
+                            @for (int s = 1; s <= 5; s++)
+                            {
+                                <i class="@(s <= r.SoSao ? "fa-solid" : "fa-regular") fa-star"></i>
+                            }
+                            <span class="ms-1 small text-secondary">(@r.SoSao/5)</span>
+                        </div>
                         <p class="text-secondary mb-0">@r.NoiDung</p>
                     </div>
                 </div>

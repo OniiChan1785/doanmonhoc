@@ -14,6 +14,8 @@ public static class ViewHelpers
     public static string Asset(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return "/assets/images/library/logo.png";
+        // Ảnh đại diện lấy từ Google/Facebook là URL https tuyệt đối (SocialLogin), giữ nguyên.
+        if (path.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return path;
         return "/" + path.TrimStart('/');
     }
 
@@ -27,6 +29,21 @@ public static class ViewHelpers
     }
 
     public static string FormattedPrice(this SanPham p) => Vnd(p.GiaBan);
+
+    // Khoảng giá khách mua được theo màu (Shared/VariantPriceRules). Lấy số CatalogService gửi sang nếu có,
+    // không thì tính từ BienThes (nhánh dự phòng đọc DB). Không nạp BienThes thì coi như giá bán.
+    public static (decimal Low, decimal High) PriceRange(this SanPham p) =>
+        p.GiaTu.HasValue
+            ? (p.GiaTu.Value, Math.Max(p.GiaDen ?? p.GiaTu.Value, p.GiaTu.Value))
+            : YukiGamingStore.Shared.VariantPriceRules.Range(
+                p.GiaBan, (p.BienThes ?? new List<BienTheSanPham>()).Where(v => v.IsActive).Select(v => v.GiaChenhLech));
+
+    // Giá trên thẻ sản phẩm: các màu khác giá thì hiện "Từ <giá thấp nhất>", khớp với bộ lọc và sắp xếp theo giá.
+    public static string CardPrice(this SanPham p)
+    {
+        var (low, high) = p.PriceRange();
+        return low < high ? "Từ " + Vnd(low) : Vnd(low);
+    }
 
     public static string? FormattedOldPrice(this SanPham p)
         => (p.GiaGoc.HasValue && p.GiaGoc.Value > p.GiaBan) ? Vnd(p.GiaGoc.Value) : null;
@@ -76,5 +93,58 @@ public static class ViewHelpers
         "da_huy" => "Đã hủy",
         "da_hoan_tien" => "Đã hoàn tiền",
         _ => "Đang xử lý"
+    };
+
+    // ===== Thanh toán: dùng chung cho trang đơn của khách, trang thành công, trang QR và trang admin =====
+
+    public static string PaymentMethodText(string? method) => method switch
+    {
+        "cod" => "Thanh toán khi nhận hàng (COD)",
+        "qr" => "Chuyển khoản QR",
+        "momo" => "Ví MoMo",
+        "vnpay" => "VNPAY",
+        _ => (method ?? "").ToUpperInvariant()
+    };
+
+    // Nhãn ngắn cho cột hẹp (bảng đơn hàng của admin).
+    public static string PaymentMethodShortText(string? method) => method switch
+    {
+        "cod" => "COD",
+        "qr" => "QR",
+        "momo" => "MoMo",
+        "vnpay" => "VNPAY",
+        _ => (method ?? "").ToUpperInvariant()
+    };
+
+    // Phương thức trả trước qua trang QR mô phỏng (Controllers/ThanhToanQrController.cs).
+    public static bool UsesQrPayment(string? method) => method is "qr" or "momo";
+
+    // Trạng thái thanh toán của đơn (don_hangs.trang_thai_thanh_toan) -> chữ hiển thị + class màu.
+    // "that_bai" là giá trị cũ trong dữ liệu mẫu, code hiện ghi "thanh_toan_that_bai"; hiểu cả hai.
+    public static (string Text, string Css) PaymentStatus(string? method, string? status) => status switch
+    {
+        "da_thanh_toan" => ("Đã thanh toán", "txt-green"),
+        "da_hoan_tien" => ("Đã hoàn tiền", ""),
+        "thanh_toan_that_bai" or "that_bai" => ("Thanh toán thất bại", "txt-red"),
+        _ => method == "cod" ? ("Trả khi nhận hàng", "") : ("Chờ thanh toán", "txt-red"),
+    };
+
+    // Màu badge trạng thái thanh toán ở trang admin (admin.css .admin-badge--*).
+    public static string PaymentBadgeCss(string? method, string? status) => status switch
+    {
+        "da_thanh_toan" => "admin-badge--done",
+        "da_hoan_tien" => "admin-badge--shipping",
+        "thanh_toan_that_bai" or "that_bai" => "admin-badge--cancel",
+        _ => method == "cod" ? "admin-badge--prep" : "admin-badge--pending",
+    };
+
+    // Trạng thái bản ghi thanh toán (thanh_toans.trang_thai) cho trang admin.
+    public static string PaymentRecordText(string? status) => status switch
+    {
+        "pending" => "Chờ thanh toán",
+        "success" => "Thành công",
+        "failed" => "Thất bại / đã hủy",
+        "refunded" => "Đã hoàn tiền",
+        _ => status ?? "—"
     };
 }

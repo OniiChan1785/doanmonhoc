@@ -14,4 +14,12 @@ public sealed class CatalogProductDto
     public decimal Price { get; init; }
     public int Stock { get; init; }
     public string? MainImage { get; init; }
+    public List<CatalogVariantDto> Variants { get; init; } = new();
+}
+
+// Màu đang bán, theo thứ tự Id như trang chi tiết sản phẩm.
+public sealed class CatalogVariantDto
+{
+    public string Name { get; init; } = "";
+    public decimal PriceDiff { get; init; }
 }

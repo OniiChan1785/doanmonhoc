@@ -63,6 +63,18 @@ public sealed class CartApiClient(HttpClient httpClient) : ICartApiClient
             CouponDiscount = couponDiscount
         }, cancellationToken);
 
+    public Task<CartApiResult> RefreshAsync(
+        IReadOnlyList<CartItem> items,
+        string? couponCode,
+        decimal couponDiscount,
+        CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, "api/cart/refresh", new CartSnapshotApiRequest
+        {
+            Items = MapItems(items),
+            CouponCode = couponCode,
+            CouponDiscount = couponDiscount
+        }, cancellationToken);
+
     public Task<CartApiResult> ApplyCouponAsync(
         IReadOnlyList<CartItem> items,
         string? code,

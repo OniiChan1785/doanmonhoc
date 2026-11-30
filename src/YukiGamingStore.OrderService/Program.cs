@@ -13,6 +13,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<OrderDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("OrderDatabase")));
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddHostedService<UnpaidOrderExpiryService>();
 builder.Services.AddHttpClient<IPaymentClient, PaymentClient>((services, client) =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();

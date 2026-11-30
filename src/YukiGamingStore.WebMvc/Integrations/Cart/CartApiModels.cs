@@ -59,4 +59,5 @@ public sealed class CartApiResult
     public bool Success { get; init; }
     public string? Message { get; init; }
     public CartStateApiModel? Data { get; init; }
+    public List<string>? Notices { get; init; }
 }

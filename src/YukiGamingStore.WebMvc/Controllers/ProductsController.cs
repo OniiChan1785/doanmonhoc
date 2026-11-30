@@ -11,6 +11,13 @@ namespace YukiGamingStore.Controllers;
 
 public class ProductsController : Controller
 {
+    // Giá thấp nhất mua được, dạng biểu thức để sắp xếp trong SQL (cùng quy tắc Shared/VariantPriceRules.Range
+    // và CatalogService): từ 2 màu thì là phụ thu nhỏ nhất; 0–1 màu thì giá gốc, trừ khi màu duy nhất có phụ thu âm.
+    private static readonly System.Linq.Expressions.Expression<Func<SanPham, decimal>> LowestPrice = p =>
+        p.GiaBan + (p.BienThes.Count(v => v.IsActive) >= 2
+            ? p.BienThes.Where(v => v.IsActive).Min(v => (decimal?)v.GiaChenhLech) ?? 0m
+            : p.BienThes.Where(v => v.IsActive && v.GiaChenhLech < 0).Min(v => (decimal?)v.GiaChenhLech) ?? 0m);
+
     private readonly YukiDbContext _db;
     private readonly ICatalogApiClient _catalogApi;
     private readonly ILogger<ProductsController> _logger;
@@ -75,6 +82,7 @@ public class ProductsController : Controller
             .Include(p => p.HinhAnhs)
             .Include(p => p.ThuongHieu)
             .Include(p => p.DanhMuc)
+            .Include(p => p.BienThes) // khoảng giá theo màu cho thẻ sản phẩm
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -89,15 +97,28 @@ public class ProductsController : Controller
             query = query.Where(p => p.DanhMuc != null && p.DanhMuc.Slug == category);
         if (!string.IsNullOrWhiteSpace(brand) && brand != "all")
             query = query.Where(p => p.ThuongHieu != null && p.ThuongHieu.Slug == brand);
-        if (price_min.HasValue) query = query.Where(p => p.GiaBan >= price_min.Value);
-        if (price_max.HasValue) query = query.Where(p => p.GiaBan <= price_max.Value);
+        if (price_min.HasValue || price_max.HasValue)
+        {
+            // Cùng quy tắc với CatalogService.GetProductsAsync (Shared/VariantPriceRules.cs): khớp nếu có ít nhất
+            // một mức giá khách mua được (giá bán + phụ thu màu) nằm trong khoảng lọc.
+            var hasMin = price_min.HasValue;
+            var min = (decimal)(price_min ?? 0);
+            var hasMax = price_max.HasValue;
+            var max = (decimal)(price_max ?? 0);
+            query = query.Where(p =>
+                (p.BienThes.Count(v => v.IsActive) < 2 && (!hasMin || p.GiaBan >= min) && (!hasMax || p.GiaBan <= max))
+                || p.BienThes.Any(v => v.IsActive
+                    && (!hasMin || p.GiaBan + v.GiaChenhLech >= min)
+                    && (!hasMax || p.GiaBan + v.GiaChenhLech <= max)));
+        }
         if (tag == "sale") query = query.Where(p => p.IsSale);
         else if (tag == "hot") query = query.Where(p => p.IsHot);
 
         query = filters.Sort switch
         {
-            "price-asc" => query.OrderBy(p => p.GiaBan),
-            "price-desc" => query.OrderByDescending(p => p.GiaBan),
+            // Sắp theo giá thấp nhất mua được, đúng con số "Từ X" trên thẻ.
+            "price-asc" => query.OrderBy(LowestPrice),
+            "price-desc" => query.OrderByDescending(LowestPrice),
             "name" => query.OrderBy(p => p.Ten),
             "newest" => query.OrderByDescending(p => p.NgayTao),
             "rating" => query.OrderByDescending(p => p.DiemDanhGia).ThenByDescending(p => p.SoLuongDanhGia),
@@ -366,8 +387,9 @@ public class ProductsController : Controller
                 .FirstOrDefaultAsync(item => item.Id == product.Id, cancellationToken);
             if (trackedProduct is not null)
             {
+                // Chỉ tăng lượt xem, không đổi "ngày cập nhật" (trước đây mỗi lượt xem 2ND ghi đè ngày cập nhật
+                // nên danh sách sắp theo ngày cập nhật bị đảo; sản phẩm mới vốn đã không làm vậy).
                 trackedProduct.LuotXem += 1;
-                trackedProduct.NgayCapNhat = DateTime.Now;
                 product.LuotXem = trackedProduct.LuotXem;
                 await _db.SaveChangesAsync(cancellationToken);
             }
@@ -445,10 +467,18 @@ public class ProductsController : Controller
             return Redirect("/products/" + slug);
         }
 
-        var soSao = (byte)Math.Clamp(so_sao, 1, 5);
+        // Giao diện chỉ gửi 1-5 sao; giá trị khác (form sửa tay) bị từ chối thay vì âm thầm đổi thành 1 hoặc 5.
+        if (so_sao is < 1 or > 5)
+        {
+            TempData["ProductError"] = "Vui lòng chọn từ 1 đến 5 sao.";
+            return Redirect("/products/" + slug);
+        }
+        var soSao = (byte)so_sao;
         if (existing != null)
         {
-            // Sửa lại đánh giá đã viết trước đó.
+            // Sửa lại đánh giá đã viết trước đó (chỉ đánh giá đang hiện mới nằm trong điểm tổng).
+            if (existing.IsActive)
+                (sp.DiemDanhGia, sp.SoLuongDanhGia) = ReviewStats.Replace(sp.DiemDanhGia, sp.SoLuongDanhGia, existing.SoSao, soSao);
             existing.SoSao = soSao;
             existing.NoiDung = noi_dung;
             existing.NgayCapNhat = DateTime.Now;
@@ -457,6 +487,7 @@ public class ProductsController : Controller
         }
         else
         {
+            (sp.DiemDanhGia, sp.SoLuongDanhGia) = ReviewStats.Add(sp.DiemDanhGia, sp.SoLuongDanhGia, soSao);
             _db.DanhGiaSanPhams.Add(new DanhGiaSanPham
             {
                 SanPhamId = sp.Id,
@@ -481,11 +512,7 @@ public class ProductsController : Controller
             TempData["ProductMsg"] = "Cảm ơn bạn đã đánh giá sản phẩm!";
         }
 
-        var all = await _db.DanhGiaSanPhams.Where(d => d.SanPhamId == sp.Id && d.IsActive).ToListAsync();
-        sp.SoLuongDanhGia = all.Count;
-        sp.DiemDanhGia = all.Count > 0 ? (decimal)all.Average(d => d.SoSao) : 0;
-        await _db.SaveChangesAsync();
-
+        // Điểm tổng đã được cộng dồn ở trên (ReviewStats) và lưu cùng đánh giá.
         return Redirect("/products/" + slug);
     }
 

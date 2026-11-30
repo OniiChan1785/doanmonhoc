@@ -32,6 +32,8 @@
         <div class="admin-field"><label class="admin-field__label">Ghi chú</label><input class="admin-field__input" name="ghiChu" value="@Model.GhiChu" maxlength="500" placeholder="Số hóa đơn, điều kiện giao hàng..." /></div>
     </div>
 
+    @* Bọc admin-table-wrap như các bảng admin khác: màn hình hẹp cuộn ngang thay vì cắt mất cột *@
+    <div class="admin-table-wrap">
     <table class="admin-table receipt-lines">
         <thead><tr><th>Sản phẩm</th><th style="width:110px">Tồn hiện tại</th><th style="width:120px">Số lượng</th><th style="width:170px">Giá nhập / cái</th><th style="width:150px">Thành tiền</th><th style="width:48px"></th></tr></thead>
         <tbody id="receiptLines">
@@ -57,6 +59,7 @@
         }
         </tbody>
     </table>
+    </div>
 
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
         <button type="button" class="admin-btn admin-btn--ghost" id="addLine"><i class="fa-solid fa-plus"></i> Thêm dòng</button>

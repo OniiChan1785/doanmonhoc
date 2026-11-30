@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Models;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Controllers;
 
@@ -247,7 +248,7 @@ public class AdminController : Controller
         // Slug là string không-null nên MVC ngầm coi là bắt buộc; form ghi "tự sinh nếu trống"
         // nên bỏ lỗi đó đi, slug được tạo từ tên ở dưới.
         ModelState.Remove(nameof(Models.SanPham.Slug));
-        var error = ProductFormError(input);
+        var error = ProductFormError(input, variants);
         if (error != null)
         {
             await LoadProductFormData();
@@ -272,7 +273,7 @@ public class AdminController : Controller
         return Redirect("/admin/san-pham");
     }
 
-    private string? ProductFormError(SanPham input)
+    private string? ProductFormError(SanPham input, List<ProductVariantInput>? variants)
     {
         if (!ModelState.IsValid)
         {
@@ -291,6 +292,14 @@ public class AdminController : Controller
         }
         if (input.DanhMucId <= 0) return "Vui lòng chọn danh mục.";
         if (input.GiaBan < 0 || input.SoLuongTon < 0 || input.GiaGoc < 0) return "Giá và tồn kho không được âm.";
+        if (input.GiaBan <= 0) return "Giá bán phải lớn hơn 0.";
+        // Giá mỗi màu = giá bán + phụ thu. Phụ thu được âm (màu rẻ hơn) nhưng kết quả phải > 0,
+        // không thì màu đó bán 0đ hoặc kéo tổng tiền đơn xuống. Kiểm cả màu đang tắt vì có thể bật lại.
+        var badVariant = (variants ?? new List<ProductVariantInput>())
+            .Where(v => !string.IsNullOrWhiteSpace(v.TenBienThe))
+            .FirstOrDefault(v => input.GiaBan + v.GiaChenhLech <= 0);
+        if (badVariant != null)
+            return $"Giá sau phụ thu của màu \"{badVariant.TenBienThe!.Trim()}\" phải lớn hơn 0 (giá bán {ViewHelpers.Vnd(input.GiaBan)}, phụ thu {ViewHelpers.Vnd(badVariant.GiaChenhLech)}).";
         return null;
     }
 
@@ -315,7 +324,6 @@ public class AdminController : Controller
                 MaHex = x.MaHex,
                 HinhAnhId = x.HinhAnhId,
                 GiaChenhLech = x.GiaChenhLech,
-                SoLuongTon = x.SoLuongTon,
                 IsActive = x.IsActive
             })
             .ToList();
@@ -332,7 +340,7 @@ public class AdminController : Controller
         if (item == null) return NotFound();
 
         ModelState.Remove(nameof(Models.SanPham.Slug));
-        var error = ProductFormError(input);
+        var error = ProductFormError(input, variants);
         if (error != null)
         {
             TempData["AdminError"] = error;
@@ -844,7 +852,8 @@ public class AdminController : Controller
     [HttpGet("don-hang/{id:long}")]
     public async Task<IActionResult> DonHangShow(long id)
     {
-        var order = await _db.DonHangs.Include(x => x.TaiKhoan).Include(x => x.ChiTiets).FirstOrDefaultAsync(x => x.Id == id);
+        var order = await _db.DonHangs.Include(x => x.TaiKhoan).Include(x => x.ChiTiets).Include(x => x.ThanhToan)
+            .FirstOrDefaultAsync(x => x.Id == id);
         return order == null ? NotFound() : View(order);
     }
 
@@ -861,6 +870,24 @@ public class AdminController : Controller
         if (order != null && order.TrangThaiDonHang != trangThai)
         {
             var oldCode = order.TrangThaiDonHang;
+            if (!OrderStock.CanChange(oldCode, trangThai))
+            {
+                TempData["AdminError"] = $"Không thể chuyển đơn {order.MaDonHang} từ \"{ViewHelpers.StatusText(oldCode)}\" sang \"{ViewHelpers.StatusText(trangThai)}\".";
+                return Back();
+            }
+            if (OrderStock.AwaitingOnlinePayment(order) && OrderStock.IsShippingStatus(trangThai))
+            {
+                TempData["AdminError"] = $"Đơn {order.MaDonHang} thanh toán online nhưng khách chưa thanh toán nên chưa thể giao.";
+                return Back();
+            }
+            // Khách đã gửi yêu cầu hoàn trả đang chờ duyệt: hoàn tiền phải đi qua màn "Hoàn trả" để yêu cầu
+            // và đơn luôn khớp nhau (trước đây hoàn tay ở đây xong vẫn "Từ chối" được yêu cầu).
+            if (trangThai == "da_hoan_tien"
+                && await _db.YeuCauHoanTras.AnyAsync(x => x.DonHangId == order.Id && x.TrangThai == "cho_duyet"))
+            {
+                TempData["AdminError"] = $"Đơn {order.MaDonHang} đang có yêu cầu hoàn trả chờ duyệt. Vui lòng duyệt hoặc từ chối ở mục Hoàn trả.";
+                return Back();
+            }
             await using var transaction = await _db.Database.BeginTransactionAsync();
 
             // Đổi trạng thái có điều kiện: bấm lưu 2 lần hoặc 2 admin sửa cùng lúc thì chỉ 1 request xử lý kho.
@@ -872,25 +899,28 @@ public class AdminController : Controller
                 return Back();
             }
 
+            // Đơn rời trạng thái giữ hàng (hủy, hoặc đã giao -> hoàn tiền) thì hoàn kho. Không có chiều ngược lại
+            // vì OrderStock.CanChange không cho mở lại đơn đã hủy/đã hoàn tiền.
             if (OrderStock.HoldsStock(oldCode) && !OrderStock.HoldsStock(trangThai))
-            {
                 await OrderStock.ReleaseAsync(_db, order.ChiTiets);
-            }
-            else if (!OrderStock.HoldsStock(oldCode) && OrderStock.HoldsStock(trangThai))
-            {
-                var thieuHang = await OrderStock.TryReserveAsync(_db, order.ChiTiets);
-                if (thieuHang != null)
-                {
-                    await transaction.RollbackAsync();
-                    TempData["AdminError"] = $"Không thể mở lại đơn {order.MaDonHang}: sản phẩm \"{thieuHang}\" không đủ hàng trong kho.";
-                    return Back();
-                }
-            }
+
+            // Hủy đơn -> trả lượt mã giảm giá, vô hiệu thanh toán chờ xử lý (giống khách tự hủy).
+            // Đơn hoàn tiền (da_hoan_tien) đã được giao/sử dụng mã nên không trả lượt.
+            if (trangThai == "da_huy")
+                await OrderStock.ReleaseCouponAndPaymentAsync(_db, order);
 
             var oldStatus = ViewHelpers.StatusText(oldCode);
             order.TrangThaiDonHang = trangThai;
             order.UpdatedAt = DateTime.Now;
-            if (trangThai == "da_giao") order.TrangThaiThanhToan = "da_thanh_toan";
+            if (trangThai == "da_giao")
+            {
+                order.TrangThaiThanhToan = "da_thanh_toan";
+                await OrderStock.MarkPaymentPaidAsync(_db, order);
+            }
+            else if (trangThai == "da_hoan_tien")
+            {
+                await OrderStock.MarkPaymentRefundedAsync(_db, order);
+            }
 
             _db.ThongBaos.Add(new ThongBao
             {
@@ -964,6 +994,7 @@ public class AdminController : Controller
             if (OrderStock.HoldsStock(order.TrangThaiDonHang))
                 await OrderStock.ReleaseAsync(_db, order.ChiTiets);
 
+            await OrderStock.MarkPaymentRefundedAsync(_db, order);
             order.TrangThaiDonHang = "da_hoan_tien";
             order.UpdatedAt = DateTime.Now;
 
@@ -995,6 +1026,12 @@ public class AdminController : Controller
         if (string.IsNullOrWhiteSpace(ghiChu))
         {
             TempData["AdminError"] = "Vui lòng nhập lý do từ chối để khách hiểu rõ.";
+            return Redirect("/admin/hoan-tra");
+        }
+        // Dữ liệu cũ (trước khi chặn hoàn tay): đơn đã hoàn tiền thì không thể "từ chối" yêu cầu hoàn trả nữa.
+        if (yc.DonHang?.TrangThaiDonHang == "da_hoan_tien")
+        {
+            TempData["AdminError"] = $"Đơn {yc.DonHang.MaDonHang} đã được hoàn tiền nên không thể từ chối yêu cầu này.";
             return Redirect("/admin/hoan-tra");
         }
 
@@ -1036,6 +1073,9 @@ public class AdminController : Controller
         return View("TaiKhoanForm", new TaiKhoan { IsActive = true, Role = "customer" });
     }
 
+    public const string InvalidRoleMessage = "Vai trò không hợp lệ (chỉ có Khách hàng hoặc Quản trị viên).";
+    [NonAction] public static bool IsValidRole(string? role) => role is "customer" or "admin";
+
     [HttpPost("tai-khoan")]
     public async Task<IActionResult> StoreTaiKhoan(string hoTen, string email, string matKhau, string? soDienThoai, string role)
     {
@@ -1046,6 +1086,22 @@ public class AdminController : Controller
             ViewBag.FormTitle = "Thêm tài khoản";
             return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
         }
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+        {
+            ViewBag.Error = emailError;
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+        }
+        // Chỉ có 2 vai trò. Trước đây giá trị lạ (form sửa tay, vd "superadmin") âm thầm thành tài khoản khách.
+        if (!IsValidRole(role))
+        {
+            ViewBag.Error = InvalidRoleMessage;
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = "customer" });
+        }
+        email = email.Trim();
         if (await _db.TaiKhoans.AnyAsync(x => x.Email == email && x.DeletedAt == null))
         {
             ViewBag.Error = "Email này đã được sử dụng.";
@@ -1067,7 +1123,7 @@ public class AdminController : Controller
             Email = email,
             MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhau),
             SoDienThoai = soDienThoai,
-            Role = role == "admin" ? "admin" : "customer",
+            Role = role,
             HangThanhVien = "bronze",
             IsActive = true,
             NgayTao = DateTime.Now
@@ -1119,9 +1175,24 @@ public class AdminController : Controller
             ViewBag.FormTitle = "Sửa tài khoản";
             return View("TaiKhoanForm", item);
         }
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+        {
+            ViewBag.Error = emailError;
+            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+            ViewBag.FormTitle = "Sửa tài khoản";
+            return View("TaiKhoanForm", item);
+        }
+        email = email.Trim();
         if (await _db.TaiKhoans.AnyAsync(x => x.Id != id && x.Email == email && x.DeletedAt == null))
         {
             ViewBag.Error = "Email này đã được tài khoản khác sử dụng.";
+            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+            ViewBag.FormTitle = "Sửa tài khoản";
+            return View("TaiKhoanForm", item);
+        }
+        if (!IsValidRole(role))
+        {
+            ViewBag.Error = InvalidRoleMessage;
             ViewBag.FormAction = $"/admin/tai-khoan/{id}";
             ViewBag.FormTitle = "Sửa tài khoản";
             return View("TaiKhoanForm", item);
@@ -1130,7 +1201,7 @@ public class AdminController : Controller
         item.HoTen = hoTen;
         item.Email = email;
         item.SoDienThoai = soDienThoai;
-        if (item.Role != "admin" && role is "admin" or "customer")
+        if (item.Role != "admin") // không hạ quyền tài khoản admin (form khóa ô vai trò của admin)
             item.Role = role;
         var passwordChanged = !string.IsNullOrWhiteSpace(matKhauMoi);
         if (passwordChanged)
@@ -1529,7 +1600,8 @@ public class AdminController : Controller
             item.MaHex = string.IsNullOrWhiteSpace(input.MaHex) ? "#1a1a1a" : input.MaHex;
             item.HinhAnhId = input.HinhAnhId;
             item.GiaChenhLech = input.GiaChenhLech;
-            item.SoLuongTon = input.SoLuongTon;
+            // Không ghi bien_the_san_pham.so_luong_ton: biến thể chỉ đổi giá, tồn kho tính chung trên san_phams
+            // (giỏ hàng, đặt hàng, hủy đơn đều dùng tồn kho của sản phẩm). Form quản trị không còn ô tồn theo màu.
             item.IsActive = input.IsActive;
         }
 
@@ -1580,7 +1652,6 @@ public class AdminController : Controller
         public string? MaHex { get; set; }
         public long? HinhAnhId { get; set; }
         public decimal GiaChenhLech { get; set; }
-        public int SoLuongTon { get; set; }
         public bool IsActive { get; set; } = true;
     }
 }

@@ -105,7 +105,7 @@
             <h3 class="admin-panel__title mb-3">Giá & Kho</h3>
             <div class="admin-field">
                 <label class="admin-field__label">Giá bán (đ)</label>
-                <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="0" required />
+                <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="1" required />
             </div>
             <div class="admin-field">
                 <label class="admin-field__label">Giá gốc - gạch ngang (đ)</label>
@@ -129,14 +129,13 @@
 
         <div class="admin-panel mb-3">
             <h3 class="admin-panel__title mb-2">Biến thể màu sắc</h3>
-            <p class="admin-table__muted small mb-3">Dùng cho sản phẩm nhiều màu. Khách sẽ chọn màu khi đặt hàng.</p>
+            <p class="admin-table__muted small mb-3">Dùng cho sản phẩm nhiều màu. Khách sẽ chọn màu khi đặt hàng. Mỗi màu chỉ thay đổi giá (cột Chênh giá); tồn kho tính chung cho cả sản phẩm ở ô Tồn kho phía trên.</p>
 
             <div class="variant-list__head">
                 <span style="flex:0 0 38px">Màu</span>
                 <span style="flex:1">Tên màu</span>
                 <span style="flex:0 0 90px">Ảnh</span>
                 <span style="flex:0 0 90px">Chênh giá</span>
-                <span style="flex:0 0 64px">Tồn</span>
                 <span style="flex:0 0 44px">Hiện</span>
                 <span style="flex:0 0 30px"></span>
             </div>
@@ -157,7 +156,6 @@
                             }
                         </select>
                         <input type="number" name="variants[@i].GiaChenhLech" value="@bt.GiaChenhLech.ToString("0")" class="admin-field__input variant-row__price" />
-                        <input type="number" name="variants[@i].SoLuongTon" value="@bt.SoLuongTon" min="0" class="admin-field__input variant-row__stock" />
                         <label class="variant-row__active"><input type="checkbox" name="variants[@i].IsActive" value="true" checked="@bt.IsActive" /></label>
                         <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
                     </div>
@@ -179,7 +177,6 @@
                         }
                     </select>
                     <input type="number" name="variants[__IDX__].GiaChenhLech" value="0" class="admin-field__input variant-row__price" />
-                    <input type="number" name="variants[__IDX__].SoLuongTon" value="0" min="0" class="admin-field__input variant-row__stock" />
                     <label class="variant-row__active"><input type="checkbox" name="variants[__IDX__].IsActive" value="true" checked /></label>
                     <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
                 </div>

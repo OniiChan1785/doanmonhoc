@@ -8,4 +8,5 @@ public interface IOrderService
     Task<OrderDto?> GetByCodeAsync(string orderCode, long? userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<OrderDto>> GetUserOrdersAsync(long userId, string? status, CancellationToken cancellationToken);
     Task<OrderOperationResult> CancelAsync(string orderCode, long userId, CancellationToken cancellationToken);
+    Task<int> ExpireUnpaidOnlineOrdersAsync(TimeSpan maxAge, CancellationToken cancellationToken);
 }

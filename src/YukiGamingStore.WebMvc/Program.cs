@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -7,6 +8,7 @@ using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Cart;
 using YukiGamingStore.Integrations.Catalog;
 using YukiGamingStore.Integrations.Orders;
+using YukiGamingStore.Integrations.Payments;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
 using YukiGamingStore.Shared;
@@ -99,7 +101,21 @@ builder.Services.AddHttpClient<IOrderApiClient, OrderApiClient>((services, clien
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
         ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
     client.BaseAddress = new Uri(baseUrl);
-    client.Timeout = TimeSpan.FromSeconds(8);
+    // Tạo đơn = nhiều thao tác DB + gọi PaymentService; lần đầu sau khi khởi động có thể quá 8 giây.
+    // Hết thời gian chờ không còn dẫn tới đơn dự phòng (xem CheckoutController.Place) mà báo khách kiểm tra lại.
+    client.Timeout = TimeSpan.FromSeconds(15);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
+builder.Services.AddHttpClient<IPaymentApiClient, PaymentApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
     ConnectTimeout = TimeSpan.FromSeconds(3)
@@ -111,7 +127,8 @@ builder.Services.AddHttpClient<IUserApiClient, UserApiClient>((services, client)
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
         ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
     client.BaseAddress = new Uri(baseUrl);
-    client.Timeout = TimeSpan.FromSeconds(8);
+    // Mức trần; thời gian chờ thật của từng lời gọi đặt trong UserApiClient (mặc định 8 giây, gửi email 40 giây).
+    client.Timeout = TimeSpan.FromSeconds(45);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
     ConnectTimeout = TimeSpan.FromSeconds(3)
@@ -166,6 +183,10 @@ if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(goo
         o.ClientSecret = googleClientSecret;
         o.CallbackPath = "/dang-nhap/google/callback";
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        // userinfo v3 của Google có "picture" và "email_verified"; SocialLogin dùng để lấy ảnh đại diện
+        // và chỉ nhận email Google đã xác minh.
+        o.ClaimActions.MapJsonKey(SocialLogin.PictureClaim, "picture");
+        o.ClaimActions.MapJsonKey(SocialLogin.EmailVerifiedClaim, "email_verified");
         o.Events.OnCreatingTicket = SocialLogin.LinkAccountAsync;
         o.Events.OnRemoteFailure = context => SocialLogin.RedirectOnFailure(context, "google");
     });
@@ -182,6 +203,14 @@ if (!string.IsNullOrWhiteSpace(facebookAppId) && !string.IsNullOrWhiteSpace(face
         o.CallbackPath = "/dang-nhap/facebook/callback";
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
         o.Fields.Add("email");
+        // Ảnh đại diện: Graph API trả {"picture":{"data":{"url":"https://..."}}}.
+        o.Fields.Add("picture.type(large)");
+        o.ClaimActions.MapCustomJson(SocialLogin.PictureClaim, user =>
+            user.TryGetProperty("picture", out var picture)
+            && picture.TryGetProperty("data", out var data)
+            && data.TryGetProperty("url", out var url)
+                ? url.GetString()
+                : null);
         o.Events.OnCreatingTicket = SocialLogin.LinkAccountAsync;
         o.Events.OnRemoteFailure = context => SocialLogin.RedirectOnFailure(context, "facebook");
     });
@@ -196,6 +225,10 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Phản hồi lỗi không có nội dung (NotFound(), BadRequest()...) hiện trang báo lỗi cùng giao diện cửa hàng
+// thay vì trang trắng (LoiController). Phản hồi đã có nội dung (JSON lỗi, trang 429) giữ nguyên.
+app.UseStatusCodePagesWithReExecute("/loi/{0}");
 
 // Header bảo mật cơ bản: không cho trang khác nhúng website vào iframe (chống lừa bấm),
 // trình duyệt không đoán sai kiểu file tải lên, không gửi đường dẫn đầy đủ sang trang ngoài.

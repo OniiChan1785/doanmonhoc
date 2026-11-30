@@ -309,8 +309,12 @@
 
     // ===== Tải lại dữ liệu =====
     var live = document.getElementById('dashLive');
+    // Mốc thời gian admin đang chọn (có thể khác "range" = mốc của số liệu đang hiển thị khi đang tải dở).
+    // Trước đây bấm đổi mốc đúng lúc đang tự làm mới thì nút đã đổi nhưng load() bỏ qua, số liệu vẫn là mốc cũ.
+    var wanted = range;
     function load(nextRange) {
-        if (loading) return;
+        wanted = nextRange;
+        if (loading) return; // lượt tải đang chạy xong sẽ tự tải tiếp mốc "wanted" (xem finally)
         loading = true;
         live.classList.add('is-loading');
         fetch('/admin/dashboard-data?range=' + encodeURIComponent(nextRange), {
@@ -323,6 +327,7 @@
             return r.json();
         })
         .then(function (data) {
+            if (nextRange !== wanted) return; // admin đã chọn mốc khác trong lúc chờ: bỏ số liệu cũ, tải lại ở finally
             var previous = data.range === state.range ? state : null;
             state = data;
             range = data.range;
@@ -334,20 +339,25 @@
             live.classList.add('is-error');
             live.title = err.message === 'session' ? 'Phiên đăng nhập đã hết, hãy tải lại trang.' : 'Không tải được số liệu mới, sẽ thử lại.';
         })
-        .finally(function () { loading = false; live.classList.remove('is-loading'); });
+        .finally(function () {
+            loading = false;
+            live.classList.remove('is-loading');
+            // Chỉ tải tiếp khi admin đổi mốc trong lúc chờ (không tự thử lại liên tục khi lỗi mạng).
+            if (wanted !== nextRange) load(wanted);
+        });
     }
 
     document.querySelectorAll('.dash-range__btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            if (btn.dataset.range === range) return;
+            if (btn.dataset.range === wanted) return;
             document.querySelectorAll('.dash-range__btn').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
             try { history.replaceState(null, '', '/admin?range=' + btn.dataset.range); } catch (e) {}
             load(btn.dataset.range);
         });
     });
 
-    setInterval(function () { if (document.visibilityState === 'visible') load(range); }, REFRESH_MS);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') load(range); });
+    setInterval(function () { if (document.visibilityState === 'visible') load(wanted); }, REFRESH_MS);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') load(wanted); });
 
     // Đổi chế độ sáng/tối của admin thì tô lại màu chữ/lưới của biểu đồ.
     new MutationObserver(function () {

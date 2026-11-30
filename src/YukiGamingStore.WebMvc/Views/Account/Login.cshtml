@@ -1,6 +1,9 @@
 @{
     ViewData["Title"] = "Tài khoản";
     Layout = "_AuthLayout";
+    // Trang khách định vào trước khi bị yêu cầu đăng nhập (AccountController.Login đã lọc chỉ còn đường dẫn nội bộ).
+    var returnUrl = ViewBag.ReturnUrl as string;
+    var socialQuery = string.IsNullOrEmpty(returnUrl) ? "" : "?returnUrl=" + Uri.EscapeDataString(returnUrl);
 }
 
 @* TARIK MODAL — nội dung lấy từ Admin > Popup chào mừng & mua sắm (ma = dang_nhap) *@
@@ -32,10 +35,14 @@
         @* ===== ĐĂNG NHẬP ===== *@
         <div class="slider-auth__form-box slider-auth__form-box--login">
             <form id="loginForm" action="/dang-nhap" method="POST" class="slider-auth__form">
+                @if (!string.IsNullOrEmpty(returnUrl))
+                {
+                    <input type="hidden" name="returnUrl" value="@returnUrl">
+                }
                 <h2 class="slider-auth__title">Đăng Nhập</h2>
                 <div class="slider-auth__socials">
-                    <a href="/dang-nhap/google" class="slider-auth__social" title="Đăng nhập bằng Google" aria-label="Đăng nhập bằng Google"><i class="fa-brands fa-google"></i></a>
-                    <a href="/dang-nhap/facebook" class="slider-auth__social" title="Đăng nhập bằng Facebook" aria-label="Đăng nhập bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
+                    <a href="/dang-nhap/google@(socialQuery)" class="slider-auth__social" title="Đăng nhập bằng Google" aria-label="Đăng nhập bằng Google"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook@(socialQuery)" class="slider-auth__social" title="Đăng nhập bằng Facebook" aria-label="Đăng nhập bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc dùng tài khoản của bạn</span>
                 <div class="slider-auth__field">
@@ -69,8 +76,8 @@
             <form id="registerForm" action="/dang-ky" method="POST" class="slider-auth__form">
                 <h2 class="slider-auth__title">Tạo Tài Khoản</h2>
                 <div class="slider-auth__socials">
-                    <a href="/dang-nhap/google" class="slider-auth__social" title="Đăng ký bằng Google" aria-label="Đăng ký bằng Google"><i class="fa-brands fa-google"></i></a>
-                    <a href="/dang-nhap/facebook" class="slider-auth__social" title="Đăng ký bằng Facebook" aria-label="Đăng ký bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
+                    <a href="/dang-nhap/google@(socialQuery)" class="slider-auth__social" title="Đăng ký bằng Google" aria-label="Đăng ký bằng Google"><i class="fa-brands fa-google"></i></a>
+                    <a href="/dang-nhap/facebook@(socialQuery)" class="slider-auth__social" title="Đăng ký bằng Facebook" aria-label="Đăng ký bằng Facebook"><i class="fa-brands fa-facebook-f"></i></a>
                 </div>
                 <span class="slider-auth__hint">hoặc đăng ký bằng email</span>
                 <div class="slider-auth__field">

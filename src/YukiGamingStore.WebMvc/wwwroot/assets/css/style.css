@@ -722,15 +722,36 @@ a.slider-auth__social { display: flex; align-items: center; justify-content: cen
 }
 .navbar__drop-link:hover i { color: var(--red); }
 
+/* Màn hình trung bình (laptop 1024-1366px): khoảng cách mặc định của menu làm cụm nút
+   tìm kiếm/giỏ hàng/tài khoản tràn ra ngoài khung. Thu gọn khoảng cách và cỡ chữ theo 2 mức,
+   vẫn giữ mốc hamburger 992px (script.js cũng dùng mốc này cho menu con trên mobile). */
+@media (min-width: 993px) and (max-width: 1399.98px) {
+    .navbar__container { gap: 1.25rem; padding: 0 1.25rem; }
+    .navbar__logo { font-size: 1.2rem; letter-spacing: 2px; }
+    .navbar__links { gap: 1.15rem; }
+    .navbar__link { font-size: .76rem; letter-spacing: .5px; }
+    .navbar__actions { gap: .7rem; }
+    .navbar__icon-btn { width: 34px; height: 34px; font-size: 1.3rem; }
+}
+@media (min-width: 993px) and (max-width: 1099.98px) {
+    .navbar__container { gap: .9rem; padding: 0 1rem; }
+    .navbar__logo { font-size: 1.1rem; letter-spacing: 1.5px; }
+    .navbar__links { gap: .8rem; }
+    .navbar__link { font-size: .72rem; letter-spacing: .3px; }
+    .navbar__actions { gap: .45rem; }
+    .navbar__icon-btn { width: 32px; height: 32px; font-size: 1.2rem; }
+}
+
 @media (max-width: 992px) {
     .navbar__container { height: 68px; display: flex; padding: 0 2rem; gap: 1rem; }
     .navbar__logo { justify-self: auto; font-size: 1.15rem; letter-spacing: 2px; }
-    .navbar__toggle { display: block; }
+    .navbar__toggle { display: block; order: 3; margin-left: 0; }
     .navbar__menu { display: none; position: absolute; top: 100%; left: 0; right: 0; background: rgba(10,12,16,.98); border-bottom: 1px solid var(--red-dim); flex-direction: column; align-items: flex-start; padding: 1rem 2rem; gap: 1rem; }
     .navbar__menu.is-open { display: flex; }
     .navbar__links { flex-direction: column; align-items: flex-start; gap: 0; width: 100%; }
     .navbar__link { padding: .75rem 0; width: 100%; display: block; }
-    .navbar__actions { gap: 1rem; }
+    /* Cụm nút (tìm kiếm, thông báo, giỏ hàng, tài khoản) đứng ngoài menu: logo | cụm nút | nút menu */
+    .navbar__actions { gap: 1rem; order: 2; margin-left: auto; }
     .navbar__icon-btn { width: 34px; height: 34px; font-size: 1.2rem; }
 
     /* Dropdown trên mobile: hiện inline, thụt lề */
@@ -752,6 +773,15 @@ a.slider-auth__social { display: flex; align-items: center; justify-content: cen
     .navbar__has-drop.is-open .navbar__dropdown { display: block; }
     .navbar__has-drop.is-open .navbar__caret { transform: rotate(180deg); }
     .navbar__drop-link { font-size: .8rem; padding: 8px 10px; }
+}
+/* Điện thoại: logo + 4 nút + nút menu phải vừa 1 hàng ở 360-375px */
+@media (max-width: 576px) {
+    .navbar__container { padding: 0 1rem; gap: .5rem; }
+    .navbar__logo { font-size: 1rem; letter-spacing: 1.2px; }
+    .navbar__actions { gap: .2rem; }
+    .navbar__icon-btn { width: 34px; height: 34px; font-size: 1.1rem; }
+    .navbar__toggle { padding: 5px 10px; }
+    .navbar__menu { padding: 1rem; }
 }
 /* #endregion */
 
@@ -780,6 +810,16 @@ a.slider-auth__social { display: flex; align-items: center; justify-content: cen
 .hero-card:nth-child(4) { left: calc(50% + 290px); }
 .hero-card:nth-child(5) { left: calc(50% + 475px); }
 .hero-card:nth-child(n+6) { opacity: 0; pointer-events: none; }
+/* Điện thoại/tablet: nội dung hero trước đây vẫn cách trái 80px và chỉ rộng 50% (~187px ở 375px) nên chữ và nút
+   "Khám phá ngay" bị bẻ dòng, nằm đè lên thẻ ảnh xem trước. Cho nội dung chiếm hết chiều ngang, ẩn thẻ xem trước. */
+@media (max-width: 768px) {
+    .hero-slider { height: 520px; }
+    .hero-slider__content { left: 1.25rem; right: 1.25rem; width: auto; }
+    .hero-slider__content h1 { font-size: 34px; }
+    .hero-slider__content p { font-size: 15px; margin: 10px 0 20px; }
+    .hero-slider__content .btn-main { white-space: nowrap; }
+    .hero-card:nth-child(n+3) { opacity: 0; pointer-events: none; }
+}
 .hero-nav { position: absolute; bottom: 30px; width: 100%; text-align: center; z-index: 20; }
 .hero-nav button { width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--red-dim); cursor: pointer; margin: 0 5px; background: rgba(10,12,16,.75); color: var(--text-main); transition: .3s; font-size: 20px; font-weight: bold; backdrop-filter: blur(8px); }
 .hero-nav button:hover { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 20px var(--red-glow); }
@@ -2380,6 +2420,22 @@ body.is-locked { overflow: hidden; }
     text-shadow: 0 0 14px var(--red-dim);
 }
 .cart-drawer__total-value sup { font-size: .85rem; }
+/* Dòng "Tạm tính" trong giỏ hàng trượt (_Layout.cshtml): trước đây không có CSS nên nhãn và số tiền dính liền "Tạm tính3.750.000đ" */
+.cart-drawer__subtotal {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: .9rem;
+    font-size: .95rem;
+    color: #8b92a5;   /* màu cố định: giỏ hàng trượt luôn nền tối (#0f1116) kể cả ở light mode */
+}
+.cart-drawer__subtotal #cartSubtotal {
+    font-family: var(--font-h);
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #fff;
+}
 
 .cart-drawer__tax {
     font-size: .72rem;
@@ -4869,6 +4925,17 @@ select.contact-field__input { appearance: none; cursor: pointer; }
 .shop-empty span { color: var(--text-muted); font-size: .88rem; }
 
 @media (max-width: 991px) { .shop-filter { position: relative; top: auto; margin-bottom: 1rem; } }
+/* Nút mở/đóng bộ lọc trên mobile/tablet (Products/Index.cshtml): bộ lọc thu gọn để sản phẩm hiện ngay màn hình đầu */
+.shop-filter-toggle {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: .8rem 1.1rem; margin-bottom: .8rem; border-radius: 12px;
+    background: var(--bg-panel); border: 1px solid rgba(255,255,255,.08); color: var(--text-main);
+    font-family: var(--font-h); font-size: .9rem; font-weight: 700; text-transform: uppercase; letter-spacing: .8px;
+}
+.shop-filter-toggle i.fa-sliders { color: var(--red); margin-right: .45rem; }
+.shop-filter-toggle__caret { transition: transform .25s; }
+.shop-filter-toggle[aria-expanded="true"] .shop-filter-toggle__caret { transform: rotate(180deg); }
+body.light-mode .shop-filter-toggle { border-color: rgba(0,0,0,.1); }
 /* #endregion */
 
 /* ==========================================
@@ -4898,7 +4965,7 @@ select.contact-field__input { appearance: none; cursor: pointer; }
 .success-card__row--total strong { color: var(--red); font-family: var(--font-h); font-size: 1.3rem; text-shadow: 0 0 12px var(--red-dim); }
 
 .success-page__steps { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem; margin-bottom: 2.2rem; }
-.success-step { display: flex; flex-direction: column; align-items: center; gap: .4rem; font-size: .7rem; color: var(--text-muted); font-weight: 600; width: 80px; }
+.success-step { display: flex; flex-direction: column; align-items: center; gap: .4rem; font-size: .75rem; color: var(--text-muted); font-weight: 600; width: 84px; text-align: center; }
 .success-step span { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); font-size: .9rem; }
 .success-step.is-done { color: var(--cyber-cyan); }
 .success-step.is-done span { background: rgba(0,229,255,.15); border-color: var(--cyber-cyan); color: var(--cyber-cyan); }
@@ -5373,7 +5440,11 @@ body.auth-page {
 .order-detail__code { font-family: var(--font-h); font-size: 26px; font-weight: 800; }
 .order-detail__date { color: var(--text-muted); font-size: 13px; margin-top: 4px; }
 
-.order-detail__grid { display: grid; grid-template-columns: 1.7fr 1fr; gap: 22px; align-items: start; }
+/* minmax(0, ...) + min-width:0: ô lưới được co nhỏ hơn nội dung dài nhất (mã đơn, tên sản phẩm), trước đây trên
+   điện thoại cột rộng 354px trong khung 312px nên mép phải khung chi tiết đơn bị cắt */
+.order-detail__grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.order-detail__grid > * { min-width: 0; }
+.order-detail__panel { overflow-wrap: break-word; }
 .order-detail__panel {
     background: var(--bg-card); border: 1px solid rgba(255,255,255,.06);
     border-radius: var(--radius); padding: 22px 24px; margin-bottom: 22px;
@@ -5403,6 +5474,15 @@ body.auth-page {
 .order-detail__item-meta { color: var(--text-muted); font-size: 12px; margin-top: 3px; }
 .order-detail__item-qty { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
 .order-detail__item-total { font-family: var(--font-h); color: var(--red); font-weight: 700; white-space: nowrap; }
+/* Điện thoại: ảnh + tên + đơn giá + thành tiền không đủ chỗ trên 1 hàng (tên bị ép còn vài px).
+   Xếp 2 hàng: [ảnh | tên] rồi [đơn giá × SL ........ thành tiền] thẳng hàng với tên. */
+@media (max-width: 576px) {
+    .order-detail__panel { padding: 18px 16px; }
+    .order-detail__item { flex-wrap: wrap; row-gap: 6px; }
+    .order-detail__item-info { flex: 1 1 calc(100% - 74px); }
+    .order-detail__item-qty { margin-left: 74px; }
+    .order-detail__item-total { margin-left: auto; }
+}
 
 .order-detail__sum-row {
     display: flex; justify-content: space-between; padding: 9px 0; font-size: 14px; color: var(--text-muted);
@@ -5423,7 +5503,7 @@ body.auth-page {
 .order-detail__cancel-btn:hover { background: var(--red); color: #fff; box-shadow: 0 0 18px var(--red-dim); }
 
 @media (max-width: 860px) {
-    .order-detail__grid { grid-template-columns: 1fr; }
+    .order-detail__grid { grid-template-columns: minmax(0, 1fr); }
 }
 /* #endregion */
 

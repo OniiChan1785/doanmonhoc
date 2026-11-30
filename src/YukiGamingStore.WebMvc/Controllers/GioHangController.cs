@@ -38,7 +38,14 @@ public class GioHangController : Controller
     [HttpGet("/gio-hang")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var items = CartHelper.GetCart(HttpContext.Session);
+        // Lấy lại giá/tồn kho hiện tại trước khi hiển thị (xem Helpers/CartSync.cs).
+        var sync = await CartSync.RefreshAsync(HttpContext, _cartApi, _db, _logger, cancellationToken);
+        // Thông báo do trang thanh toán chuyển sang (giỏ bị làm trống khi đồng bộ) được hiển thị trước.
+        var notices = (TempData["CartNotices"] as string)?
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
+        notices.AddRange(sync.Notices);
+        ViewBag.CartNotices = notices;
+        var items = sync.Items;
         try
         {
             var result = await _cartApi.CalculateAsync(
@@ -73,9 +80,11 @@ public class GioHangController : Controller
     // POST /gio-hang — thêm vào giỏ (JSON)
     [HttpPost("/gio-hang")]
     public async Task<IActionResult> Add(
-        [FromBody] AddCartRequest req,
+        [FromBody] AddCartRequest? req,
         CancellationToken cancellationToken)
     {
+        if (req is null) return InvalidCartRequest();
+        if (req.SoLuong < 1) return InvalidQuantity();
         var sessionItems = CartHelper.GetCart(HttpContext.Session);
         try
         {
@@ -93,8 +102,12 @@ public class GioHangController : Controller
                 return Json(new { success = false, message = result.Message ?? "Không thêm được sản phẩm." });
 
             SaveApiState(result.Data);
-            var addedItem = result.Data.Items.First(item =>
-                item.ProductId == req.SanPhamId && item.Color == req.MauSac);
+            // CartService có thể chuẩn hóa tên màu hoặc gán màu mặc định (thêm nhanh không chọn màu),
+            // nên không so khớp tuyệt đối với màu gửi lên.
+            var sameProduct = result.Data.Items.Where(item => item.ProductId == req.SanPhamId).ToList();
+            var addedItem = sameProduct.FirstOrDefault(item =>
+                    string.Equals(item.Color?.Trim(), req.MauSac?.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? sameProduct.Last();
             return Json(new
             {
                 success = true,
@@ -127,19 +140,30 @@ public class GioHangController : Controller
             Response.Headers["X-Cart-Source"] = "SessionFallback";
         }
 
-        var sp = await _db.SanPhams.Include(p => p.HinhAnhs).Include(p => p.ThuongHieu)
-            .FirstOrDefaultAsync(p => p.Id == req.SanPhamId && p.IsActive);
-        if (sp == null) return Json(new { success = false, message = "Sản phẩm không tồn tại." });
+        var sp = await _db.SanPhams.Include(p => p.HinhAnhs).Include(p => p.ThuongHieu).Include(p => p.BienThes)
+            .FirstOrDefaultAsync(p => p.Id == req.SanPhamId && p.IsActive && p.DeletedAt == null);
+        if (sp == null) return Json(new { success = false, message = "Sản phẩm không tồn tại hoặc đã ngừng bán." });
+        var variant = VariantPricing.Resolve(sp, req.MauSac);
+        if (!variant.Ok) return Json(new { success = false, message = variant.Error });
 
         var qty = req.SoLuong < 1 ? 1 : req.SoLuong;
         var items = CartHelper.GetCart(HttpContext.Session);
-        var existing = items.FirstOrDefault(i => i.SanPhamId == sp.Id && i.MauSac == req.MauSac);
+        // Cùng luật với CartService.AddItemAsync: tồn kho tính theo sản phẩm, cộng mọi dòng cùng sản phẩm.
+        var alreadyInCart = items.Where(i => i.SanPhamId == sp.Id).Sum(i => i.SoLuong);
+        if (sp.SoLuongTon <= 0)
+            return Json(new { success = false, message = $"\"{sp.Ten}\" đã hết hàng." });
+        if (alreadyInCart + qty > sp.SoLuongTon)
+            return Json(new { success = false, message = alreadyInCart > 0
+                ? $"Chỉ còn {sp.SoLuongTon} sản phẩm \"{sp.Ten}\", giỏ hàng đã có {alreadyInCart}."
+                : $"Chỉ còn {sp.SoLuongTon} sản phẩm \"{sp.Ten}\" trong kho." });
+        var existing = items.FirstOrDefault(i => i.SanPhamId == sp.Id && i.MauSac == variant.MauSac);
         var anh = sp.HinhAnhs.OrderByDescending(h => h.IsMain).ThenBy(h => h.ThuTu).FirstOrDefault()?.DuongDan;
 
         CartItem item;
         if (existing != null)
         {
             existing.SoLuong += qty;
+            existing.Gia = variant.Gia; // giá hiện tại (kể cả chênh lệch theo màu), không giữ giá lúc thêm lần đầu
             item = existing;
         }
         else
@@ -148,7 +172,7 @@ public class GioHangController : Controller
             {
                 Id = items.Count > 0 ? items.Max(i => i.Id) + 1 : 1,
                 SanPhamId = sp.Id, Ten = sp.Ten, Slug = sp.Slug, Anh = anh,
-                ThuongHieu = sp.ThuongHieu?.Ten, Gia = sp.GiaBan, SoLuong = qty, MauSac = req.MauSac,
+                ThuongHieu = sp.ThuongHieu?.Ten, Gia = variant.Gia, SoLuong = qty, MauSac = variant.MauSac,
             };
             items.Add(item);
         }
@@ -173,13 +197,24 @@ public class GioHangController : Controller
         });
     }
 
+    // Nội dung gửi lên không phải JSON hợp lệ (trang web luôn gửi đúng, chỉ xảy ra khi bị gửi tay/giả mạo):
+    // trả 400 cùng dạng {success, message} mà JavaScript giỏ hàng đang đọc, thay vì để văng lỗi 500.
+    private BadRequestObjectResult InvalidCartRequest() =>
+        BadRequest(new { success = false, message = "Dữ liệu gửi lên không hợp lệ." });
+
+    // Số lượng 0 hoặc âm (gõ tay ô số lượng, form sửa tay): báo cho khách thay vì âm thầm đổi thành 1.
+    private BadRequestObjectResult InvalidQuantity() =>
+        BadRequest(new { success = false, message = "Số lượng phải từ 1 trở lên." });
+
     // PATCH /gio-hang/{itemId} — cập nhật số lượng
     [HttpPatch("/gio-hang/{itemId:int}")]
     public async Task<IActionResult> Update(
         int itemId,
-        [FromBody] UpdateCartRequest req,
+        [FromBody] UpdateCartRequest? req,
         CancellationToken cancellationToken)
     {
+        if (req is null) return InvalidCartRequest();
+        if (req.SoLuong < 1) return InvalidQuantity();
         var items = CartHelper.GetCart(HttpContext.Session);
         try
         {
@@ -210,7 +245,18 @@ public class GioHangController : Controller
 
         var it = items.FirstOrDefault(i => i.Id == itemId);
         if (it == null) return Json(new { success = false, message = "Không tìm thấy sản phẩm trong giỏ." });
-        it.SoLuong = req.SoLuong < 1 ? 1 : req.SoLuong;
+        var newQty = req.SoLuong < 1 ? 1 : req.SoLuong;
+        var product = await _db.SanPhams.AsNoTracking().Include(p => p.BienThes)
+            .FirstOrDefaultAsync(p => p.Id == it.SanPhamId && p.IsActive && p.DeletedAt == null, cancellationToken);
+        if (product == null) return Json(new { success = false, message = $"\"{it.Ten}\" đã ngừng bán, vui lòng xóa khỏi giỏ hàng." });
+        var variant = VariantPricing.Resolve(product, it.MauSac);
+        if (!variant.Ok) return Json(new { success = false, message = variant.Error + " Vui lòng xóa khỏi giỏ hàng." });
+        var otherLines = items.Where(i => i.SanPhamId == it.SanPhamId && i.Id != itemId).Sum(i => i.SoLuong);
+        if (otherLines + newQty > product.SoLuongTon)
+            return Json(new { success = false, message = $"Chỉ còn {product.SoLuongTon} sản phẩm \"{product.Ten}\" trong kho." });
+        it.SoLuong = newQty;
+        it.Gia = variant.Gia;
+        it.MauSac = variant.MauSac;
         CartHelper.SaveCart(HttpContext.Session, items);
         return Json(new { success = true, data = new { tong = CartHelper.Totals(HttpContext.Session, items), cart_count = CartHelper.Count(HttpContext.Session) } });
     }
@@ -254,9 +300,10 @@ public class GioHangController : Controller
     // POST /gio-hang/coupon — áp mã giảm giá
     [HttpPost("/gio-hang/coupon")]
     public async Task<IActionResult> Coupon(
-        [FromBody] CouponRequest req,
+        [FromBody] CouponRequest? req,
         CancellationToken cancellationToken)
     {
+        if (req is null) return InvalidCartRequest();
         var items = CartHelper.GetCart(HttpContext.Session);
         try
         {

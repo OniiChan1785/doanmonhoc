@@ -3,7 +3,11 @@
 ## 1. Yêu cầu
 - **Visual Studio 2022** (bản mới, có hỗ trợ **.NET 10**) — cài workload **"ASP.NET and web development"**.
   - Nếu Visual Studio báo không mở được do thiếu .NET 10 → cài **.NET 10 SDK**, hoặc báo mình để hạ về .NET 8.
-- **SQL Server** (bản Developer/Express đều được) — máy bạn đã có sẵn instance `MSSQLSERVER`.
+- **SQL Server 2019 trở lên** (bản Developer/Express đều được). File `db/YukiGamingStore.bak` được tạo từ SQL Server 2019 nên SQL Server 2017 trở về trước không khôi phục được.
+- **SQL Server Management Studio (SSMS)** để khôi phục database.
+- **`sqlcmd`** (công cụ dòng lệnh của SQL Server) — script `Update-DatabaseSchema.ps1` cần nó. Kiểm tra bằng lệnh `sqlcmd -?`; nếu báo không tìm thấy, cài *Microsoft Command Line Utilities for SQL Server* rồi mở lại PowerShell.
+- Chứng chỉ HTTPS phát triển của .NET: chạy một lần `dotnet dev-certs https --trust` (WebMvc chạy ở `https://localhost:7268`).
+- PowerShell: dùng Windows PowerShell có sẵn (`powershell`) hoặc PowerShell 7 (`pwsh`) đều được.
 
 ## 2. Mở project bằng Visual Studio (logo tím)
 1. Vào thư mục gốc của repository (nơi chứa `YukiGamingStore.sln`).
@@ -26,42 +30,72 @@
 | UserService | `http://localhost:5230/swagger` |
 
 ## 3. Cơ sở dữ liệu
-Database **`YukiGamingStore`** đã được tạo sẵn trên SQL Server của bạn và **đã có đầy đủ dữ liệu** (40 sản phẩm, tài khoản demo, đơn hàng mẫu…). App đã trỏ sẵn vào đó qua chuỗi kết nối trong `appsettings.json`:
+App dùng database **`YukiGamingStore`** (40 sản phẩm mới, 10 sản phẩm 2ND, tài khoản demo, đơn hàng mẫu…) qua chuỗi kết nối trong `appsettings.json`:
 
 ```
 Server=localhost;Database=YukiGamingStore;Trusted_Connection=True;TrustServerCertificate=True
 ```
 
-→ Nếu chạy trên **chính máy này** thì **không cần làm gì thêm**, mở VS bấm chạy là được.
+→ Máy **đã có sẵn** database này và đã chạy bước "Đồng bộ schema" bên dưới thì không cần làm gì thêm.
+Máy mới clone từ GitHub phải làm đủ 2 bước: **dựng database** (cách A hoặc B) rồi **đồng bộ schema**.
 
-### Khi mang sang máy khác (khôi phục DB từ thư mục `db/`)
+### Bước 1 — Dựng database từ thư mục `db/`
 Chọn **một** trong hai cách:
 
 **Cách A — Phục hồi từ file backup (khuyên dùng):**
-1. Mở **SQL Server Management Studio (SSMS)** → chuột phải **Databases** → **Restore Database…**
-2. Chọn **Device** → trỏ tới `db\YukiGamingStore.bak` → OK.
+1. Mở **SSMS**, kết nối tới SQL Server → chuột phải **Databases** → **Restore Database…**
+2. Ở mục *Source* chọn **Device** → bấm **…** → **Add** → trỏ tới `db\YukiGamingStore.bak` → OK.
+3. Kiểm tra ô *Destination → Database* là `YukiGamingStore`.
+4. Mở trang **Files**, tick **Relocate all files to folder**. Bắt buộc khi máy dùng SQL Server 2022 hoặc instance có tên khác `MSSQLSERVER`, vì file backup lưu đường dẫn cũ `...\MSSQL15.MSSQLSERVER\MSSQL\DATA\`.
+5. Bấm **OK** và chờ báo khôi phục thành công.
 
 **Cách B — Chạy script SQL:**
-1. Mở SSMS, chạy `db\01_schema.sql` (tạo bảng).
-2. Chạy tiếp `db\02_data.sql` (nạp dữ liệu).
+1. Trong SSMS, chuột phải **Databases** → **New Database…**, đặt tên đúng **`YukiGamingStore`** → OK.
+   (`01_schema.sql` không tự tạo database; `02_data.sql` dùng `USE [YukiGamingStore]` nên tên phải khớp.)
+2. Mở `db\01_schema.sql`, chọn database `YukiGamingStore` ở ô chọn database trên thanh công cụ, bấm **Execute**.
+3. Mở `db\02_data.sql`, bấm **Execute**.
 
-### Đồng bộ schema sau khi khôi phục database
+> Không dùng `db\YukiGamingStore.sql`: đây là script SSMS cũ (06/2026), ghi cứng đường dẫn file `MSSQL15` và không có các cập nhật mới.
 
-Backup và hai script gốc có thể thiếu bảng/cột được bổ sung trong code hiện tại.
-Sau khi dựng database bằng một trong hai cách trên, chạy tại thư mục repository:
+### Bước 2 — Đồng bộ schema (bắt buộc sau bước 1)
+
+File backup (06/2026) và hai script gốc chưa có các bảng/cột được bổ sung sau này.
+Tại thư mục repository, chạy:
 
 ```powershell
-pwsh -File .\scripts\Update-DatabaseSchema.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
 ```
 
-Script dùng Windows Authentication và chạy các cập nhật SQL theo thứ tự phụ thuộc.
-Nó bổ sung schema còn thiếu và hai nội dung popup mặc định; không chạy lại dữ liệu
-mẫu, không cập nhật hạn coupon. Các cập nhật chạy trong cùng một transaction.
-Có thể chạy lại trên database đã cập nhật.
-Nếu dùng SQL Server khác: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
+(Máy có PowerShell 7 có thể dùng `pwsh -File .\scripts\Update-DatabaseSchema.ps1`.)
+Nếu SQL Server không phải `localhost`: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
 
-Ví dụ lỗi khi chưa cập nhật: `Invalid object name 'popup_contents'` tại trang đăng
-nhập hoặc `Invalid column name 'ngay_cap_nhat'` tại trang chi tiết sản phẩm.
+Script làm gì:
+- Dùng Windows Authentication, chạy lần lượt `db\03_...sql` đến `db\22_...sql` (bỏ qua `13_refresh_coupon_dates.sql`).
+- Tất cả chạy trong **một transaction**: lỗi ở bất kỳ file nào thì không có thay đổi nào được lưu.
+- **Chạy lại nhiều lần vẫn an toàn**: mỗi lệnh đều kiểm tra bảng/cột đã có chưa.
+- Thêm các bảng, cột, index còn thiếu, ví dụ:
+  - `nha_phan_phois`: `logo`, `website`, `hien_trang_chu`, `thu_tu` (file 17);
+  - bảng `phieu_nhaps`, `chi_tiet_phieu_nhaps` (file 18);
+  - `tai_khoans`: `so_lan_dang_nhap_sai`, `khoa_dang_nhap_den` (file 19);
+  - `don_hangs.ma_don_hang`: đổi từ `nvarchar(max)` sang `nvarchar(50)` và thêm unique index `UX_don_hangs_ma_don_hang`
+    để database không nhận 2 đơn trùng mã (file 22). Nếu database đang có mã đơn trùng nhau hoặc dài hơn 50 ký tự,
+    file này dừng và báo lỗi (cả lần chạy được hủy, không có gì bị đổi); cần xử lý các đơn đó rồi chạy lại.
+- **Có cập nhật dữ liệu**, không chỉ schema:
+  - thêm 2 nội dung popup mặc định nếu chưa có (file 12);
+  - thêm logo và các nhà phân phối hiển thị trang chủ nếu chưa có nhà phân phối nào có logo (file 17);
+  - chuẩn hóa tên, giá, mô tả, thương hiệu của 40 sản phẩm mới và 10 sản phẩm 2ND, xóa vài thương hiệu không có thật không còn sản phẩm nào dùng, thêm thông số kỹ thuật cho sản phẩm chưa có (file 20, 21).
+  Nếu admin đã sửa tay tên/giá/mô tả của các sản phẩm này, chạy lại script sẽ đưa chúng về dữ liệu chuẩn. Tồn kho, đơn hàng, tài khoản và hạn coupon không bị thay đổi.
+
+Ví dụ lỗi khi chưa chạy bước 2: `Invalid object name 'popup_contents'` tại trang đăng nhập,
+`Invalid column name 'hien_trang_chu'` / `'logo'` / `'thu_tu'` / `'website'` tại trang chủ,
+`Invalid column name 'khoa_dang_nhap_den'` / `'so_lan_dang_nhap_sai'` khi đăng nhập.
+
+Nên backup database trước khi chạy script trên database đang dùng, ví dụ trong SSMS:
+chuột phải database → **Tasks → Back Up…**, hoặc bằng lệnh (file lưu vào thư mục Backup mặc định của SQL Server):
+
+```powershell
+sqlcmd -S localhost -E -C -Q "BACKUP DATABASE [YukiGamingStore] TO DISK = N'YukiGamingStore_truoc-cap-nhat.bak' WITH COPY_ONLY, INIT, CHECKSUM"
+```
 
 > Nếu tên server SQL trên máy mới khác `localhost`, không sửa cấu hình dùng chung.
 > Hãy ghi đè connection string trong `appsettings.Development.local.json` (file này

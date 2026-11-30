@@ -17,10 +17,11 @@ public sealed class CartController(ICartService cartService) : ControllerBase
 
     [HttpPut("items/{itemId:int}")]
     [ProducesResponseType<CartOperationResult>(StatusCodes.Status200OK)]
-    public ActionResult<CartOperationResult> UpdateItem(
+    public async Task<ActionResult<CartOperationResult>> UpdateItem(
         int itemId,
-        [FromBody] UpdateCartItemRequest request) =>
-        Ok(cartService.UpdateItem(itemId, request));
+        [FromBody] UpdateCartItemRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await cartService.UpdateItemAsync(itemId, request, cancellationToken));
 
     [HttpPost("items/{itemId:int}/remove")]
     [ProducesResponseType<CartOperationResult>(StatusCodes.Status200OK)]
@@ -33,6 +34,14 @@ public sealed class CartController(ICartService cartService) : ControllerBase
     [ProducesResponseType<CartOperationResult>(StatusCodes.Status200OK)]
     public ActionResult<CartOperationResult> Calculate([FromBody] CartSnapshotRequest request) =>
         Ok(cartService.Calculate(request));
+
+    // Đồng bộ giỏ với catalog (giá, tồn kho, ngừng bán) trước khi hiển thị giỏ hàng/trang thanh toán.
+    [HttpPost("refresh")]
+    [ProducesResponseType<CartOperationResult>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<CartOperationResult>> Refresh(
+        [FromBody] CartSnapshotRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await cartService.RefreshAsync(request, cancellationToken));
 
     [HttpPost("coupon")]
     [ProducesResponseType<CartOperationResult>(StatusCodes.Status200OK)]

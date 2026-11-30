@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Controllers;
 
@@ -23,24 +24,35 @@ public class AccountController : Controller
     private readonly IUserApiClient _userApi;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<AccountController> _logger;
+    private readonly IWebHostEnvironment _environment;
+
+    // Email không có tài khoản và tài khoản chưa yêu cầu mã nhận cùng một câu (giống UserService).
+    private const string OtpExpiredMessage = "Mã OTP đã hết hạn hoặc chưa được yêu cầu. Hãy bấm gửi lại mã.";
 
     public AccountController(
         YukiDbContext db,
         IUserApiClient userApi,
         IEmailSender emailSender,
+        IWebHostEnvironment environment,
         ILogger<AccountController> logger)
     {
         _db = db;
         _userApi = userApi;
         _emailSender = emailSender;
+        _environment = environment;
         _logger = logger;
     }
 
     // GET /dang-nhap
     [HttpGet("/dang-nhap")]
-    public async Task<IActionResult> Login()
+    public async Task<IActionResult> Login(string? returnUrl)
     {
+        // ReturnUrl: trang khách đang định vào khi bị yêu cầu đăng nhập (vd. /thanh-toan). Chỉ nhận đường dẫn
+        // nội bộ, tránh open-redirect; form đăng nhập và nút Google/Facebook mang theo giá trị này.
+        // Đã đăng nhập thì luôn về trang chủ (không theo ReturnUrl): AccessDeniedPath cũng là /dang-nhap,
+        // nên khách thường vào /admin sẽ bị đưa tới /dang-nhap?ReturnUrl=/admin; theo ReturnUrl sẽ lặp vô hạn.
         if (User.Identity?.IsAuthenticated == true) return Redirect("/");
+        ViewBag.ReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null;
         ViewBag.RememberedEmail = Request.Cookies["remembered_email"];
         ViewBag.SocialError = SocialLogin.ErrorMessage(Request.Query["social_error"], Request.Query["provider"]);
         ViewBag.PopupDangNhap = await _db.PopupContents.AsNoTracking()
@@ -55,6 +67,7 @@ public class AccountController : Controller
         string? email,
         string? password,
         bool ghi_nho,
+        string? returnUrl,
         CancellationToken cancellationToken)
     {
         if (ghi_nho && !string.IsNullOrWhiteSpace(email))
@@ -96,7 +109,7 @@ public class AccountController : Controller
             }
 
             await LoginSucceededAsync(result.User.Id, cancellationToken);
-            return Json(new { success = true, redirect = result.User.Role == "admin" ? "/admin" : "/" });
+            return Json(new { success = true, redirect = LoginRedirect(result.User.Role, returnUrl) });
         }
         catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
         {
@@ -107,18 +120,23 @@ public class AccountController : Controller
 
         if (account == null)
             return await LoginFailedAsync(null, cancellationToken);
-        if (!account.IsActive)
-            return BadRequest(new { errors = new { email = new[] { "Tài khoản đã bị khóa. Vui lòng liên hệ hỗ trợ." } } });
+        // Cùng thứ tự với UserService.LoginAsync: kiểm tra mật khẩu trước, chỉ người biết đúng mật khẩu
+        // mới thấy thông báo "tài khoản bị khóa".
         if (!BCrypt.Net.BCrypt.Verify(password, account.MatKhau))
             return await LoginFailedAsync(account, cancellationToken);
+        if (!account.IsActive)
+            return BadRequest(new { errors = new { email = new[] { "Tài khoản đã bị khóa. Vui lòng liên hệ hỗ trợ." } } });
 
         await _db.TaiKhoans.Where(t => t.Id == account.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.LanDangNhapCuoi, DateTime.Now), cancellationToken);
         await LoginSucceededAsync(account.Id, cancellationToken);
 
-        var target = account.Role == "admin" ? "/admin" : "/";
-        return Json(new { success = true, redirect = target });
+        return Json(new { success = true, redirect = LoginRedirect(account.Role, returnUrl) });
     }
+
+    // Sau đăng nhập: về trang khách định vào (ReturnUrl nội bộ), không có thì admin về /admin, khách về trang chủ.
+    private string LoginRedirect(string? role, string? returnUrl) =>
+        Url.IsLocalUrl(returnUrl) ? returnUrl! : role == "admin" ? "/admin" : "/";
 
     private const int MaxFailedLogins = 5;
     private static readonly TimeSpan LoginLockDuration = TimeSpan.FromMinutes(15);
@@ -135,7 +153,7 @@ public class AccountController : Controller
     // Đếm lần sai; đủ 5 lần liên tiếp thì khóa đăng nhập 15 phút và báo cho chủ tài khoản.
     private async Task<IActionResult> LoginFailedAsync(TaiKhoan? account, CancellationToken cancellationToken)
     {
-        var wrong = BadRequest(new { errors = new { password = new[] { "Email hoặc mật khẩu không đúng." } } });
+        var wrong = BadRequest(new { errors = new { password = new[] { AccountRules.LoginFailedMessage } } });
         if (account == null) return wrong;
 
         if (account.SoLanDangNhapSai + 1 < MaxFailedLogins)
@@ -170,6 +188,38 @@ public class AccountController : Controller
                 .SetProperty(t => t.SoLanDangNhapSai, 0)
                 .SetProperty(t => t.KhoaDangNhapDen, (DateTime?)null), cancellationToken);
 
+    // Báo cho chủ tài khoản biết mật khẩu vừa được đặt lại (nếu không phải họ làm thì còn kịp liên hệ hỗ trợ).
+    // Dùng chung cho cả nhánh qua UserService lẫn nhánh dự phòng đọc thẳng database.
+    private void AddPasswordResetNotice(long taiKhoanId, DateTime now) =>
+        _db.ThongBaos.Add(new ThongBao
+        {
+            TaiKhoanId = taiKhoanId, DoiTuong = "customer", Loai = "he_thong",
+            TieuDe = "Mật khẩu đã được đặt lại",
+            NoiDung = "Mật khẩu tài khoản của bạn vừa được đặt lại bằng mã OTP. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.",
+            Link = "/nguoi-dung?tab=security", DaDoc = false, CreatedAt = now,
+        });
+
+    // Nhánh qua UserService: mật khẩu đã đổi xong ở UserService, ở đây chỉ ghi thêm thông báo.
+    // Ghi thông báo lỗi thì chỉ ghi log, không báo khách là đặt lại mật khẩu thất bại (thực tế đã thành công).
+    private async Task NotifyPasswordResetAsync(string email, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var normalized = email.Trim();
+            var taiKhoanId = await _db.TaiKhoans
+                .Where(t => t.Email == normalized && t.DeletedAt == null)
+                .Select(t => (long?)t.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (taiKhoanId is null) return;
+            AddPasswordResetNotice(taiKhoanId.Value, DateTime.Now);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "Could not create the password-reset notification.");
+        }
+    }
+
     private IActionResult LoginLocked(DateTime until)
     {
         var minutes = Math.Max(1, (int)Math.Ceiling((until - DateTime.Now).TotalMinutes));
@@ -192,10 +242,11 @@ public class AccountController : Controller
 
     private async Task<IActionResult> ExternalLoginAsync(string scheme, string provider, string? returnUrl)
     {
-        if (!await IsSchemeRegisteredAsync(scheme))
-            return Redirect($"/dang-nhap?social_error=not_configured&provider={provider}");
         // Chỉ quay về đường dẫn nội bộ sau khi đăng nhập, tránh open-redirect sang trang lừa đảo.
         var target = Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
+        if (!await IsSchemeRegisteredAsync(scheme))
+            return Redirect($"/dang-nhap?social_error=not_configured&provider={provider}"
+                + (target != "/" ? "&ReturnUrl=" + Uri.EscapeDataString(target!) : ""));
         return Challenge(new AuthenticationProperties { RedirectUri = target }, scheme);
     }
 
@@ -214,8 +265,9 @@ public class AccountController : Controller
     {
         if (string.IsNullOrWhiteSpace(ho_ten))
             return BadRequest(new { errors = new { ho_ten = new[] { "Vui lòng nhập họ và tên." } } });
-        if (string.IsNullOrWhiteSpace(email))
-            return BadRequest(new { errors = new { email = new[] { "Vui lòng nhập email." } } });
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+            return BadRequest(new { errors = new { email = new[] { emailError } } });
+        email = email!.Trim();
         if (PasswordPolicy.Validate(password) is { } passwordError)
             return BadRequest(new { errors = new { password = new[] { passwordError } } });
         if (password != password_confirmation)
@@ -285,11 +337,13 @@ public class AccountController : Controller
         }
 
         // Fallback: tự tạo OTP + gửi email trực tiếp khi UserService/Gateway không sẵn sàng.
+        // Cùng luật với UserService.ForgotPasswordAsync: email chưa đăng ký, tài khoản bị khóa hay vừa gửi mã
+        // đều trả cùng một câu như khi gửi thành công, để không lộ email nào có tài khoản.
+        var generic = Json(new { success = true, message = AccountRules.ForgotPasswordGenericMessage });
+
         var tk = await _db.TaiKhoans.FirstOrDefaultAsync(t => t.Email == email && t.DeletedAt == null, cancellationToken);
-        if (tk == null)
-            return BadRequest(new { errors = new { email = new[] { "Email này chưa được đăng ký tài khoản." } } });
-        if (!tk.IsActive)
-            return BadRequest(new { errors = new { email = new[] { "Tài khoản này đã bị khóa. Vui lòng liên hệ hỗ trợ." } } });
+        if (tk == null || !tk.IsActive)
+            return generic;
 
         var now = DateTime.Now;
         var last = await _db.PasswordResetTokens
@@ -297,10 +351,7 @@ public class AccountController : Controller
             .OrderByDescending(t => t.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
         if (last != null && (now - last.CreatedAt).TotalSeconds < OtpResendSeconds)
-        {
-            var wait = OtpResendSeconds - (int)(now - last.CreatedAt).TotalSeconds;
-            return BadRequest(new { errors = new { email = new[] { $"Mã vừa được gửi. Vui lòng đợi {wait} giây rồi yêu cầu gửi lại." } } });
-        }
+            return generic;
 
         var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
         var token = new PasswordResetToken
@@ -323,10 +374,15 @@ public class AccountController : Controller
         {
             _logger.LogError(exception, "Could not send OTP email to {Email}.", tk.Email);
             _db.PasswordResetTokens.Remove(token);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(CancellationToken.None); // vẫn xóa mã khi khách đóng trang giữa chừng
+
+            // Như UserService: chỉ báo lỗi rõ khi chạy Development; môi trường khác trả câu chung để
+            // không lộ email nào có tài khoản (lỗi đã ghi log mức Error ở trên).
+            if (!_environment.IsDevelopment())
+                return generic;
             return StatusCode(503, new
             {
-                errors = new { email = new[] { "Không gửi được email OTP: máy chủ email chưa được cấu hình đúng hoặc từ chối đăng nhập. Vui lòng liên hệ quản trị viên." } }
+                errors = new { email = new[] { "Không gửi được email OTP: máy chủ email chưa được cấu hình đúng hoặc từ chối đăng nhập (thông báo này chỉ hiện khi chạy Development)." } }
             });
         }
 
@@ -340,11 +396,7 @@ public class AccountController : Controller
             });
         }
 
-        return Json(new
-        {
-            success = true,
-            message = $"Đã gửi mã OTP tới {EmailTemplates.MaskEmail(tk.Email)}. Mã có hiệu lực 10 phút, nhớ kiểm tra cả thư mục Spam."
-        });
+        return generic;
     }
 
     // POST /quen-mat-khau/xac-nhan — nhập OTP + mật khẩu mới (AJAX -> JSON)
@@ -370,6 +422,7 @@ public class AccountController : Controller
             if (!result.Success)
                 return BadRequest(new { errors = new { otp = new[] { result.Message ?? "Mã OTP không đúng hoặc đã hết hạn." } } });
             await ClearLoginLockAsync(email, cancellationToken);
+            await NotifyPasswordResetAsync(email, cancellationToken);
             return Json(new { success = true, message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." });
         }
         catch (Exception exception) when (IsUserUnavailable(exception, cancellationToken))
@@ -384,7 +437,7 @@ public class AccountController : Controller
         var tk = await _db.TaiKhoans.FirstOrDefaultAsync(
             t => t.Email == email && t.DeletedAt == null, cancellationToken);
         if (tk is null)
-            return BadRequest(new { errors = new { otp = new[] { "Mã OTP không đúng hoặc đã hết hạn." } } });
+            return BadRequest(new { errors = new { otp = new[] { OtpExpiredMessage } } });
 
         // Chỉ mã được gửi gần nhất còn hiệu lực mới dùng được.
         var active = await _db.PasswordResetTokens
@@ -392,24 +445,38 @@ public class AccountController : Controller
             .OrderByDescending(t => t.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
         if (active is null)
-            return BadRequest(new { errors = new { otp = new[] { "Mã OTP đã hết hạn hoặc chưa được yêu cầu. Hãy bấm gửi lại mã." } } });
+            return BadRequest(new { errors = new { otp = new[] { OtpExpiredMessage } } });
 
+        var tokenId = active.Id;
         if (active.Token != otp.Trim())
         {
-            active.Attempts++;
-            string message;
-            if (active.Attempts >= MaxOtpAttempts)
-            {
-                active.UsedAt = now;
-                message = $"Bạn đã nhập sai {MaxOtpAttempts} lần, mã này đã bị hủy. Hãy gửi lại mã mới.";
-            }
-            else
-            {
-                message = $"Mã OTP không đúng. Bạn còn {MaxOtpAttempts - active.Attempts} lần thử.";
-            }
-            await _db.SaveChangesAsync(cancellationToken);
+            // Đếm lần sai bằng 1 câu UPDATE có điều kiện (cùng cách với UserService): request đoán mã song song
+            // không thể vượt quá 5 lần. Lần thứ 5 hủy luôn mã.
+            var counted = await _db.PasswordResetTokens
+                .Where(t => t.Id == tokenId && t.UsedAt == null && t.Attempts < MaxOtpAttempts)
+                .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(t => t.Attempts, t => t.Attempts + 1)
+                        .SetProperty(t => t.UsedAt, t => t.Attempts + 1 >= MaxOtpAttempts ? now : t.UsedAt),
+                    cancellationToken);
+            var attempts = counted == 0
+                ? MaxOtpAttempts
+                : await _db.PasswordResetTokens.AsNoTracking()
+                    .Where(t => t.Id == tokenId)
+                    .Select(t => t.Attempts)
+                    .FirstAsync(cancellationToken);
+            var message = attempts >= MaxOtpAttempts
+                ? $"Bạn đã nhập sai {MaxOtpAttempts} lần, mã này đã bị hủy. Hãy gửi lại mã mới."
+                : $"Mã OTP không đúng. Bạn còn {MaxOtpAttempts - attempts} lần thử.";
             return BadRequest(new { errors = new { otp = new[] { message } } });
         }
+
+        // Mã đúng: giữ mã bằng UPDATE có điều kiện trước khi đổi mật khẩu (mã có thể vừa bị hủy/dùng ở request khác).
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var claimed = await _db.PasswordResetTokens
+            .Where(t => t.Id == tokenId && t.UsedAt == null && t.Attempts < MaxOtpAttempts && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.UsedAt, now), cancellationToken);
+        if (claimed == 0)
+            return BadRequest(new { errors = new { otp = new[] { OtpExpiredMessage } } });
 
         tk.MatKhau = BCrypt.Net.BCrypt.HashPassword(mat_khau);
         tk.SoLanDangNhapSai = 0;
@@ -419,14 +486,9 @@ public class AccountController : Controller
             .ToListAsync(cancellationToken);
         foreach (var pending in pendingTokens)
             pending.UsedAt = now;
-        _db.ThongBaos.Add(new ThongBao
-        {
-            TaiKhoanId = tk.Id, DoiTuong = "customer", Loai = "he_thong",
-            TieuDe = "Mật khẩu đã được đặt lại",
-            NoiDung = "Mật khẩu tài khoản của bạn vừa được đặt lại bằng mã OTP. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.",
-            Link = "/nguoi-dung?tab=security", DaDoc = false, CreatedAt = now,
-        });
+        AddPasswordResetNotice(tk.Id, now);
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Json(new { success = true, message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại." });
     }

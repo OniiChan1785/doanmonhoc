@@ -77,6 +77,8 @@
 </section>
 
 <section class="container-fluid px-4 px-xl-5 about-team">
+    @* Icon mạng xã hội của thành viên chưa có địa chỉ thật nên để <a> không có href (không bấm được, không nhảy lên đầu trang).
+       Khi có link: thêm href="https://..." target="_blank" rel="noopener" aria-label="Facebook của ..." vào từng thẻ <a>. *@
     <h2 class="about-section-title" data-aos="fade-up">ĐỘI NGŨ CHUYÊN GIA</h2>
     <p class="about-team__intro" data-aos="fade-up" data-aos-delay="80">Những bộ óc đứng sau YUKI — kiến tạo trải nghiệm, dựng nền tảng và tối ưu từng dòng code.</p>
     <div class="row g-4 justify-content-center">
@@ -87,11 +89,11 @@
                 <span class="team-card__role">Lead UI/UX Architect &amp; Data Analyst</span>
                 <p class="team-card__desc">Kiến trúc sư giao diện — thiết kế UI/UX, phân tích dữ liệu và dựng nên diện mạo trực quan của YUKI.</p>
                 <ul class="team-card__socials">
-                    <li><a href="#"><i class="fa-brands fa-facebook-f"></i></a></li>
-                    <li><a href="#"><i class="fa-brands fa-linkedin-in"></i></a></li>
-                    <li><a href="#"><i class="fa-solid fa-plus"></i></a></li>
-                    <li><a href="#"><i class="fa-brands fa-discord"></i></a></li>
-                    <li><a href="#"><i class="fa-solid fa-globe"></i></a></li>
+                    <li><a><i class="fa-brands fa-facebook-f"></i></a></li>
+                    <li><a><i class="fa-brands fa-linkedin-in"></i></a></li>
+                    <li><a><i class="fa-solid fa-plus"></i></a></li>
+                    <li><a><i class="fa-brands fa-discord"></i></a></li>
+                    <li><a><i class="fa-solid fa-globe"></i></a></li>
                 </ul>
             </div>
         </div>
@@ -102,11 +104,11 @@
                 <span class="team-card__role">Backend Engineer &amp; System Architect</span>
                 <p class="team-card__desc">Kiến trúc sư hệ thống — phân tích nghiệp vụ và xây dựng nền tảng back-end vững chắc, an toàn.</p>
                 <ul class="team-card__socials">
-                    <li><a href="#"><i class="fa-brands fa-facebook-f"></i></a></li>
-                    <li><a href="#"><i class="fa-brands fa-instagram"></i></a></li>
-                    <li><a href="#"><i class="fa-solid fa-plus"></i></a></li>
-                    <li><a href="#"><i class="fa-brands fa-discord"></i></a></li>
-                    <li><a href="#"><i class="fa-solid fa-globe"></i></a></li>
+                    <li><a><i class="fa-brands fa-facebook-f"></i></a></li>
+                    <li><a><i class="fa-brands fa-instagram"></i></a></li>
+                    <li><a><i class="fa-solid fa-plus"></i></a></li>
+                    <li><a><i class="fa-brands fa-discord"></i></a></li>
+                    <li><a><i class="fa-solid fa-globe"></i></a></li>
                 </ul>
             </div>
         </div>
@@ -123,5 +125,5 @@
 </section>
 
 @section Scripts {
-    <script>AOS.init({ duration: 700, once: true });</script>
+    <script>if (typeof AOS !== 'undefined') AOS.init({ duration: 700, once: true });</script>
 }

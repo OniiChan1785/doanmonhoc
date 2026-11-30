@@ -21,18 +21,45 @@
     </section>
     <section class="admin-panel">
         <h2 class="admin-panel__title mb-3">Cập nhật trạng thái</h2>
-        <form method="post" action="/admin/don-hang/@Model.Id/trang-thai">
-            <div class="admin-field"><label class="admin-field__label">Trạng thái</label><select class="admin-field__select" name="trangThai">
-                <option value="cho_xac_nhan" selected="@(Model.TrangThaiDonHang == "cho_xac_nhan")">Chờ xác nhận</option>
-                <option value="dang_chuan_bi" selected="@(Model.TrangThaiDonHang == "dang_chuan_bi")">Đang chuẩn bị</option>
-                <option value="dang_giao" selected="@(Model.TrangThaiDonHang == "dang_giao")">Đang giao</option>
-                <option value="da_giao" selected="@(Model.TrangThaiDonHang == "da_giao")">Đã giao</option>
-                <option value="da_huy" selected="@(Model.TrangThaiDonHang == "da_huy")">Đã hủy</option>
-                <option value="da_hoan_tien" selected="@(Model.TrangThaiDonHang == "da_hoan_tien")">Đã hoàn tiền</option>
-            </select></div>
-            <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
-        </form>
+        @{ var nextStatuses = YukiGamingStore.Helpers.OrderStock.NextStatuses(Model); }
+        @if (YukiGamingStore.Helpers.OrderStock.AwaitingOnlinePayment(Model) && Model.TrangThaiDonHang is "cho_xac_nhan" or "dang_chuan_bi")
+        {
+            <p class="alert alert-warning py-2 small"><i class="fa-solid fa-hourglass-half me-1"></i>Đơn thanh toán online, khách chưa thanh toán: chỉ có thể chuẩn bị hoặc hủy, chưa thể giao.</p>
+        }
+        @if (nextStatuses.Count == 0)
+        {
+            @* Đã hủy / đã hoàn tiền là trạng thái cuối (xem OrderStock.NextStatuses) *@
+            <p class="mb-0">Trạng thái hiện tại: <strong>@ViewHelpers.StatusText(Model.TrangThaiDonHang)</strong>. Đơn đã kết thúc, không thể đổi trạng thái.</p>
+        }
+        else
+        {
+            <form method="post" action="/admin/don-hang/@Model.Id/trang-thai">
+                <div class="admin-field"><label class="admin-field__label">Trạng thái</label><select class="admin-field__select" name="trangThai">
+                    <option value="@Model.TrangThaiDonHang" selected>@ViewHelpers.StatusText(Model.TrangThaiDonHang) (hiện tại)</option>
+                    @foreach (var s in nextStatuses)
+                    {
+                        <option value="@s">@ViewHelpers.StatusText(s)</option>
+                    }
+                </select></div>
+                <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
+            </form>
+        }
         <div class="mt-4"><div>Tạm tính: <strong>@Vnd(Model.TamTinh)</strong></div><div>Giảm giá: <strong>@Vnd(Model.GiamGia)</strong></div><div>Tổng tiền: <strong class="admin-table__price">@Vnd(Model.TongTien)</strong></div></div>
+
+        @* Thanh toán: trạng thái trên đơn (don_hangs) + bản ghi giao dịch (thanh_toans) *@
+        <h2 class="admin-panel__title mt-4 mb-2">Thanh toán</h2>
+        <div>Phương thức: <strong>@PaymentMethodText(Model.PhuongThucThanhToan)</strong></div>
+        <div>Trạng thái: <span class="admin-badge @PaymentBadgeCss(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan)">@PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan).Text</span></div>
+        @if (Model.ThanhToan != null)
+        {
+            <div>Giao dịch: <strong>@PaymentRecordText(Model.ThanhToan.TrangThai)</strong> · @Vnd(Model.ThanhToan.SoTien)</div>
+            <div>Mã giao dịch: <strong>@(Model.ThanhToan.MaGiaoDich ?? "—")</strong></div>
+            <div>Thời điểm thanh toán: <strong>@(Model.ThanhToan.ThoiGianThanhToan?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div>
+        }
+        else
+        {
+            <div class="admin-table__muted">Chưa có bản ghi giao dịch.</div>
+        }
     </section>
 </div>
 

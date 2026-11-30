@@ -10,6 +10,7 @@ public sealed class OrderDbContext(DbContextOptions<OrderDbContext> options) : D
     public DbSet<ChiTietDonHang> ChiTietDonHangs => Set<ChiTietDonHang>();
     public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
     public DbSet<SanPham> SanPhams => Set<SanPham>();
+    public DbSet<BienTheSanPham> BienTheSanPhams => Set<BienTheSanPham>();
     public DbSet<ThongBao> ThongBaos => Set<ThongBao>();
     public DbSet<MaGiamGia> MaGiamGias => Set<MaGiamGia>();
 

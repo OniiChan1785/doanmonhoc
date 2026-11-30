@@ -1365,3 +1365,6 @@ body.admin-body[data-theme="light"] .dash-todo__item:hover { border-color: rgba(
     .dash-live__dot, .admin-table__row.is-new { animation: none; }
 }
 /* #endregion */
+
+/* Badge trạng thái thanh toán trong bảng đơn hàng: không xuống dòng giữa chữ */
+.admin-table td .admin-badge { white-space: nowrap; }

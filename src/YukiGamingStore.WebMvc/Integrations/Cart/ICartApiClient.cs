@@ -34,6 +34,13 @@ public interface ICartApiClient
         decimal couponDiscount,
         CancellationToken cancellationToken);
 
+    // Đồng bộ giỏ trong session với catalog hiện tại (giá, tồn kho, ngừng bán); Notices liệt kê những gì đã đổi.
+    Task<CartApiResult> RefreshAsync(
+        IReadOnlyList<CartItem> items,
+        string? couponCode,
+        decimal couponDiscount,
+        CancellationToken cancellationToken);
+
     Task<CartApiResult> ApplyCouponAsync(
         IReadOnlyList<CartItem> items,
         string? code,

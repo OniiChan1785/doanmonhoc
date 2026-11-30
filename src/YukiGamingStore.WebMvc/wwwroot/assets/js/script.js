@@ -859,6 +859,11 @@ function initCartPage() {
     var list = document.querySelector('.cart-page__list');
     if (!list) return; // chỉ chạy ở cart.html
 
+    // [YUKI] Vô hiệu hoá handler demo tĩnh (giống initCheckout): trang giỏ hàng dùng JS RIÊNG trong
+    // Views/GioHang/Cart.cshtml (gọi server thật). Handler cũ chạy song song làm sai số liệu:
+    // coupon giả (YUKI50 giảm 50%) tính lại tổng tiền dù server báo mã không hợp lệ, chữ thông báo không dấu.
+    return;
+
     var FREE_SHIP = 500000;       // mốc freeship
     var discountRate = 0;          // % giảm theo coupon
 

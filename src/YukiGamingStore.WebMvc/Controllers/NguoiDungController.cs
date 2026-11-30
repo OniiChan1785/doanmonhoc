@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Controllers;
 
@@ -101,6 +102,12 @@ public class NguoiDungController : Controller
             TempData["Error"] = "Vui lòng nhập đầy đủ họ tên và email.";
             return Redirect("/nguoi-dung?tab=profile");
         }
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+        {
+            TempData["Error"] = emailError;
+            return Redirect("/nguoi-dung?tab=profile");
+        }
+        email = email.Trim();
 
         var avatarPath = await StoreAvatarAsync(avatar);
 
@@ -230,6 +237,72 @@ public class NguoiDungController : Controller
         await NotifyAsync(uid, "Mật khẩu đã được đổi", "Mật khẩu tài khoản của bạn vừa được thay đổi, các thiết bị khác đã bị đăng xuất. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.", "/nguoi-dung?tab=security");
         TempData["Success"] = "Đã đổi mật khẩu.";
         return Redirect("/nguoi-dung?tab=security");
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PhonePattern = new(@"^0\d{9,10}$");
+
+    // POST /nguoi-dung/dia-chi — khách tự thêm địa chỉ vào sổ địa chỉ (trước đây chỉ lưu được khi đặt hàng).
+    [HttpPost("/nguoi-dung/dia-chi")]
+    public async Task<IActionResult> AddAddress(
+        string? tenNguoiNhan,
+        string? soDienThoai,
+        string? tinhThanh,
+        string? quanHuyen,
+        string? phuongXa,
+        string? diaChiCuThe,
+        bool isMacDinh,
+        CancellationToken cancellationToken)
+    {
+        var uid = CurrentUserId();
+        tenNguoiNhan = tenNguoiNhan?.Trim();
+        soDienThoai = soDienThoai?.Trim();
+        tinhThanh = tinhThanh?.Trim();
+        quanHuyen = quanHuyen?.Trim();
+        phuongXa = string.IsNullOrWhiteSpace(phuongXa) ? null : phuongXa.Trim();
+        diaChiCuThe = diaChiCuThe?.Trim();
+
+        var error = string.IsNullOrWhiteSpace(tenNguoiNhan) || tenNguoiNhan.Length > 100 ? "Vui lòng nhập tên người nhận (tối đa 100 ký tự)."
+            : string.IsNullOrWhiteSpace(soDienThoai) || !PhonePattern.IsMatch(soDienThoai) ? "Số điện thoại phải gồm 10-11 chữ số và bắt đầu bằng 0."
+            : string.IsNullOrWhiteSpace(tinhThanh) || tinhThanh.Length > 100 ? "Vui lòng chọn Tỉnh/Thành phố."
+            : string.IsNullOrWhiteSpace(quanHuyen) || quanHuyen.Length > 100 ? "Vui lòng chọn Quận/Huyện."
+            : phuongXa?.Length > 100 ? "Phường/Xã tối đa 100 ký tự."
+            : string.IsNullOrWhiteSpace(diaChiCuThe) || diaChiCuThe.Length > 255 ? "Vui lòng nhập địa chỉ cụ thể (tối đa 255 ký tự)."
+            : null;
+        if (error != null)
+        {
+            TempData["Error"] = error;
+            TempData["AddressFormOpen"] = true;
+            return Redirect("/nguoi-dung?tab=addresses");
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var hasAny = await _db.DiaChis.AnyAsync(x => x.TaiKhoanId == uid && x.DeletedAt == null, cancellationToken);
+        var makeDefault = isMacDinh || !hasAny; // địa chỉ đầu tiên luôn là mặc định
+        if (makeDefault && hasAny)
+        {
+            await _db.DiaChis.Where(x => x.TaiKhoanId == uid && x.IsMacDinh && x.DeletedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsMacDinh, false), cancellationToken);
+        }
+
+        var now = DateTime.Now;
+        _db.DiaChis.Add(new DiaChi
+        {
+            TaiKhoanId = uid,
+            TenNguoiNhan = tenNguoiNhan!,
+            SoDienThoai = soDienThoai!,
+            TinhThanh = tinhThanh!,
+            QuanHuyen = quanHuyen!,
+            PhuongXa = phuongXa,
+            DiaChiCuThe = diaChiCuThe!,
+            IsMacDinh = makeDefault,
+            NgayTao = now,
+            NgayCapNhat = now,
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        TempData["Success"] = "Đã thêm địa chỉ mới.";
+        return Redirect("/nguoi-dung?tab=addresses");
     }
 
     // GET /thong-bao/{id} — mở 1 thông báo của khách hàng, đánh dấu đã đọc rồi chuyển tới trang liên quan

@@ -1,0 +1,107 @@
+@model DonHang
+@* Trang MÔ PHỎNG thanh toán QR (Controllers/ThanhToanQrController.cs), dùng cho "Chuyển khoản QR" và "Ví MoMo".
+   Không nối cổng thanh toán thật, không trừ tiền thật. *@
+@{
+    var methodText = PaymentMethodText(Model.PhuongThucThanhToan);
+    ViewData["Title"] = "Thanh toán " + methodText + " (mô phỏng) - YUKI Gaming Store";
+    var isMomo = Model.PhuongThucThanhToan == "momo";
+    const int size = 25;
+    var cells = QrCells(Model.MaDonHang, size);
+}
+@functions {
+    // Hình QR giả, cố định theo mã đơn: 3 ô định vị ở góc như QR thật, phần còn lại sinh từ SHA-256.
+    // Chỉ để minh họa giao diện, KHÔNG phải mã QR hợp lệ (không dùng thư viện hay API ngoài).
+    static bool[,] QrCells(string seed, int size)
+    {
+        var cells = new bool[size, size];
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(seed));
+        var bit = 0;
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            if (bit / 8 >= bytes.Length)
+            {
+                bytes = System.Security.Cryptography.SHA256.HashData(bytes);
+                bit = 0;
+            }
+            cells[y, x] = (bytes[bit / 8] >> (bit % 8) & 1) == 1;
+            bit++;
+        }
+        foreach (var (ox, oy) in new[] { (0, 0), (size - 7, 0), (0, size - 7) })
+        {
+            for (var y = -1; y <= 7; y++)
+            for (var x = -1; x <= 7; x++)
+            {
+                int cx = ox + x, cy = oy + y;
+                if (cx < 0 || cy < 0 || cx >= size || cy >= size) continue;
+                var ring = Math.Max(Math.Abs(x - 3), Math.Abs(y - 3));
+                cells[cy, cx] = x is >= 0 and <= 6 && y is >= 0 and <= 6 && ring != 2;
+            }
+        }
+        return cells;
+    }
+}
+
+<main class="success-page qr-pay @(isMomo ? "qr-pay--momo" : "") container-fluid px-4 px-xl-5">
+    <div class="success-page__inner">
+        <span class="success-page__eyebrow">ĐƠN HÀNG #@Model.MaDonHang</span>
+        <h1 class="success-page__title">Thanh toán @(isMomo ? "qua Ví MoMo" : "chuyển khoản QR")</h1>
+        <p class="success-page__desc">
+            <span class="qr-pay__badge"><i class="fa-solid fa-flask"></i> Mô phỏng</span>
+            Trang này giả lập cổng thanh toán cho đồ án: không kết nối ngân hàng/ví thật và không trừ tiền thật.
+        </p>
+
+        @if (TempData["QrError"] != null)
+        {
+            <div class="alert alert-danger py-2 small text-start"><i class="fa-solid fa-circle-exclamation me-1"></i>@TempData["QrError"]</div>
+        }
+
+        <div class="qr-pay__qr" aria-label="Mã QR mô phỏng, không quét được">
+            <svg viewBox="-2 -2 @(size + 4) @(size + 4)" role="img" aria-hidden="true" shape-rendering="crispEdges">
+                <rect x="-2" y="-2" width="@(size + 4)" height="@(size + 4)" fill="#fff" />
+                @for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        if (cells[y, x])
+                        {
+                            <rect x="@x" y="@y" width="1" height="1" fill="#1a1a1a" />
+                        }
+                    }
+                }
+            </svg>
+            <span class="qr-pay__qr-note">Mã QR minh họa — không quét được</span>
+        </div>
+
+        <div class="success-card">
+            <div class="success-card__row"><span><i class="fa-solid fa-hashtag"></i> Mã đơn hàng</span><strong>#@Model.MaDonHang</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-wallet"></i> Phương thức</span><strong>@methodText</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-message"></i> Nội dung</span><strong>YUKI @Model.MaDonHang</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-circle-info"></i> Trạng thái</span><strong><span class="qr-pay__status"><i class="fa-solid fa-hourglass-half"></i> Chờ thanh toán</span></strong></div>
+            <div class="success-card__row success-card__row--total"><span>Số tiền</span><strong>@Vnd(Model.TongTien)</strong></div>
+        </div>
+
+        <div class="qr-pay__actions">
+            <form method="post" action="/thanh-toan/qr/@Model.MaDonHang/xac-nhan" class="m-0" data-qr-form>
+                <button type="submit" class="error-btn error-btn--primary"><i class="fa-solid fa-circle-check"></i> Tôi đã thanh toán</button>
+            </form>
+            <a href="/don-hang/@Model.MaDonHang" class="error-btn error-btn--ghost"><i class="fa-solid fa-arrow-left"></i> Quay lại đơn hàng</a>
+        </div>
+        <p class="qr-pay__later">
+            Chưa thanh toán ngay? Đơn được giữ ở trạng thái <strong>Chờ thanh toán</strong>; bạn có thể thanh toán sau trong trang chi tiết đơn hàng.
+            Cửa hàng chỉ giao hàng sau khi đơn đã được thanh toán.
+            Đơn chưa thanh toán sau <strong>@YukiGamingStore.Shared.PaymentMethods.UnpaidOnlineOrderTimeoutMinutes phút</strong> kể từ lúc đặt sẽ tự hủy để trả hàng về kho.
+        </p>
+    </div>
+</main>
+
+@section Scripts {
+<script>
+    // Khóa nút sau lần bấm đầu, tránh gửi 2 lần.
+    document.querySelectorAll('[data-qr-form]').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        });
+    });
+</script>
+}

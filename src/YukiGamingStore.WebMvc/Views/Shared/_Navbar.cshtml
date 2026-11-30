@@ -42,6 +42,9 @@
                 <li><a href="/gioi-thieu" class="navbar__link @Active("/gioi-thieu")">Giới thiệu về chúng tôi</a></li>
                 <li><a href="/lien-he" class="navbar__link @Active("/lien-he")">Liên hệ</a></li>
             </ul>
+        </div>
+        @* Nút tìm kiếm/thông báo/giỏ hàng/tài khoản nằm NGOÀI menu hamburger: trên mobile luôn thấy giỏ hàng
+           và số lượng (trước đây bị ẩn trong menu). Desktop vẫn ở cột 3 của lưới như cũ. *@
             <div class="navbar__actions">
                 <button type="button" class="navbar__icon-btn navbar__icon-btn--btn" id="openSearchBtn" aria-label="Tìm kiếm">
                     <i class="fa-solid fa-magnifying-glass"></i>
@@ -125,6 +128,5 @@
                     <a href="/dang-nhap" class="navbar__icon-btn" aria-label="Đăng nhập"><i class="fa-regular fa-user"></i></a>
                 }
             </div>
-        </div>
     </div>
 </nav>

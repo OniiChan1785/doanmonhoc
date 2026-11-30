@@ -17,43 +17,8 @@
         <p class="contact-head__sub">Đội ngũ kỹ thuật luôn sẵn sàng hỗ trợ bạn 24/7. Gửi tín hiệu cho chúng tôi ngay!</p>
     </header>
 
-    <div class="row g-4">
-        <div class="col-lg-5" data-aos="fade-right">
-            <div class="contact-info">
-                <h3 class="contact-info__title"><i class="fa-solid fa-tower-broadcast"></i> TRẠM CHỈ HUY</h3>
-                <div class="contact-info__item">
-                    <span class="contact-info__icon"><i class="fa-solid fa-location-dot"></i></span>
-                    <div>
-                        <p class="contact-info__label">Địa chỉ trụ sở</p>
-                        <p class="contact-info__value">Số 1 Võ Văn Ngân, P. Linh Chiểu, TP. Thủ Đức, TP. Hồ Chí Minh</p>
-                    </div>
-                </div>
-                <div class="contact-info__item">
-                    <span class="contact-info__icon"><i class="fa-solid fa-headset"></i></span>
-                    <div>
-                        <p class="contact-info__label">Đường dây nóng</p>
-                        <p class="contact-info__value">+84 1900 8888 (24/7 Support)</p>
-                    </div>
-                </div>
-                <div class="contact-info__item">
-                    <span class="contact-info__icon"><i class="fa-solid fa-envelope"></i></span>
-                    <div>
-                        <p class="contact-info__label">Liên hệ điện tử</p>
-                        <p class="contact-info__value">hq&#64;YUKIgaming.com.vn</p>
-                    </div>
-                </div>
-                <a href="https://www.google.com/maps?q=1+Vo+Van+Ngan,+Linh+Chieu,+Thu+Duc,+Ho+Chi+Minh" target="_blank" rel="noopener" class="contact-info__map-btn">
-                    <i class="fa-solid fa-map-location-dot"></i> Open in Maps
-                </a>
-                <div class="contact-map">
-                    <iframe src="https://www.google.com/maps?q=1+Vo+Van+Ngan,+Linh+Chieu,+Thu+Duc,+Ho+Chi+Minh&output=embed"
-                            width="100%" height="100%" style="border:0;" allowfullscreen=""
-                            loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Bản đồ YUKI"></iframe>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-lg-7" data-aos="fade-left">
+    <div class="row g-4 justify-content-center">
+        <div class="col-lg-8" data-aos="fade-up">
             <div class="contact-form-card">
                 <h3 class="contact-form-card__title"><i class="fa-solid fa-satellite-dish"></i> KÊNH TRUYỀN TIN</h3>
                 <form class="contact-form" action="/lien-he" method="POST">
@@ -129,5 +94,5 @@
 </main>
 
 @section Scripts {
-    <script>AOS.init({ duration: 700, once: true });</script>
+    <script>if (typeof AOS !== 'undefined') AOS.init({ duration: 700, once: true });</script>
 }

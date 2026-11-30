@@ -25,13 +25,13 @@ public static class CouponHelper
         if (mg.NgayHetHan.HasValue && mg.NgayHetHan.Value.Date < today)
             return new Result(false, "Mã đã hết hạn.", 0);
         if (subtotal < mg.GiaTriDonToiThieu)
-            return new Result(false, $"Đơn tối thiểu {mg.GiaTriDonToiThieu:#,##0}đ để dùng mã.", 0);
+            return new Result(false, $"Đơn tối thiểu {ViewHelpers.Vnd(mg.GiaTriDonToiThieu)} để dùng mã.", 0);
         if (mg.SoLanSuDungToiDa.HasValue && mg.SoLanDaDung >= mg.SoLanSuDungToiDa.Value)
             return new Result(false, "Mã đã hết lượt sử dụng.", 0);
 
         var discount = mg.Loai == "phan_tram" ? subtotal * mg.GiaTri / 100m : mg.GiaTri;
         if (discount > subtotal) discount = subtotal;
-        return new Result(true, $"Áp dụng mã thành công! Giảm {discount:#,##0}đ.", discount);
+        return new Result(true, $"Áp dụng mã thành công! Giảm {ViewHelpers.Vnd(discount)}.", discount);
     }
 
     // Gọi ở đầu mỗi trang có hiển thị tổng tiền (giỏ hàng, thanh toán): nếu session đang giữ

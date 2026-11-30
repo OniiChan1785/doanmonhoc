@@ -40,6 +40,9 @@ public sealed class ProductApiItem
     public bool IsHot { get; init; }
     public bool IsSale { get; init; }
     public string? MainImage { get; init; }
+    // Khoảng giá theo màu (Shared/VariantPriceRules). 0 khi CatalogService bản cũ chưa gửi trường này.
+    public decimal LowestPrice { get; init; }
+    public decimal HighestPrice { get; init; }
 }
 
 public sealed class ProductApiDetail

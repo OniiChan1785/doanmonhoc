@@ -77,12 +77,13 @@
                     <span class="detail-info__rating-text">@p.DiemDanhGia.ToString("0.0") (@p.SoLuongDanhGia đánh giá)</span>
                 </div>
 
-                <div class="detail-info__price-box">
+                <div class="detail-info__price-box" id="detailPriceBox" data-old-price="@((long)(p.GiaGoc ?? 0))">
                     <span class="detail-info__price">@p.FormattedPrice()</span>
                     @if (p.FormattedOldPrice() != null)
                     {
-                        <del class="detail-info__old-price">@p.FormattedOldPrice()</del>
-                        <span class="detail-info__save">Tiết kiệm @Vnd((p.GiaGoc ?? 0) - p.GiaBan)</span>
+                        @* Script đổi màu bên dưới tính lại "Tiết kiệm" theo giá của màu đang chọn *@
+                        <del class="detail-info__old-price" id="detailOldPrice">@p.FormattedOldPrice()</del>
+                        <span class="detail-info__save" id="detailSave">Tiết kiệm @Vnd((p.GiaGoc ?? 0) - p.GiaBan)</span>
                     }
                 </div>
 
@@ -115,9 +116,11 @@
                             {
                                 var v = variants[vi];
                                 var idx = (v.HinhAnhId.HasValue && imgIndex.ContainsKey(v.HinhAnhId.Value)) ? imgIndex[v.HinhAnhId.Value].ToString() : "";
-                                <button type="button" class="detail-swatch @(vi == 0 ? "is-active" : "") @(v.SoLuongTon <= 0 ? "is-soldout" : "")"
+                                @* Tồn kho tính theo sản phẩm (giỏ/đơn chặn theo san_phams.so_luong_ton); tồn theo màu không được
+                                   cập nhật khi bán hay nhập kho nên không dùng để hiển thị hoặc khóa màu. *@
+                                <button type="button" class="detail-swatch @(vi == 0 ? "is-active" : "")"
                                         data-variant="@v.TenBienThe" data-hex="@(v.MaHex ?? "#222")" data-pricediff="@((long)v.GiaChenhLech)"
-                                        data-stock="@v.SoLuongTon" data-img-index="@idx" title="@v.TenBienThe" @(v.SoLuongTon <= 0 ? "disabled" : "")>
+                                        data-img-index="@idx" title="@v.TenBienThe">
                                     <span class="detail-swatch__dot" style="background:@(v.MaHex ?? "#222")"></span>
                                     <span class="detail-swatch__name">@v.TenBienThe</span>
                                 </button>
@@ -317,7 +320,6 @@
     var swatches = wrap ? Array.prototype.slice.call(wrap.querySelectorAll('.detail-swatch')) : [];
     var nameEl = document.getElementById('selectedVariantName');
     var priceEl = document.querySelector('.detail-info__price');
-    var stockEl = document.getElementById('detailStockText');
     var basePrice = wrap ? (parseInt(wrap.dataset.basePrice) || 0) : 0;
     function fmt(n) { return Number(n).toLocaleString('vi-VN') + 'đ'; }
     function switchGalleryImage(idx) { var thumbs = document.querySelectorAll('.detail-gallery__thumb'); if (thumbs[idx]) thumbs[idx].click(); }
@@ -327,14 +329,22 @@
         if (nameEl) nameEl.textContent = sw.dataset.variant || '';
         var diff = parseInt(sw.dataset.pricediff) || 0;
         if (priceEl && basePrice) priceEl.textContent = fmt(basePrice + diff);
-        if (stockEl) stockEl.textContent = '(' + (parseInt(sw.dataset.stock) || 0) + ' sản phẩm)';
+        // Giá gạch ngang là giá niêm yết của sản phẩm: "Tiết kiệm" tính theo giá màu đang chọn,
+        // màu đắt hơn giá niêm yết thì ẩn cả hai (trước đây luôn tính theo giá gốc của sản phẩm).
+        var oldEl = document.getElementById('detailOldPrice'), saveEl = document.getElementById('detailSave');
+        if (oldEl && saveEl && basePrice) {
+            var save = (parseInt(document.getElementById('detailPriceBox').dataset.oldPrice) || 0) - (basePrice + diff);
+            oldEl.style.display = saveEl.style.display = save > 0 ? '' : 'none';
+            if (save > 0) saveEl.textContent = 'Tiết kiệm ' + fmt(save);
+        }
         var imgIdx = sw.dataset.imgIndex;
         if (!isInit && imgIdx !== '' && imgIdx != null) switchGalleryImage(parseInt(imgIdx));
     }
     if (swatches.length) {
-        var init = swatches.filter(function (s) { return !s.disabled; })[0] || swatches[0];
+        // Màu mặc định = màu đầu tiên (theo Id), trùng với màu CartService/OrderService gán khi "Chọn nhanh".
+        var init = swatches[0];
         select(init, true);
-        swatches.forEach(function (sw) { sw.addEventListener('click', function () { if (!sw.disabled) select(sw); }); });
+        swatches.forEach(function (sw) { sw.addEventListener('click', function () { select(sw); }); });
     }
     var addBtn = document.getElementById('detailAddCart');
     var qtyInput = document.getElementById('detailQtyInput');

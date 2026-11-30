@@ -34,10 +34,21 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
             products = products.Where(product => product.DanhMuc != null && product.DanhMuc.Slug == category);
         if (!string.IsNullOrWhiteSpace(brand) && brand != "all")
             products = products.Where(product => product.ThuongHieu != null && product.ThuongHieu.Slug == brand);
-        if (minimumPrice.HasValue)
-            products = products.Where(product => product.GiaBan >= minimumPrice.Value);
-        if (maximumPrice.HasValue)
-            products = products.Where(product => product.GiaBan <= maximumPrice.Value);
+        if (minimumPrice.HasValue || maximumPrice.HasValue)
+        {
+            // Lọc theo giá khách mua được (giá bán + phụ thu màu, quy tắc ở Shared/VariantPriceRules.cs):
+            // khớp nếu có ít nhất một mức giá nằm trong khoảng. Trước đây chỉ so giá bán gốc, nên màu rẻ hơn bị lọc mất.
+            var hasMin = minimumPrice.HasValue;
+            var min = minimumPrice ?? 0;
+            var hasMax = maximumPrice.HasValue;
+            var max = maximumPrice ?? 0;
+            products = products.Where(product =>
+                (product.BienThes.Count(variant => variant.IsActive) < 2
+                    && (!hasMin || product.GiaBan >= min) && (!hasMax || product.GiaBan <= max))
+                || product.BienThes.Any(variant => variant.IsActive
+                    && (!hasMin || product.GiaBan + variant.GiaChenhLech >= min)
+                    && (!hasMax || product.GiaBan + variant.GiaChenhLech <= max)));
+        }
         if (tag == "sale")
             products = products.Where(product => product.IsSale);
         else if (tag == "hot")
@@ -45,8 +56,9 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
 
         products = (sort ?? "default") switch
         {
-            "price-asc" => products.OrderBy(product => product.GiaBan),
-            "price-desc" => products.OrderByDescending(product => product.GiaBan),
+            // Sắp theo giá thấp nhất mua được, đúng con số "Từ X" trên thẻ sản phẩm.
+            "price-asc" => products.OrderBy(LowestPrice),
+            "price-desc" => products.OrderByDescending(LowestPrice),
             "name" => products.OrderBy(product => product.Ten),
             "newest" => products.OrderByDescending(product => product.NgayTao),
             "rating" => products.OrderByDescending(product => product.DiemDanhGia)
@@ -122,6 +134,7 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
     public async Task<CartProductDto?> GetCartProductAsync(long id, CancellationToken cancellationToken)
     {
         var product = await repository.QueryProducts()
+            .Include(item => item.BienThes)
             .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (product is null)
             return null;
@@ -139,7 +152,12 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
             product.ThuongHieu?.Ten,
             product.GiaBan,
             product.SoLuongTon,
-            mainImage);
+            mainImage,
+            product.BienThes
+                .Where(variant => variant.IsActive)
+                .OrderBy(variant => variant.Id)
+                .Select(variant => new CartVariantDto(variant.TenBienThe, variant.GiaChenhLech))
+                .ToList());
     }
 
     public async Task<PagedResult<SecondHandProductDto>> GetSecondHandProductsAsync(
@@ -302,8 +320,18 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
                 brand.SanPhams.Count(product => product.IsActive && product.DeletedAt == null)))
             .ToListAsync(cancellationToken);
 
+    // Giá thấp nhất mua được, viết dạng biểu thức để chạy trong SQL (cùng quy tắc Shared/VariantPriceRules.Range):
+    // từ 2 màu thì là phụ thu nhỏ nhất; 0–1 màu thì giá gốc, trừ khi màu duy nhất có phụ thu âm.
+    private static readonly System.Linq.Expressions.Expression<Func<SanPham, decimal>> LowestPrice = product =>
+        product.GiaBan + (product.BienThes.Count(variant => variant.IsActive) >= 2
+            ? product.BienThes.Where(variant => variant.IsActive).Min(variant => (decimal?)variant.GiaChenhLech) ?? 0m
+            : product.BienThes.Where(variant => variant.IsActive && variant.GiaChenhLech < 0).Min(variant => (decimal?)variant.GiaChenhLech) ?? 0m);
+
     private static ProductListItemDto MapProductListItem(SanPham product)
     {
+        var (lowestPrice, highestPrice) = YukiGamingStore.Shared.VariantPriceRules.Range(
+            product.GiaBan,
+            product.BienThes.Where(variant => variant.IsActive).Select(variant => variant.GiaChenhLech));
         var mainImage = product.HinhAnhs
             .OrderByDescending(image => image.IsMain)
             .ThenBy(image => image.ThuTu)
@@ -326,7 +354,9 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
             product.SoLuongDanhGia,
             product.IsHot,
             product.IsSale,
-            mainImage);
+            mainImage,
+            lowestPrice,
+            highestPrice);
     }
 
     private static SecondHandProductDto MapSecondHandProduct(SanPham2nd product) => new(

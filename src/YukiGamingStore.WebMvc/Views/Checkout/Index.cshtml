@@ -27,6 +27,16 @@
             <i class="fa-solid fa-triangle-exclamation me-1"></i>@ViewBag.CouponNotice
         </div>
     }
+    @* Giỏ vừa được đồng bộ với giá/tồn kho hiện tại (Helpers/CartSync.cs): tổng tiền bên dưới là số mới *@
+    @if (ViewBag.CartNotices is List<string> cartNotices && cartNotices.Count > 0)
+    {
+        <div class="alert alert-warning my-3 py-2 small" role="status">
+            <i class="fa-solid fa-circle-info me-1"></i>Giỏ hàng đã được cập nhật theo thông tin sản phẩm mới nhất, vui lòng kiểm tra lại trước khi đặt:
+            <ul class="mb-0 mt-1 ps-4">
+                @foreach (var notice in cartNotices) { <li>@notice</li> }
+            </ul>
+        </div>
+    }
     <header class="checkout-head" data-aos="fade-up">
         <span class="checkout-head__eyebrow"><i class="fa-solid fa-lock"></i> THANH TOÁN AN TOÀN</span>
         <h1 class="checkout-head__title">Hoàn Tất Đơn Hàng</h1>
@@ -41,6 +51,8 @@
     </div>
 
     <form action="/thanh-toan" method="POST" id="checkoutForm">
+        @* Mã đơn cấp sẵn khi mở trang: gửi lại 2 lần vẫn cùng mã nên chỉ ra 1 đơn (CheckoutController.Place). *@
+        <input type="hidden" name="ma_don_hang" value="@ViewBag.MaDonHang" />
         <div class="row g-4">
             <div class="col-lg-7" data-aos="fade-right">
                 <section class="co-panel mb-4">
@@ -153,11 +165,18 @@
                             <span class="co-option__icon co-option__icon--green"><i class="fa-solid fa-money-bill-wave"></i></span>
                             <span class="co-option__info"><strong>Thanh toán khi nhận hàng (COD)</strong><small>Trả tiền mặt khi nhận sản phẩm</small></span>
                         </label>
+                        @* QR và MoMo đều tới trang thanh toán QR mô phỏng sau khi đặt hàng (ThanhToanQrController) *@
+                        <label class="co-option">
+                            <input type="radio" name="phuong_thuc_thanh_toan" value="qr">
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon co-option__icon--blue"><i class="fa-solid fa-qrcode"></i></span>
+                            <span class="co-option__info"><strong>Chuyển khoản QR</strong><small>Quét mã QR ngân hàng (mô phỏng)</small></span>
+                        </label>
                         <label class="co-option">
                             <input type="radio" name="phuong_thuc_thanh_toan" value="momo">
                             <span class="co-option__radio"></span>
                             <span class="co-option__icon co-option__icon--momo"><i class="fa-solid fa-wallet"></i></span>
-                            <span class="co-option__info"><strong>Ví MoMo</strong><small>Quét mã QR thanh toán nhanh</small></span>
+                            <span class="co-option__info"><strong>Ví MoMo</strong><small>Quét mã QR ví MoMo (mô phỏng)</small></span>
                         </label>
                     </div>
                 </section>
@@ -349,6 +368,32 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             btn.disabled = false;
         }).catch(function () { msg.textContent = 'Có lỗi, thử lại'; msg.className = 'co-coupon-msg txt-red'; btn.disabled = false; });
+    });
+
+    // Ô mã ưu đãi nằm trong form đặt hàng: nhấn Enter ở đây phải là "Áp dụng mã", không phải gửi đơn.
+    document.getElementById('coCoupon').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); btn.click(); }
+    });
+
+    // Chống đặt trùng đơn: sự kiện submit chỉ chạy khi form đã hợp lệ, nên khóa nút ngay lúc đó
+    // và bỏ qua mọi lần gửi tiếp theo (bấm 2 lần, nhấn Enter liên tục) cho tới khi trang mới tải.
+    var checkoutForm = document.getElementById('checkoutForm');
+    var placeBtn = checkoutForm.querySelector('.co-place-btn');
+    var placeLabel = placeBtn.innerHTML;
+    checkoutForm.addEventListener('submit', function (e) {
+        if (checkoutForm.dataset.submitting === '1') { e.preventDefault(); return; }
+        checkoutForm.dataset.submitting = '1';
+        placeBtn.disabled = true;
+        placeBtn.setAttribute('aria-busy', 'true');
+        placeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ĐANG ĐẶT HÀNG...';
+    });
+    // Quay lại trang bằng nút Back (trang lấy từ bộ nhớ đệm) thì mở khóa nút để khách đặt lại được.
+    window.addEventListener('pageshow', function (e) {
+        if (!e.persisted) return;
+        checkoutForm.dataset.submitting = '';
+        placeBtn.disabled = false;
+        placeBtn.removeAttribute('aria-busy');
+        placeBtn.innerHTML = placeLabel;
     });
 });
 </script>

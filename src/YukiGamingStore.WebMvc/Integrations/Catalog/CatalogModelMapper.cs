@@ -13,6 +13,8 @@ public static class CatalogModelMapper
         MoTaNgan = item.ShortDescription,
         GiaBan = item.Price,
         GiaGoc = item.OriginalPrice,
+        GiaTu = item.LowestPrice > 0 ? item.LowestPrice : null,
+        GiaDen = item.HighestPrice > 0 ? item.HighestPrice : null,
         SoLuongTon = item.Stock,
         DiemDanhGia = item.Rating,
         SoLuongDanhGia = item.ReviewCount,

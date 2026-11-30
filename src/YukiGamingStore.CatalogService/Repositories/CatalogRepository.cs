@@ -11,6 +11,7 @@ public sealed class CatalogRepository(CatalogDbContext db) : ICatalogRepository
         .Include(product => product.DanhMuc)
         .Include(product => product.ThuongHieu)
         .Include(product => product.HinhAnhs)
+        .Include(product => product.BienThes) // để tính khoảng giá theo màu cho thẻ sản phẩm
         .Where(product => product.IsActive && product.DeletedAt == null);
 
     public IQueryable<SanPham2nd> QuerySecondHandProducts() => db.SanPham2nds

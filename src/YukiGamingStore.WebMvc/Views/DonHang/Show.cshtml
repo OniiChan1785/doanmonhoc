@@ -19,7 +19,9 @@
     var hoanTra = (YeuCauHoanTra?)ViewBag.HoanTra;
     bool coTheHoanTra = Model.TrangThaiDonHang == "da_giao" && hoanTra == null &&
         Model.UpdatedAt.HasValue && Model.UpdatedAt.Value >= DateTime.Now.AddDays(-7);
-    string PtLabel(string p) => p switch { "cod" => "COD - Thanh toán khi nhận hàng", "momo" => "Ví MoMo", "vnpay" => "VNPAY", _ => p.ToUpper() };
+    // Tên phương thức / trạng thái thanh toán: Helpers/ViewHelpers.cs (dùng chung với trang thành công, trang QR, admin)
+    var (PayText, PayClass) = PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan);
+    bool choThanhToanQr = UsesQrPayment(Model.PhuongThucThanhToan) && coTheHuy && Model.TrangThaiThanhToan != "da_thanh_toan";
 }
 
 <main class="order-detail container-fluid px-4 px-xl-5">
@@ -100,7 +102,13 @@
 
             <section class="order-detail__panel">
                 <h3 class="order-detail__panel-title"><i class="fa-solid fa-credit-card"></i> Phương thức</h3>
-                <div class="order-detail__info-row"><i class="fa-solid fa-money-bill-wave"></i><span class="order-detail__info-value">@PtLabel(Model.PhuongThucThanhToan)</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-money-bill-wave"></i><span class="order-detail__info-value">@PaymentMethodText(Model.PhuongThucThanhToan)</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-circle-info"></i><span class="order-detail__info-label">Thanh toán</span><span class="order-detail__info-value @(PayClass)">@PayText</span></div>
+                @if (choThanhToanQr)
+                {
+                    @* Trang thanh toán QR mô phỏng (ThanhToanQrController) *@
+                    <a href="/thanh-toan/qr/@Model.MaDonHang" class="error-btn error-btn--primary w-100 justify-content-center mt-2"><i class="fa-solid fa-qrcode"></i> Thanh toán ngay</a>
+                }
                 @if (coTheHuy)
                 {
                     <form action="/don-hang/@Model.MaDonHang/huy" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn hàng này?')">

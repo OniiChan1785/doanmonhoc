@@ -1,0 +1,43 @@
+@model int
+@{
+    var originalPath = ViewData["OriginalPath"] as string ?? "";
+    var isAdmin = originalPath.StartsWith("/admin", StringComparison.OrdinalIgnoreCase);
+    var (title, desc) = Model switch
+    {
+        404 => ("Không tìm thấy trang", "Trang hoặc sản phẩm bạn tìm không tồn tại, đã ngừng bán hoặc đường dẫn bị gõ sai."),
+        403 => ("Không có quyền truy cập", "Tài khoản của bạn không được phép xem trang này."),
+        400 => ("Yêu cầu không hợp lệ", "Dữ liệu gửi lên không đúng. Vui lòng quay lại trang trước và thử lại."),
+        405 => ("Thao tác không được hỗ trợ", "Đường dẫn này không dùng cho thao tác bạn vừa thực hiện."),
+        _ => ("Đã có lỗi xảy ra", "Hệ thống chưa xử lý được yêu cầu. Vui lòng thử lại sau ít phút."),
+    };
+    ViewData["Title"] = $"{Model} - {title}";
+}
+
+<main class="error-page">
+    <div class="error-page__scanline"></div>
+    <div class="error-page__inner">
+        <h1 class="error-page__code glitch" data-text="@Model">@Model</h1>
+        <div class="error-page__divider"></div>
+        <h2 class="error-page__title">@title</h2>
+        <p class="error-page__desc">@desc</p>
+        <div class="error-page__actions">
+            @if (isAdmin)
+            {
+                <a href="/admin" class="error-btn error-btn--primary"><i class="fa-solid fa-gauge"></i> Về trang quản trị</a>
+            }
+            else
+            {
+                <a href="/" class="error-btn error-btn--primary"><i class="fa-solid fa-house"></i> Về trang chủ</a>
+                <a href="/products" class="error-btn error-btn--ghost"><i class="fa-solid fa-bag-shopping"></i> Xem sản phẩm</a>
+            }
+        </div>
+        @if (!isAdmin)
+        {
+            <div class="error-page__links">
+                <a href="/products-2nd">Sản phẩm 2ND</a>
+                <a href="/lien-he">Liên hệ hỗ trợ</a>
+                <a href="/chinh-sach-bao-hanh">Chính sách bảo hành</a>
+            </div>
+        }
+    </div>
+</main>

@@ -56,22 +56,44 @@ Profile được lưu trong `YukiGamingStore.slnLaunch` và khởi động đủ
 
 ## Cài trên máy mới
 
+Yêu cầu cài sẵn:
+
+- .NET 10 SDK và Visual Studio 2022 (17.11 trở lên) có workload **ASP.NET and web development**.
+- **SQL Server 2019 trở lên** (Developer/Express đều được): file `db/YukiGamingStore.bak`
+  được tạo từ SQL Server 2019 nên không khôi phục được trên bản cũ hơn.
+- SQL Server Management Studio (SSMS) và công cụ dòng lệnh `sqlcmd` (kiểm tra bằng `sqlcmd -?`).
+
 Không sao chép thư mục `bin`, `obj` hoặc `.vs` giữa các máy. Các thư mục này chứa
-artifact và đường dẫn tuyệt đối của máy đã build. Hãy clone repository rồi để .NET
-tạo lại chúng:
+artifact và đường dẫn tuyệt đối của máy đã build. Thực hiện lần lượt:
 
 ```powershell
+# 1. Lấy mã nguồn và build
 git clone <URL_REPOSITORY>
 cd doanmonhoc
-dotnet restore YukiGamingStore.sln --force
+dotnet restore YukiGamingStore.sln
 dotnet build YukiGamingStore.sln --no-restore
+
+# 2. Tin cậy chứng chỉ HTTPS phát triển (WebMvc chạy ở https://localhost:7268)
+dotnet dev-certs https --trust
+
+# 3. Khôi phục db/YukiGamingStore.bak bằng SSMS (xem docs/HUONG-DAN-CHAY.md, mục 3)
+
+# 4. Bổ sung bảng/cột mới mà file backup chưa có (bắt buộc, chạy lại nhiều lần vẫn an toàn)
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
+
+# 5. Mở YukiGamingStore.sln, chọn profile "Yuki Full Microservices", nhấn Ctrl+F5
+# 6. Kiểm tra nhanh toàn hệ thống
+powershell -ExecutionPolicy Bypass -File .\scripts\Test-Microservices.ps1
 ```
 
-Yêu cầu cài sẵn .NET 10 SDK, Visual Studio 2022 có workload **ASP.NET and web
-development**, SQL Server và SSMS. Các `appsettings.json` được commit chỉ chứa cấu
-hình localhost an toàn để chạy development. Cấu hình riêng từng máy đặt trong
-`appsettings.Development.local.json` hoặc User Secrets; các file local này không
-được đưa lên Git.
+Nếu máy đã cài PowerShell 7 thì có thể dùng `pwsh -File ...` thay cho
+`powershell -ExecutionPolicy Bypass -File ...`; cả hai script chạy được trên cả hai bản.
+Bỏ qua bước 4 sẽ gặp lỗi kiểu `Invalid column name 'hien_trang_chu'` hoặc
+`Invalid column name 'khoa_dang_nhap_den'`.
+
+Các `appsettings.json` được commit chỉ chứa cấu hình localhost an toàn để chạy
+development. Cấu hình riêng từng máy đặt trong `appsettings.Development.local.json`
+hoặc User Secrets; các file local này không được đưa lên Git.
 
 Ví dụ cấu hình Gemini trên mỗi máy:
 
@@ -103,8 +125,10 @@ Trạng thái tổng hợp của toàn bộ backend: `http://localhost:5190/heal
 Sau khi chạy profile đầy đủ, mở PowerShell tại thư mục repository:
 
 ```powershell
-pwsh -File .\scripts\Test-Microservices.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\Test-Microservices.ps1
 ```
+
+Script chạy được trên Windows PowerShell 5.1 (có sẵn trên Windows) và PowerShell 7 (`pwsh`).
 
 Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và các trang đọc dữ liệu; không tạo tài khoản, đơn hàng hoặc thanh toán thật.
 
@@ -113,7 +137,9 @@ Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và 
 - `CatalogService`: sản phẩm mới, sản phẩm 2ND, danh mục, thương hiệu và chi tiết sản phẩm.
 - `CartService`: thao tác giỏ hàng, tính tổng và kiểm tra coupon; Session vẫn nằm tại WebMvc ở giai đoạn hiện tại.
 - `OrderService`: tạo đơn, chi tiết, lịch sử, hủy đơn và cập nhật tồn kho.
-- `PaymentService`: khởi tạo và mô phỏng trạng thái thanh toán.
+- `PaymentService`: khởi tạo và mô phỏng trạng thái thanh toán. Đơn chọn **Chuyển khoản QR** hoặc **Ví MoMo**
+  được chuyển tới trang `/thanh-toan/qr/{mã đơn}` (QR minh họa, không nối cổng thanh toán thật); chỉ khi khách bấm
+  "Tôi đã thanh toán" thì thanh toán mới được ghi nhận thành công. Đơn chưa thanh toán thì admin chưa giao được.
 - `UserService`: đăng ký, đăng nhập, hồ sơ và đổi mật khẩu; WebMvc tiếp tục phát hành cookie.
 
 Thông tin database, tài khoản demo và hướng dẫn khôi phục dữ liệu nằm trong `docs/HUONG-DAN-CHAY.md`.

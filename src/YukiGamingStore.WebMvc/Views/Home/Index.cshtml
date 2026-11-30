@@ -216,5 +216,6 @@
 </main>
 
 @section Scripts {
-    <script>AOS.init({ duration: 700, once: true });</script>
+    @* AOS tải từ CDN: không có mạng thì bỏ qua hiệu ứng thay vì báo lỗi JavaScript. *@
+    <script>if (typeof AOS !== 'undefined') AOS.init({ duration: 700, once: true });</script>
 }

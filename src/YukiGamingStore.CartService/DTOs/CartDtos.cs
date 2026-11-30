@@ -51,7 +51,9 @@ public sealed record CartStateDto(
     string? CouponCode,
     decimal CouponDiscount);
 
+// Notices: các thay đổi khi đồng bộ giỏ với catalog (giá đổi, hết hàng, ngừng bán...) để WebMvc báo cho khách.
 public sealed record CartOperationResult(
     bool Success,
     string? Message,
-    CartStateDto? Data);
+    CartStateDto? Data,
+    IReadOnlyList<string>? Notices = null);
