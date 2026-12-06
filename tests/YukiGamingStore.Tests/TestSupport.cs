@@ -100,11 +100,25 @@ public sealed class TestDatabase : IDisposable
             SoLuongTon = stock,
             IsActive = true,
         };
+        // Mặc định mỗi màu có tồn bằng tồn sản phẩm (không giới hạn thêm); test tồn theo màu đặt lại bằng SetColorStock.
         foreach (var (color, extra) in variants)
-            product.BienThes.Add(new BienTheSanPham { TenBienThe = color, GiaChenhLech = extra, IsActive = true });
+            product.BienThes.Add(new BienTheSanPham { TenBienThe = color, GiaChenhLech = extra, SoLuongTon = stock, IsActive = true });
         db.SanPhams.Add(product);
         db.SaveChanges();
         return product.Id;
+    }
+
+    public void SetColorStock(long productId, string color, int stock)
+    {
+        using var db = CreateContext();
+        db.BienTheSanPhams.Single(v => v.SanPhamId == productId && v.TenBienThe == color).SoLuongTon = stock;
+        db.SaveChanges();
+    }
+
+    public int ColorStockOf(long productId, string color)
+    {
+        using var db = CreateContext();
+        return db.BienTheSanPhams.Single(v => v.SanPhamId == productId && v.TenBienThe == color).SoLuongTon;
     }
 
     public void Dispose()

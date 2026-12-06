@@ -287,6 +287,17 @@ public class CheckoutController : Controller
                 TempData["CheckoutError"] = $"Sản phẩm \"{line.First().Ten}\" không đủ hàng trong kho.";
                 return Redirect("/thanh-toan");
             }
+            // Sản phẩm có từ 2 màu: trừ thêm tồn của từng màu (Helpers/ColorStock.cs), thiếu màu nào thì hủy cả đơn.
+            foreach (var colorLine in line.GroupBy(i => resolvedColors[i.Id] ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                if (colorLine.Key.Length == 0) continue;
+                if (!await ColorStock.TryReserveAsync(_db, sanPhamId, colorLine.Key, colorLine.Sum(i => i.SoLuong), cancellationToken))
+                {
+                    await fallbackTransaction.RollbackAsync(cancellationToken);
+                    TempData["CheckoutError"] = $"Sản phẩm \"{line.First().Ten}\" màu {colorLine.Key} không đủ hàng trong kho.";
+                    return Redirect("/thanh-toan");
+                }
+            }
         }
 
         // Giữ lượt mã giảm giá bằng 1 câu UPDATE có điều kiện (cùng cách với OrderService): 2 đơn tranh

@@ -358,3 +358,10 @@ body.light-mode .success-card__row .qr-pay__status { color: #9a5b00; background:
     .navbar__logo { font-size: 0; }
     .navbar__logo-yuki { font-size: .95rem; }
 }
+
+/* Tồn kho theo màu (trang chi tiết): màu đã hết mờ đi, nút thêm giỏ khóa khi màu đang chọn hết hàng. */
+.detail-swatch.is-soldout { opacity: .45; text-decoration: line-through; }
+.detail-btn--cart:disabled, .detail-btn--cart.is-disabled { opacity: .5; cursor: not-allowed; }
+.order-detail__invoice { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--accent, #a78bfa); text-decoration: none; }
+.order-detail__invoice:hover { text-decoration: underline; }
+.detail-info__stock .is-out { color: #ef4444; }

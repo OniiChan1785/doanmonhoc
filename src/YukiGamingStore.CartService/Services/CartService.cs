@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.CartService.Data;
 using YukiGamingStore.CartService.DTOs;
 using YukiGamingStore.CartService.Integrations;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.CartService.Services;
 
@@ -22,7 +23,7 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
         var items = CopyItems(request.Items);
         var quantity = Math.Max(request.Quantity, 1);
 
-        // Tồn kho tính theo sản phẩm (đơn hàng trừ kho theo sản phẩm), nên cộng dồn mọi dòng cùng sản phẩm, kể cả khác màu.
+        // Tồn sản phẩm: cộng dồn mọi dòng cùng sản phẩm, kể cả khác màu. Sản phẩm có từ 2 màu kiểm tra thêm tồn của màu (ColorError).
         var alreadyInCart = items.Where(item => item.ProductId == product.Id).Sum(item => item.Quantity);
         if (product.Stock <= 0)
             return Failure($"\"{product.Name}\" đã hết hàng.");
@@ -30,6 +31,10 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
             return Failure(alreadyInCart > 0
                 ? $"Chỉ còn {product.Stock} sản phẩm \"{product.Name}\", giỏ hàng đã có {alreadyInCart}."
                 : $"Chỉ còn {product.Stock} sản phẩm \"{product.Name}\" trong kho.");
+        var colorError = ColorError(product, variant,
+            items.Where(item => item.ProductId == product.Id && ColorStockRules.SameColor(item.Color, variant.Color)).Sum(item => item.Quantity) + quantity);
+        if (colorError is not null)
+            return Failure(colorError);
 
         var index = items.FindIndex(item => item.ProductId == product.Id && item.Color == variant.Color);
         if (index >= 0)
@@ -73,6 +78,10 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
             return Failure(product.Stock <= otherLines
                 ? $"\"{product.Name}\" đã hết hàng."
                 : $"Chỉ còn {product.Stock} sản phẩm \"{product.Name}\" trong kho.");
+        var colorError = ColorError(product, variant,
+            items.Where(item => item.ProductId == product.Id && item.Id != itemId && ColorStockRules.SameColor(item.Color, variant.Color)).Sum(item => item.Quantity) + quantity);
+        if (colorError is not null)
+            return Failure(colorError);
 
         items[index] = WithProduct(items[index], product, variant, quantity);
         return Success(CreateState(items, request.CouponCode, request.CouponDiscount));
@@ -114,6 +123,7 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
         var refreshed = new List<CartItemDto>();
         var products = new Dictionary<long, CatalogProductDto?>();
         var remainingStock = new Dictionary<long, int>();
+        var remainingColorStock = new Dictionary<(long, string), int>();
 
         foreach (var item in CopyItems(request.Items))
         {
@@ -138,20 +148,27 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
                 continue;
             }
 
+            // Sản phẩm có từ 2 màu: giới hạn thêm theo tồn của màu đó (Shared/ColorStockRules.cs).
+            var colorKey = variant.TrackedVariant is null ? default : (item.ProductId, variant.TrackedVariant.Name.Trim().ToLowerInvariant());
+            var colorLabel = variant.TrackedVariant is null ? "" : $" màu {variant.TrackedVariant.Name}";
             var available = remainingStock[item.ProductId];
+            if (variant.TrackedVariant is not null)
+                available = Math.Min(available, remainingColorStock.GetValueOrDefault(colorKey, Math.Max(variant.TrackedVariant.Stock, 0)));
             if (available <= 0)
             {
-                notices.Add($"\"{product.Name}\" đã hết hàng nên được bỏ khỏi giỏ hàng.");
+                notices.Add($"\"{product.Name}\"{colorLabel} đã hết hàng nên được bỏ khỏi giỏ hàng.");
                 continue;
             }
 
             var quantity = Math.Min(item.Quantity, available);
             if (quantity < item.Quantity)
-                notices.Add($"\"{product.Name}\" chỉ còn {available} sản phẩm, số lượng trong giỏ đã được giảm còn {quantity}.");
+                notices.Add($"\"{product.Name}\"{colorLabel} chỉ còn {available} sản phẩm, số lượng trong giỏ đã được giảm còn {quantity}.");
             if (variant.Price != item.Price)
                 notices.Add($"Giá \"{product.Name}\" đã thay đổi từ {Vnd(item.Price)}đ thành {Vnd(variant.Price)}đ.");
 
-            remainingStock[item.ProductId] = available - quantity;
+            remainingStock[item.ProductId] -= quantity;
+            if (variant.TrackedVariant is not null)
+                remainingColorStock[colorKey] = remainingColorStock.GetValueOrDefault(colorKey, Math.Max(variant.TrackedVariant.Stock, 0)) - quantity;
             refreshed.Add(WithProduct(item, product, variant, quantity));
         }
 
@@ -219,13 +236,27 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
         Color = variant.Color
     };
 
-    private sealed record VariantChoice(bool Ok, string? Color, decimal Price, string? Error);
+    // TrackedVariant: màu đã chọn khi sản phẩm giữ tồn theo màu (từ 2 màu), để kiểm tra tồn của riêng màu đó.
+    private sealed record VariantChoice(bool Ok, string? Color, decimal Price, string? Error, CatalogVariantDto? TrackedVariant = null);
+
+    // Số lượng một màu trong giỏ vượt tồn của màu: trả câu báo lỗi; null nếu hợp lệ hoặc sản phẩm không giữ tồn theo màu.
+    private static string? ColorError(CatalogProductDto product, VariantChoice variant, int quantityOfColor)
+    {
+        var tracked = variant.TrackedVariant;
+        if (tracked is null)
+            return null;
+        if (tracked.Stock <= 0)
+            return $"\"{product.Name}\" màu {tracked.Name} đã hết hàng.";
+        return quantityOfColor > tracked.Stock
+            ? $"Chỉ còn {tracked.Stock} sản phẩm \"{product.Name}\" màu {tracked.Name} trong kho."
+            : null;
+    }
 
     // Giá theo màu: giá bán + chênh lệch của màu. Cùng quy tắc với WebMvc (Helpers/VariantPricing.cs)
     // và OrderService, để giỏ hàng và đơn hàng luôn ra cùng một số tiền.
     // - Có gửi màu: phải là màu đang bán, không thì từ chối.
     // - Không gửi màu (nút "Chọn nhanh") mà sản phẩm có từ 2 màu: lấy màu mặc định như trang chi tiết
-    //   (màu đầu tiên theo Id; tồn theo màu không dùng vì không được cập nhật khi bán/nhập kho). Sản phẩm 0-1 màu: không gắn màu, giá gốc.
+    //   (màu đầu tiên theo Id còn hàng, Shared/ColorStockRules.DefaultIndex). Sản phẩm 0-1 màu: không gắn màu, giá gốc.
     private static VariantChoice ResolveVariant(CatalogProductDto product, string? color)
     {
         var variants = product.Variants ?? new List<CatalogVariantDto>();
@@ -240,14 +271,15 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
         }
         else if (variants.Count > 1)
         {
-            variant = variants[0];
+            variant = variants[ColorStockRules.DefaultIndex(variants.Select(candidate => candidate.Stock).ToList())];
         }
 
         var price = product.Price + (variant?.PriceDiff ?? 0);
         // Chặn giá 0 hoặc âm (dữ liệu nhập sai) thay vì bán miễn phí hoặc trừ vào tổng đơn.
         if (price <= 0)
             return new VariantChoice(false, null, 0, $"\"{product.Name}\" đang có giá không hợp lệ nên tạm ngừng bán.");
-        return new VariantChoice(true, variant?.Name, price, null);
+        return new VariantChoice(true, variant?.Name, price, null,
+            ColorStockRules.IsTracked(variants.Count) ? variant : null);
     }
 
     private static CartStateDto CreateState(

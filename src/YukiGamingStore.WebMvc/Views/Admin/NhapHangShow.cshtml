@@ -25,7 +25,7 @@
             @foreach (var c in Model.ChiTiets)
             {
                 <tr class="admin-table__row">
-                    <td>@if (c.SanPham != null) { <a class="admin-table__edit-link" href="/admin/san-pham/@c.SanPhamId/sua">@c.TenSanPham</a> } else { @c.TenSanPham }</td>
+                    <td>@if (c.SanPham != null) { <a class="admin-table__edit-link" href="/admin/san-pham/@c.SanPhamId/sua">@c.TenSanPham</a> } else { @c.TenSanPham }@if (!string.IsNullOrWhiteSpace(c.MauSac)) { <div class="admin-table__muted small">Màu: @c.MauSac</div> }</td>
                     <td>@c.SoLuong</td>
                     <td>@Vnd(c.DonGia)</td>
                     <td class="admin-table__price">@Vnd(c.ThanhTien)</td>

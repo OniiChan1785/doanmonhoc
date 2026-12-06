@@ -6,8 +6,8 @@ namespace YukiGamingStore.Helpers;
 // Cùng quy tắc với CartService.ResolveVariant và OrderService, để mọi đường đi ra cùng một số tiền:
 // - Có màu: phải là màu đang bán (is_active) của sản phẩm, không thì từ chối.
 // - Không có màu mà sản phẩm có từ 2 màu (nút "Chọn nhanh"): lấy màu mặc định như trang chi tiết,
-//   tức màu đầu tiên theo Id (tồn theo màu không dùng). Sản phẩm 0-1 màu: không gắn màu, giá gốc.
-// Giá = giá bán + chênh lệch của màu. Tồn kho tính theo sản phẩm (tồn theo màu không dùng ở đâu cả).
+//   tức màu đầu tiên theo Id còn hàng. Sản phẩm 0-1 màu: không gắn màu, giá gốc.
+// Giá = giá bán + chênh lệch của màu. Tồn kho theo màu kiểm tra ở Helpers/ColorStock.cs.
 // Cần Include(p => p.BienThes) khi truy vấn sản phẩm.
 public static class VariantPricing
 {
@@ -26,7 +26,8 @@ public static class VariantPricing
         }
         else if (variants.Count > 1)
         {
-            variant = variants[0];
+            // Không chọn màu: màu đầu tiên còn hàng (Shared/ColorStockRules.DefaultIndex).
+            variant = variants[YukiGamingStore.Shared.ColorStockRules.DefaultIndex(variants.Select(v => v.SoLuongTon).ToList())];
         }
 
         var price = product.GiaBan + (variant?.GiaChenhLech ?? 0);

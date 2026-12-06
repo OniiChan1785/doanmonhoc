@@ -182,7 +182,7 @@ public class CartTests
     [Fact]
     public async Task HaiMauCungSanPham_DungChungTonKho_TongKhongVuotTon()
     {
-        // Tồn kho tính theo sản phẩm: 2 màu dùng chung 5 cái. Giỏ có Đen 3 + Trắng 4 = 7 > 5.
+        // Tồn sản phẩm là trần chung của mọi màu: sản phẩm còn 5 cái, giỏ có Đen 3 + Trắng 4 = 7 > 5 (mỗi màu tự còn đủ).
         using var database = TestDatabase.InMemory();
         var id = database.SeedProduct("Tai Nghe", 700_000m, stock: 5, ("Đen", 0m), ("Trắng", 0m));
         var cart = new List<CartItem>

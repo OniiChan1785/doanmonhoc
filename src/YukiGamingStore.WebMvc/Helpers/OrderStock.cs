@@ -53,6 +53,8 @@ public static class OrderStock
                     .SetProperty(sp => sp.SoLuongTon, sp => sp.SoLuongTon + item.SoLuong)
                     .SetProperty(sp => sp.LuotBan, sp => sp.LuotBan > item.SoLuong ? sp.LuotBan - item.SoLuong : 0),
                     cancellationToken);
+            // Sản phẩm có tồn theo màu: cộng lại cả tồn của màu đã bán (Helpers/ColorStock.cs).
+            await ColorStock.ReleaseAsync(db, item.SanPhamId, item.MauSac, item.SoLuong, cancellationToken);
         }
     }
 

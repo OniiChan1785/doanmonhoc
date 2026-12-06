@@ -58,6 +58,7 @@ public static class CartSync
         var notices = new List<string>();
         var refreshed = new List<CartItem>();
         var remaining = products.ToDictionary(p => p.Key, p => Math.Max(p.Value.SoLuongTon, 0));
+        var colorRemaining = new Dictionary<long, int>();
         foreach (var item in items)
         {
             if (!products.TryGetValue(item.SanPhamId, out var sp))
@@ -71,18 +72,25 @@ public static class CartSync
                 notices.Add(variant.Error + " Sản phẩm đã được bỏ khỏi giỏ hàng.");
                 continue;
             }
+            // Sản phẩm có từ 2 màu: giới hạn thêm theo tồn của màu đó (Helpers/ColorStock.cs).
+            var colorVariant = ColorStock.TrackedVariant(sp.BienThes, variant.MauSac);
+            var colorLabel = colorVariant == null ? "" : $" màu {colorVariant.TenBienThe}";
             var available = remaining[sp.Id];
+            if (colorVariant != null)
+                available = Math.Min(available, colorRemaining.GetValueOrDefault(colorVariant.Id, Math.Max(colorVariant.SoLuongTon, 0)));
             if (available <= 0)
             {
-                notices.Add($"\"{sp.Ten}\" đã hết hàng nên được bỏ khỏi giỏ hàng.");
+                notices.Add($"\"{sp.Ten}\"{colorLabel} đã hết hàng nên được bỏ khỏi giỏ hàng.");
                 continue;
             }
             var quantity = Math.Min(item.SoLuong, available);
             if (quantity < item.SoLuong)
-                notices.Add($"\"{sp.Ten}\" chỉ còn {available} sản phẩm, số lượng trong giỏ đã được giảm còn {quantity}.");
+                notices.Add($"\"{sp.Ten}\"{colorLabel} chỉ còn {available} sản phẩm, số lượng trong giỏ đã được giảm còn {quantity}.");
             if (variant.Gia != item.Gia)
                 notices.Add($"Giá \"{sp.Ten}\" đã thay đổi từ {Vnd(item.Gia)}đ thành {Vnd(variant.Gia)}đ.");
-            remaining[sp.Id] = available - quantity;
+            remaining[sp.Id] -= quantity;
+            if (colorVariant != null)
+                colorRemaining[colorVariant.Id] = colorRemaining.GetValueOrDefault(colorVariant.Id, Math.Max(colorVariant.SoLuongTon, 0)) - quantity;
 
             refreshed.Add(new CartItem
             {

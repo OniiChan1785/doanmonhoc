@@ -115,6 +115,31 @@ public class DonHangController : Controller
         return View(don);
     }
 
+    // GET /don-hang/{ma}/hoa-don — khách tải hóa đơn PDF của đơn mình (Helpers/InvoicePdf.cs).
+    // Đọc đơn qua OrderService như trang chi tiết; Gateway không phản hồi thì đọc thẳng database. Chỉ chủ đơn tải được.
+    [HttpGet("/don-hang/{ma}/hoa-don")]
+    [Authorize]
+    public async Task<IActionResult> Invoice(string ma, [FromServices] IWebHostEnvironment env, CancellationToken cancellationToken)
+    {
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        DonHang? order = null;
+        try
+        {
+            var apiOrder = await _orderApi.GetOrderAsync(ma, uid, cancellationToken);
+            if (apiOrder is null) return NotFound();
+            order = apiOrder.ToModel();
+        }
+        catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "Order API through Gateway is unavailable. Orders/Invoice is using the database fallback.");
+            order = await _db.DonHangs.AsNoTracking().Include(d => d.ChiTiets)
+                .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid && d.DeletedAt == null, cancellationToken);
+        }
+        if (order == null) return NotFound();
+        return File(InvoicePdf.Build(order, Path.Combine(env.WebRootPath, "assets", "images", "logo-yuki-icon.png")),
+            "application/pdf", InvoicePdf.FileName(order));
+    }
+
     // POST /don-hang/{ma}/hoan-tra — khách gửi yêu cầu hoàn tiền/hoàn hàng cho đơn đã giao
     [HttpPost("/don-hang/{ma}/hoan-tra")]
     [Authorize]

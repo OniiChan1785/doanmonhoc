@@ -5,6 +5,7 @@
 }
 <h1 class="admin-page-title">Đơn hàng @Model.MaDonHang</h1>
 <p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @FullAddress(Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh)</p>
+<p class="mb-3"><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang/@Model.Id/hoa-don" target="_blank" rel="noopener"><i class="fa-solid fa-file-pdf"></i> In hóa đơn (PDF)</a></p>
 @if (TempData["AdminError"] != null)
 {
     <div class="alert alert-danger">@TempData["AdminError"]</div>

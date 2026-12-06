@@ -22,4 +22,6 @@ public sealed class CatalogVariantDto
 {
     public string Name { get; init; } = "";
     public decimal PriceDiff { get; init; }
+    // Tồn riêng của màu (chỉ dùng khi sản phẩm có từ 2 màu, Shared/ColorStockRules.cs).
+    public int Stock { get; init; }
 }

@@ -15,6 +15,9 @@ using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// QuestPDF (hóa đơn PDF, Helpers/InvoicePdf.cs): giấy phép Community miễn phí cho dự án học tập/doanh thu nhỏ.
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 // Không tiết lộ tên/phiên bản web server qua header "Server: Kestrel".
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 

@@ -156,6 +156,9 @@ public class GioHangController : Controller
             return Json(new { success = false, message = alreadyInCart > 0
                 ? $"Chỉ còn {sp.SoLuongTon} sản phẩm \"{sp.Ten}\", giỏ hàng đã có {alreadyInCart}."
                 : $"Chỉ còn {sp.SoLuongTon} sản phẩm \"{sp.Ten}\" trong kho." });
+        var colorError = ColorStock.CartError(sp, variant.MauSac,
+            items.Where(i => i.SanPhamId == sp.Id && YukiGamingStore.Shared.ColorStockRules.SameColor(i.MauSac, variant.MauSac)).Sum(i => i.SoLuong) + qty);
+        if (colorError != null) return Json(new { success = false, message = colorError });
         var existing = items.FirstOrDefault(i => i.SanPhamId == sp.Id && i.MauSac == variant.MauSac);
         var anh = sp.HinhAnhs.OrderByDescending(h => h.IsMain).ThenBy(h => h.ThuTu).FirstOrDefault()?.DuongDan;
 
@@ -254,6 +257,9 @@ public class GioHangController : Controller
         var otherLines = items.Where(i => i.SanPhamId == it.SanPhamId && i.Id != itemId).Sum(i => i.SoLuong);
         if (otherLines + newQty > product.SoLuongTon)
             return Json(new { success = false, message = $"Chỉ còn {product.SoLuongTon} sản phẩm \"{product.Ten}\" trong kho." });
+        var colorError = ColorStock.CartError(product, variant.MauSac,
+            items.Where(i => i.SanPhamId == it.SanPhamId && i.Id != itemId && YukiGamingStore.Shared.ColorStockRules.SameColor(i.MauSac, variant.MauSac)).Sum(i => i.SoLuong) + newQty);
+        if (colorError != null) return Json(new { success = false, message = colorError });
         it.SoLuong = newQty;
         it.Gia = variant.Gia;
         it.MauSac = variant.MauSac;

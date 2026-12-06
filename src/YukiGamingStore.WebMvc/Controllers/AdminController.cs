@@ -158,6 +158,29 @@ public class AdminController : Controller
         return View();
     }
 
+    // Xuất Excel doanh thu 12 tháng của năm đang xem (cùng số liệu trang Doanh thu: đơn đã giao, theo ngày đặt).
+    [HttpGet("doanh-thu/xuat-excel")]
+    public async Task<IActionResult> DoanhThuExcel(int? year, CancellationToken cancellationToken)
+    {
+        var selectedYear = year ?? DateTime.Now.Year;
+        var orders = await _db.DonHangs.AsNoTracking()
+            .Where(x => x.TrangThaiDonHang == "da_giao" && x.CreatedAt != null && x.CreatedAt.Value.Year == selectedYear)
+            .ToListAsync(cancellationToken);
+        return File(ExcelExport.Revenue(selectedYear, orders), ExcelExport.ContentType, $"doanh-thu-{selectedYear}.xlsx");
+    }
+
+    // Xuất Excel tồn kho: mỗi sản phẩm một dòng + sheet tồn theo màu.
+    [HttpGet("san-pham/xuat-excel")]
+    public async Task<IActionResult> SanPhamExcel(CancellationToken cancellationToken)
+    {
+        var products = await _db.SanPhams.AsNoTracking()
+            .Include(x => x.DanhMuc).Include(x => x.ThuongHieu).Include(x => x.BienThes)
+            .Where(x => x.DeletedAt == null)
+            .OrderBy(x => x.Ten)
+            .ToListAsync(cancellationToken);
+        return File(ExcelExport.Products(products), ExcelExport.ContentType, $"ton-kho-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
+    }
+
     [HttpGet("thong-bao")]
     public async Task<IActionResult> ThongBaoList()
     {
@@ -269,7 +292,7 @@ public class AdminController : Controller
         await _db.SaveChangesAsync();
         await UpsertMainImage(input.Id, imagePath);
         await StoreUploadedImages(input.Id, hinhAnh);
-        await SaveProductVariants(input.Id, variants);
+        await SaveProductVariants(input, variants);
         TempData["AdminMsg"] = "Đã thêm sản phẩm mới.";
         return Redirect("/admin/san-pham");
     }
@@ -331,6 +354,15 @@ public class AdminController : Controller
             .FirstOrDefault(v => input.GiaBan + v.GiaChenhLech <= 0);
         if (badVariant != null)
             return $"Giá sau phụ thu của màu \"{badVariant.TenBienThe!.Trim()}\" phải lớn hơn 0 (giá bán {ViewHelpers.Vnd(input.GiaBan)}, phụ thu {ViewHelpers.Vnd(badVariant.GiaChenhLech)}).";
+        var named = (variants ?? new List<ProductVariantInput>()).Where(v => !string.IsNullOrWhiteSpace(v.TenBienThe)).ToList();
+        if (named.Any(v => v.SoLuongTon < 0 || v.SoLuongTon > MaxStock))
+            return $"Tồn kho của mỗi màu phải từ 0 đến {MaxStock:N0}.";
+        var duplicate = named.GroupBy(v => v.TenBienThe!.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate != null)
+            return $"Màu \"{duplicate.Key}\" bị trùng tên: mỗi màu cần một tên riêng để giữ tồn kho riêng.";
+        var activeStock = named.Where(v => v.IsActive).Sum(v => (long)v.SoLuongTon);
+        if (YukiGamingStore.Shared.ColorStockRules.IsTracked(named.Count(v => v.IsActive)) && activeStock > MaxStock)
+            return $"Tổng tồn kho các màu tối đa {MaxStock:N0}.";
         return null;
     }
 
@@ -355,6 +387,7 @@ public class AdminController : Controller
                 MaHex = x.MaHex,
                 HinhAnhId = x.HinhAnhId,
                 GiaChenhLech = x.GiaChenhLech,
+                SoLuongTon = x.SoLuongTon,
                 IsActive = x.IsActive
             })
             .ToList();
@@ -399,7 +432,7 @@ public class AdminController : Controller
         await UpsertMainImage(item.Id, imagePath);
         await StoreUploadedImages(item.Id, hinhAnh);
         await SetMainImage(item.Id, anhChinhId);
-        await SaveProductVariants(item.Id, variants);
+        await SaveProductVariants(item, variants);
         await _db.SaveChangesAsync();
         TempData["AdminMsg"] = "Đã cập nhật sản phẩm.";
         return Redirect("/admin/san-pham");
@@ -899,6 +932,28 @@ public class AdminController : Controller
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.TrangThaiDonHang == status);
         ViewBag.Status = status;
         return View(await query.OrderByDescending(x => x.CreatedAt).ToListAsync());
+    }
+
+    // Xuất Excel danh sách đơn (cùng bộ lọc trạng thái với trang Đơn hàng). Nhân viên cũng dùng được (đường dẫn /admin/don-hang).
+    [HttpGet("don-hang/xuat-excel")]
+    public async Task<IActionResult> DonHangExcel(string? status, CancellationToken cancellationToken)
+    {
+        var query = _db.DonHangs.AsNoTracking().Include(x => x.ChiTiets).Where(x => x.DeletedAt == null);
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.TrangThaiDonHang == status);
+        var orders = await query.OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
+        var title = "Danh sách đơn hàng" + (string.IsNullOrWhiteSpace(status) ? "" : " - " + ViewHelpers.StatusText(status)) + $" ({DateTime.Now:dd/MM/yyyy HH:mm})";
+        return File(ExcelExport.Orders(orders, title), ExcelExport.ContentType, $"don-hang-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
+    }
+
+    // Hóa đơn PDF của một đơn (admin/nhân viên in kèm hàng). Khách tải bản của mình ở /don-hang/{ma}/hoa-don.
+    [HttpGet("don-hang/{id:long}/hoa-don")]
+    public async Task<IActionResult> DonHangInvoice(long id, CancellationToken cancellationToken)
+    {
+        var order = await _db.DonHangs.AsNoTracking().Include(x => x.ChiTiets)
+            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
+        if (order == null) return NotFound();
+        return File(InvoicePdf.Build(order, Path.Combine(_env.WebRootPath, "assets", "images", "logo-yuki-icon.png")),
+            "application/pdf", InvoicePdf.FileName(order));
     }
 
     [HttpGet("don-hang/{id:long}")]
@@ -1703,8 +1758,11 @@ public class AdminController : Controller
         await _db.SaveChangesAsync();
     }
 
-    private async Task SaveProductVariants(long productId, List<ProductVariantInput>? variants)
+    // Tồn theo màu (Shared/ColorStockRules.cs): từ 2 màu đang bán thì tồn của sản phẩm = tổng tồn các màu đang bán
+    // (ô "Tồn kho" chung bị bỏ qua); 0-1 màu thì màu (nếu có) lấy đúng tồn của sản phẩm cho khớp khi sau này thêm màu.
+    private async Task SaveProductVariants(SanPham product, List<ProductVariantInput>? variants)
     {
+        var productId = product.Id;
         variants ??= new List<ProductVariantInput>();
         var existing = await _db.BienTheSanPhams.Where(x => x.SanPhamId == productId).ToListAsync();
         var submitted = variants.Where(x => !string.IsNullOrWhiteSpace(x.TenBienThe)).ToList();
@@ -1728,10 +1786,17 @@ public class AdminController : Controller
             item.MaHex = string.IsNullOrWhiteSpace(input.MaHex) ? "#1a1a1a" : input.MaHex;
             item.HinhAnhId = input.HinhAnhId;
             item.GiaChenhLech = input.GiaChenhLech;
-            // Không ghi bien_the_san_pham.so_luong_ton: biến thể chỉ đổi giá, tồn kho tính chung trên san_phams
-            // (giỏ hàng, đặt hàng, hủy đơn đều dùng tồn kho của sản phẩm). Form quản trị không còn ô tồn theo màu.
+            item.SoLuongTon = Math.Max(input.SoLuongTon, 0);
             item.IsActive = input.IsActive;
         }
+
+        var activeVariants = _db.ChangeTracker.Entries<BienTheSanPham>()
+            .Where(e => e.Entity.SanPhamId == productId && e.State != EntityState.Deleted && e.Entity.IsActive)
+            .Select(e => e.Entity).ToList();
+        if (YukiGamingStore.Shared.ColorStockRules.IsTracked(activeVariants.Count))
+            product.SoLuongTon = activeVariants.Sum(v => v.SoLuongTon);
+        else
+            foreach (var variant in activeVariants) variant.SoLuongTon = product.SoLuongTon;
 
         await _db.SaveChangesAsync();
     }
@@ -1780,6 +1845,8 @@ public class AdminController : Controller
         public string? MaHex { get; set; }
         public long? HinhAnhId { get; set; }
         public decimal GiaChenhLech { get; set; }
+        // Tồn riêng của màu: chỉ dùng khi sản phẩm có từ 2 màu đang bán (Shared/ColorStockRules.cs).
+        public int SoLuongTon { get; set; }
         public bool IsActive { get; set; } = true;
     }
 }

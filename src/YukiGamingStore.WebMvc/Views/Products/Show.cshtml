@@ -7,7 +7,9 @@
     var images = p.HinhAnhs.OrderByDescending(h => h.IsMain).ThenBy(h => h.ThuTu).ToList();
     var imgIndex = new Dictionary<long, int>();
     for (int i = 0; i < images.Count; i++) imgIndex[images[i].Id] = i;
-    var variants = p.BienThes.Where(b => b.IsActive).ToList();
+    var variants = p.BienThes.Where(b => b.IsActive).OrderBy(b => b.Id).ToList();
+    // Từ 2 màu: mỗi màu giữ tồn riêng (Shared/ColorStockRules.cs); màu mở sẵn = màu đầu tiên còn hàng, giống "Chọn nhanh".
+    var defaultVariant = variants.Count > 1 ? YukiGamingStore.Shared.ColorStockRules.DefaultIndex(variants.Select(v => v.SoLuongTon).ToList()) : 0;
     var specs = p.ThongSos.OrderBy(s => s.ThuTu).ToList();
     var reviews = p.DanhGias.Where(d => d.IsActive).OrderByDescending(d => d.NgayTao).ToList();
     bool isAuth = User.Identity?.IsAuthenticated == true;
@@ -90,8 +92,8 @@
                 </div>
 
                 <div class="detail-info__stock">
-                    <i class="fa-solid fa-circle-check"></i>
-                    @(p.SoLuongTon > 0 ? "Còn hàng" : "Hết hàng")
+                    <i class="fa-solid @(p.SoLuongTon > 0 ? "fa-circle-check" : "fa-circle-xmark is-out")" id="detailStockIcon"></i>
+                    <span id="detailStockLabel">@(p.SoLuongTon > 0 ? "Còn hàng" : "Hết hàng")</span>
                     <span id="detailStockText">(@p.SoLuongTon sản phẩm)</span>
                 </div>
 
@@ -118,10 +120,9 @@
                             {
                                 var v = variants[vi];
                                 var idx = (v.HinhAnhId.HasValue && imgIndex.ContainsKey(v.HinhAnhId.Value)) ? imgIndex[v.HinhAnhId.Value].ToString() : "";
-                                @* Tồn kho tính theo sản phẩm (giỏ/đơn chặn theo san_phams.so_luong_ton); tồn theo màu không được
-                                   cập nhật khi bán hay nhập kho nên không dùng để hiển thị hoặc khóa màu. *@
-                                <button type="button" class="detail-swatch @(vi == 0 ? "is-active" : "")"
-                                        data-variant="@v.TenBienThe" data-hex="@(v.MaHex ?? "#222")" data-pricediff="@((long)v.GiaChenhLech)"
+                                @* Tồn theo màu: màu hết hàng vẫn xem được (ảnh, giá) nhưng nút thêm giỏ bị khóa; giỏ/đơn cũng chặn ở server. *@
+                                <button type="button" class="detail-swatch @(vi == defaultVariant ? "is-active" : "") @(v.SoLuongTon <= 0 ? "is-soldout" : "")"
+                                        data-variant="@v.TenBienThe" data-hex="@(v.MaHex ?? "#222")" data-pricediff="@((long)v.GiaChenhLech)" data-stock="@v.SoLuongTon"
                                         data-img-index="@idx" title="@v.TenBienThe">
                                     <span class="detail-swatch__dot" style="background:@(v.MaHex ?? "#222")"></span>
                                     <span class="detail-swatch__name">@v.TenBienThe</span>
@@ -341,10 +342,19 @@
         }
         var imgIdx = sw.dataset.imgIndex;
         if (!isInit && imgIdx !== '' && imgIdx != null) switchGalleryImage(parseInt(imgIdx));
+        // Tồn của màu đang chọn.
+        var stock = parseInt(sw.dataset.stock) || 0;
+        var stockText = document.getElementById('detailStockText'), stockLabel = document.getElementById('detailStockLabel');
+        if (stockText) stockText.textContent = '(' + stock + ' sản phẩm màu này)';
+        if (stockLabel) stockLabel.textContent = stock > 0 ? 'Còn hàng' : 'Hết hàng';
+        var stockIcon = document.getElementById('detailStockIcon');
+        if (stockIcon) stockIcon.className = 'fa-solid ' + (stock > 0 ? 'fa-circle-check' : 'fa-circle-xmark is-out');
+        var btn = document.getElementById('detailAddCart');
+        if (btn) { btn.disabled = stock <= 0; btn.classList.toggle('is-disabled', stock <= 0); }
     }
     if (swatches.length) {
-        // Màu mặc định = màu đầu tiên (theo Id), trùng với màu CartService/OrderService gán khi "Chọn nhanh".
-        var init = swatches[0];
+        // Màu mặc định = màu đầu tiên (theo Id) còn hàng, trùng với màu CartService/OrderService gán khi "Chọn nhanh".
+        var init = wrap.querySelector('.detail-swatch.is-active') || swatches[0];
         select(init, true);
         swatches.forEach(function (sw) { sw.addEventListener('click', function () { select(sw); }); });
     }

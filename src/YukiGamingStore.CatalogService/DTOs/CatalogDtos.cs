@@ -39,9 +39,9 @@ public sealed record CartProductDto(
     IReadOnlyList<CartVariantDto> Variants);
 
 // Màu đang bán (theo thứ tự Id như trang chi tiết). Giỏ/đơn dùng để cộng giá chênh lệch theo màu.
-// Không trả tồn theo màu: tồn kho dùng để chặn đặt hàng là tồn của sản phẩm (bien_the_san_pham.so_luong_ton
-// không được cập nhật khi bán hay nhập kho).
-public sealed record CartVariantDto(string Name, decimal PriceDiff);
+// Stock: tồn riêng của màu. Sản phẩm có từ 2 màu thì giỏ hàng chặn theo cả tồn sản phẩm lẫn tồn màu
+// (Shared/ColorStockRules.cs); đặt hàng, hủy đơn, nhập kho cập nhật cả hai.
+public sealed record CartVariantDto(string Name, decimal PriceDiff, int Stock);
 
 public sealed record ProductImageDto(long Id, string Path, int Order, bool IsMain);
 

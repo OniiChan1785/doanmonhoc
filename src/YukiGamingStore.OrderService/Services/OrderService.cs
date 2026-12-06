@@ -66,7 +66,8 @@ public sealed class OrderService(
             }
             else if (variants.Count > 1)
             {
-                variant = variants[0];
+                // Không chọn màu: màu đầu tiên còn hàng (Shared/ColorStockRules.DefaultIndex), cùng quy tắc CartService/WebMvc.
+                variant = variants[YukiGamingStore.Shared.ColorStockRules.DefaultIndex(variants.Select(candidate => candidate.SoLuongTon).ToList())];
             }
 
             var unitPrice = product.GiaBan + (variant?.GiaChenhLech ?? 0);
@@ -203,6 +204,30 @@ public sealed class OrderService(
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return Failure($"Sản phẩm \"{products[productId].Ten}\" không đủ hàng trong kho.");
+                }
+
+                // Sản phẩm có từ 2 màu: trừ thêm tồn của từng màu (Shared/ColorStockRules.cs), cùng kiểu UPDATE có điều kiện.
+                var variants = variantsByProduct.GetValueOrDefault(productId) ?? new List<BienTheSanPham>();
+                if (!YukiGamingStore.Shared.ColorStockRules.IsTracked(variants.Count))
+                    continue;
+                var colorLines = request.Items
+                    .Select((item, index) => (item, color: resolvedColors[index]))
+                    .Where(line => line.item.ProductId == productId && line.color is not null)
+                    .GroupBy(line => variants.First(candidate => YukiGamingStore.Shared.ColorStockRules.SameColor(candidate.TenBienThe, line.color)).Id)
+                    .OrderBy(group => group.Key);
+                foreach (var colorLine in colorLines)
+                {
+                    var variantId = colorLine.Key;
+                    var colorQuantity = colorLine.Sum(line => line.item.Quantity);
+                    var colorRows = await db.BienTheSanPhams
+                        .Where(item => item.Id == variantId && item.SoLuongTon >= colorQuantity)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - colorQuantity), cancellationToken);
+                    if (colorRows == 0)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return Failure($"Sản phẩm \"{products[productId].Ten}\" màu {colorLine.First().color} không đủ hàng trong kho.");
+                    }
                 }
             }
         }
@@ -418,6 +443,26 @@ public sealed class OrderService(
         return expired;
     }
 
+    // Cộng lại tồn của màu đã bán (sản phẩm có từ 2 màu đang bán, Shared/ColorStockRules.cs). Màu đã bị xóa thì bỏ qua,
+    // tồn sản phẩm vẫn được cộng ở nơi gọi.
+    private async Task ReleaseColorStockAsync(ChiTietDonHang detail, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(detail.MauSac) || detail.SoLuong <= 0)
+            return;
+        var variants = await db.BienTheSanPhams.AsNoTracking()
+            .Where(item => item.SanPhamId == detail.SanPhamId)
+            .OrderByDescending(item => item.IsActive).ThenBy(item => item.Id)
+            .ToListAsync(cancellationToken);
+        if (!YukiGamingStore.Shared.ColorStockRules.IsTracked(variants.Count(item => item.IsActive)))
+            return;
+        var variant = variants.FirstOrDefault(item => YukiGamingStore.Shared.ColorStockRules.SameColor(item.TenBienThe, detail.MauSac));
+        if (variant is null)
+            return;
+        await db.BienTheSanPhams.Where(item => item.Id == variant.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + detail.SoLuong), cancellationToken);
+    }
+
     // Phần việc chung khi một đơn chuyển sang "da_huy" (khách tự hủy hoặc tự hủy vì quá hạn thanh toán).
     // Phải gọi trong cùng transaction với câu UPDATE đổi trạng thái. Trả về số thanh toán đã hoàn tiền.
     private async Task<int> ReleaseCancelledOrderAsync(DonHang order, DateTime now, CancellationToken cancellationToken)
@@ -432,6 +477,7 @@ public sealed class OrderService(
                         .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + detail.SoLuong)
                         .SetProperty(item => item.LuotBan, item => item.LuotBan > detail.SoLuong ? item.LuotBan - detail.SoLuong : 0),
                     cancellationToken);
+            await ReleaseColorStockAsync(detail, cancellationToken);
         }
 
         // Trả lại lượt dùng mã giảm giá đã tính lúc tạo đơn, nếu không mã giới hạn lượt sẽ "mất" một lượt mỗi đơn hủy.

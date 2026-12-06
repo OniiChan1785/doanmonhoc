@@ -27,7 +27,9 @@ $scripts = @(
     "19_khoa_dang_nhap.sql",
     "20_cap_nhat_san_pham.sql",
     "21_cap_nhat_san_pham_2nd.sql",
-    "22_don_hang_ma_unique.sql"
+    "22_don_hang_ma_unique.sql",
+    "23_don_hang_van_don.sql",
+    "24_phieu_nhap_mau_sac.sql"
 )
 
 # Kiểm tra đủ file trước khi thực hiện bất kỳ cập nhật nào.

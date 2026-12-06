@@ -156,7 +156,7 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
             product.BienThes
                 .Where(variant => variant.IsActive)
                 .OrderBy(variant => variant.Id)
-                .Select(variant => new CartVariantDto(variant.TenBienThe, variant.GiaChenhLech))
+                .Select(variant => new CartVariantDto(variant.TenBienThe, variant.GiaChenhLech, variant.SoLuongTon))
                 .ToList());
     }
 

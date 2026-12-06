@@ -238,9 +238,21 @@ public class AdminKhoController : Controller
 
         var supplier = await _db.NhaPhanPhois.AsNoTracking().FirstOrDefaultAsync(x => x.Id == nhaPhanPhoiId && x.DeletedAt == null, cancellationToken);
         var productIds = lines.Select(l => l.SanPhamId).Distinct().ToList();
-        var products = await _db.SanPhams.AsNoTracking()
+        var productRows = await _db.SanPhams.AsNoTracking().Include(p => p.BienThes)
             .Where(p => productIds.Contains(p.Id) && p.DeletedAt == null)
-            .ToDictionaryAsync(p => p.Id, p => p.Ten, cancellationToken);
+            .ToDictionaryAsync(p => p.Id, cancellationToken);
+        var products = productRows.ToDictionary(p => p.Key, p => p.Value.Ten);
+        // Tồn theo màu (Helpers/ColorStock.cs): sản phẩm có từ 2 màu đang bán thì mỗi dòng phải chọn đúng 1 màu đang bán;
+        // sản phẩm 0-1 màu thì bỏ màu, nhập chung cho sản phẩm.
+        string? colorError = null;
+        foreach (var line in lines)
+        {
+            if (!productRows.TryGetValue(line.SanPhamId, out var product)) continue;
+            if (!ColorStock.Tracked(product.BienThes)) { line.MauSac = null; continue; }
+            var variant = ColorStock.TrackedVariant(product.BienThes, line.MauSac);
+            if (variant == null) { colorError ??= $"Hãy chọn màu cho \"{product.Ten}\" (sản phẩm này giữ tồn kho riêng từng màu)."; continue; }
+            line.MauSac = variant.TenBienThe;
+        }
 
         var error = supplier == null ? "Vui lòng chọn nhà phân phối."
             : supplier.TrangThai != "active" ? $"\"{supplier.Ten}\" đang tạm ngưng hoặc đã kết thúc hợp tác, không thể nhập hàng."
@@ -250,7 +262,7 @@ public class AdminKhoController : Controller
             : lines.Any(l => l.DonGia > AdminController.MaxPrice) ? $"Giá nhập mỗi dòng tối đa {ViewHelpers.Vnd(AdminController.MaxPrice)}."
             : products.Count != productIds.Count ? "Có sản phẩm không tồn tại hoặc đã bị xóa, vui lòng chọn lại."
             : ghiChu?.Length > 500 ? "Ghi chú tối đa 500 ký tự."
-            : null;
+            : colorError;
         if (error != null) return await ReceiptForm(nhaPhanPhoiId, ghiChu, lines, error, cancellationToken);
 
         var now = DateTime.Now;
@@ -269,6 +281,7 @@ public class AdminKhoController : Controller
             {
                 SanPhamId = line.SanPhamId,
                 TenSanPham = products[line.SanPhamId],
+                MauSac = line.MauSac,
                 SoLuong = line.SoLuong,
                 DonGia = line.DonGia,
                 ThanhTien = line.SoLuong * line.DonGia
@@ -286,6 +299,7 @@ public class AdminKhoController : Controller
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(p => p.SoLuongTon, p => p.SoLuongTon + line.SoLuong)
                     .SetProperty(p => p.NgayCapNhat, now), cancellationToken);
+            await ColorStock.ReleaseAsync(_db, line.SanPhamId, line.MauSac, line.SoLuong, cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
 
@@ -334,6 +348,12 @@ public class AdminKhoController : Controller
                 TempData["AdminError"] = $"Không thể hủy phiếu: \"{line.TenSanPham}\" chỉ còn {stock} trong kho (cần trừ {line.SoLuong}) vì đã bán bớt.";
                 return Redirect($"/admin/nhap-hang/{id}");
             }
+            if (!await ColorStock.TryReserveAsync(_db, line.SanPhamId, line.MauSac, line.SoLuong, cancellationToken, missingColorOk: true))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                TempData["AdminError"] = $"Không thể hủy phiếu: \"{line.TenSanPham}\" màu {line.MauSac} không còn đủ {line.SoLuong} cái trong kho vì đã bán bớt.";
+                return Redirect($"/admin/nhap-hang/{id}");
+            }
         }
         await transaction.CommitAsync(cancellationToken);
         TempData["AdminMsg"] = $"Đã hủy phiếu {receipt.MaPhieu} và trừ lại tồn kho.";
@@ -345,14 +365,17 @@ public class AdminKhoController : Controller
         var lastPrices = await LastImportPricesAsync(cancellationToken);
         var products = await _db.SanPhams.AsNoTracking()
             .Where(p => p.DeletedAt == null)
-            .Include(p => p.HinhAnhs)
+            .Include(p => p.HinhAnhs).Include(p => p.BienThes)
             .OrderBy(p => p.Ten)
             .ToListAsync(cancellationToken);
 
         ViewBag.Error = error;
         return AdminView("NhapHangForm", new ReceiptFormModel(
             await _db.NhaPhanPhois.AsNoTracking().Where(x => x.DeletedAt == null && x.TrangThai == "active").OrderBy(x => x.Ten).ToListAsync(cancellationToken),
-            products.Select(p => new ReceiptProductOption(p.Id, p.Ten, p.SoLuongTon, p.GiaBan, lastPrices.GetValueOrDefault(p.Id), p.MainImagePath())).ToList(),
+            products.Select(p => new ReceiptProductOption(p.Id, p.Ten, p.SoLuongTon, p.GiaBan, lastPrices.GetValueOrDefault(p.Id), p.MainImagePath(),
+                ColorStock.Tracked(p.BienThes)
+                    ? ColorStock.Active(p.BienThes).Select(v => new ReceiptColorOption(v.TenBienThe, v.SoLuongTon)).ToList()
+                    : new List<ReceiptColorOption>())).ToList(),
             supplierId, ghiChu, lines));
     }
 
@@ -369,9 +392,11 @@ public class AdminKhoController : Controller
         public long SanPhamId { get; set; }
         public int SoLuong { get; set; }
         public decimal DonGia { get; set; }
+        public string? MauSac { get; set; }
     }
 
     public record SupplierRow(NhaPhanPhoi Item, decimal TongTienNhap, int SoPhieu, DateTime? LanNhapCuoi, int SoSanPham);
-    public record ReceiptProductOption(long Id, string Ten, int Ton, decimal GiaBan, decimal GiaNhapGanNhat, string Anh);
+    public record ReceiptProductOption(long Id, string Ten, int Ton, decimal GiaBan, decimal GiaNhapGanNhat, string Anh, List<ReceiptColorOption> Mau);
+    public record ReceiptColorOption(string Ten, int Ton);
     public record ReceiptFormModel(List<NhaPhanPhoi> Suppliers, List<ReceiptProductOption> Products, long? SupplierId, string? GhiChu, List<NhapHangLine> Lines);
 }

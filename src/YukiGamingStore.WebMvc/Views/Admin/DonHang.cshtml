@@ -25,6 +25,7 @@
     {
         <a class="admin-btn admin-btn--sm @(curStatus == s.Value ? "admin-btn--primary" : "admin-btn--ghost")" href="/admin/don-hang?status=@s.Value">@s.Label</a>
     }
+    <a class="admin-btn admin-btn--sm admin-btn--ghost ms-auto" href="/admin/don-hang/xuat-excel@(curStatus == "" ? "" : "?status=" + curStatus)" title="Tải danh sách đơn đang lọc ra file Excel"><i class="fa-solid fa-file-excel"></i> Xuất Excel</a>
 </div>
 @if (Model.Count == 0)
 {

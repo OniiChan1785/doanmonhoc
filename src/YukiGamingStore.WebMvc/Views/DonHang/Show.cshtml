@@ -38,6 +38,7 @@
         <div>
             <h1 class="order-detail__code">Đơn hàng @Model.MaDonHang</h1>
             <p class="order-detail__date"><i class="fa-regular fa-calendar"></i> Đặt ngày @(Model.CreatedAt?.ToString("dd/MM/yyyy HH:mm"))</p>
+            <a class="order-detail__invoice" href="/don-hang/@Model.MaDonHang/hoa-don"><i class="fa-solid fa-file-pdf"></i> Tải hóa đơn PDF</a>
         </div>
         <span class="order-status @s.Item2"><i class="fa-solid @s.Item3"></i> @s.Item1</span>
     </header>
