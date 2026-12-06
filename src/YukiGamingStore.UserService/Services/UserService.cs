@@ -46,8 +46,10 @@ public sealed class UserService(
     {
         var fullName = request.FullName?.Trim();
         var email = request.Email?.Trim();
-        if (string.IsNullOrWhiteSpace(fullName))
-            return Failure("Vui lòng nhập họ và tên.", "fullName");
+        if (AccountRules.ValidateFullName(fullName) is { } nameError)
+            return Failure(nameError, "fullName");
+        if (!AccountRules.TryNormalizePhone(request.Phone, out var phone))
+            return Failure(AccountRules.InvalidPhoneMessage, "phone");
         if (AccountRules.ValidateEmail(email) is { } emailError)
             return Failure(emailError, "email");
         if (AccountRules.ValidatePassword(request.Password) is { } passwordError)
@@ -57,10 +59,10 @@ public sealed class UserService(
 
         var user = new TaiKhoan
         {
-            HoTen = fullName,
+            HoTen = fullName!,
             Email = email!,
             MatKhau = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            SoDienThoai = request.Phone,
+            SoDienThoai = phone,
             Role = "customer",
             HangThanhVien = "bronze",
             DiemTichLuy = 0,
@@ -87,10 +89,11 @@ public sealed class UserService(
     {
         var fullName = request.FullName?.Trim();
         var email = request.Email?.Trim();
-        if (string.IsNullOrWhiteSpace(fullName))
-            return Failure("Vui lòng nhập họ và tên.", "fullName");
+        if (AccountRules.ValidateProfile(fullName, request.Phone, request.DateOfBirth, request.Gender) is { } profileError)
+            return Failure(profileError, "profile");
         if (AccountRules.ValidateEmail(email) is { } emailError)
             return Failure(emailError, "email");
+        AccountRules.TryNormalizePhone(request.Phone, out var phone);
 
         var user = await db.TaiKhoans.FirstOrDefaultAsync(
             item => item.Id == userId && item.DeletedAt == null,
@@ -102,11 +105,11 @@ public sealed class UserService(
             cancellationToken))
             return Failure("Email này đã được tài khoản khác sử dụng.", "email");
 
-        user.HoTen = fullName;
+        user.HoTen = fullName!;
         user.Email = email!;
-        user.SoDienThoai = request.Phone;
+        user.SoDienThoai = phone;
         user.NgaySinh = request.DateOfBirth;
-        user.GioiTinh = request.Gender;
+        user.GioiTinh = string.IsNullOrEmpty(request.Gender) ? null : request.Gender;
         await db.SaveChangesAsync(cancellationToken);
         return Success(user, "Đã cập nhật hồ sơ.");
     }

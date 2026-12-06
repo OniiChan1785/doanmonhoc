@@ -1,0 +1,11 @@
+@* Ảnh lỗi (file đã bị xóa, đường dẫn sai) thì thay bằng logo thay vì hiện biểu tượng ảnh vỡ.
+   Đặt trong <head> và bắt sự kiện ở pha capture để không bỏ sót ảnh lỗi trước khi các script khác chạy.
+   Bỏ qua ảnh không có src (khung xem trước đang trống) và chỉ thay một lần để không lặp vô hạn. *@
+<script>
+    document.addEventListener('error', function (e) {
+        var img = e.target;
+        if (!img || img.tagName !== 'IMG' || img.dataset.fallback || !img.getAttribute('src')) return;
+        img.dataset.fallback = '1';
+        img.src = '/assets/images/logo-yuki-icon.png';
+    }, true);
+</script>

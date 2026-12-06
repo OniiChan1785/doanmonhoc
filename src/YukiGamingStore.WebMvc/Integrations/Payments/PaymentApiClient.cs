@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 
 namespace YukiGamingStore.Integrations.Payments;
 
-// Gọi PaymentService qua ApiGateway (api/payments). Hiện chỉ dùng cho trang mô phỏng thanh toán MoMo.
+// Gọi PaymentService qua ApiGateway (api/payments). Dùng khi ghi nhận thanh toán VietQR (QrPaymentProcessor).
 public interface IPaymentApiClient
 {
     Task<PaymentApiModel?> GetByOrderAsync(long orderId, CancellationToken cancellationToken);

@@ -141,6 +141,11 @@ builder.Services.AddHttpClient("Gemini", client =>
     client.Timeout = TimeSpan.FromSeconds(60);
 });
 
+// Thanh toán chuyển khoản VietQR (ThanhToanQrController)
+builder.Services.Configure<VietQrOptions>(builder.Configuration.GetSection("VietQr"));
+builder.Services.AddScoped<QrPaymentProcessor>();
+builder.Services.AddSingleton<OrderMailer>(); // email báo đơn hàng cho khách
+
 builder.Services.AddSingleton<DevMailbox>();
 builder.Services.AddSingleton<SmtpEmailSender>();
 builder.Services.AddSingleton<IEmailSender, ResilientEmailSender>();
@@ -254,6 +259,16 @@ app.Use(async (context, next) =>
     headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
     headers.ContentSecurityPolicy = contentSecurityPolicy;
     await next();
+});
+
+// Ảnh tải lên lúc web đang chạy (sản phẩm, banner, logo, ảnh đại diện): MapStaticAssets chỉ biết các file có sẵn
+// lúc publish nên ảnh mới sẽ 404, phải phục vụ riêng thư mục uploads.
+var uploadsPath = Path.Combine(app.Environment.WebRootPath, "uploads");
+Directory.CreateDirectory(uploadsPath);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsPath),
+    RequestPath = "/uploads",
 });
 
 app.UseRouting();

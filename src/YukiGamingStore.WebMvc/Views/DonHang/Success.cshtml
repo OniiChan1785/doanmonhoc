@@ -17,7 +17,7 @@
         <div class="success-card">
             <div class="success-card__row"><span><i class="fa-solid fa-hashtag"></i> Mã đơn hàng</span><strong>#@Model.MaDonHang</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-user"></i> Người nhận</span><strong>@Model.TenNguoiNhan · @Model.SdtNguoiNhan</strong></div>
-            <div class="success-card__row"><span><i class="fa-solid fa-location-dot"></i> Địa chỉ giao</span><strong>@Model.DiaChiGiaoHang, @Model.QuanHuyen, @Model.TinhThanh</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-location-dot"></i> Địa chỉ giao</span><strong>@FullAddress(Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh)</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-truck-fast"></i> Giao hàng dự kiến</span><strong>2 - 4 ngày làm việc</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-credit-card"></i> Thanh toán</span><strong>@PaymentMethodText(Model.PhuongThucThanhToan)</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-circle-info"></i> Trạng thái thanh toán</span><strong class="@payCss">@payText</strong></div>

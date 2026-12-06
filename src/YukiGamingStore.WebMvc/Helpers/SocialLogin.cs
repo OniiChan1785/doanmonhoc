@@ -60,9 +60,9 @@ public static class SocialLogin
         {
             throw new SocialLoginException("locked");
         }
-        else if (tk.Role == "admin")
+        else if (tk.Role is "admin" or StaffAccess.Role)
         {
-            // Tài khoản quản trị chỉ đăng nhập bằng mật khẩu (có khóa khi sai nhiều lần): không để ai chỉ cần
+            // Tài khoản quản trị/nhân viên chỉ đăng nhập bằng mật khẩu (có khóa khi sai nhiều lần): không để ai chỉ cần
             // tài khoản Google/Facebook trùng email là vào được trang quản trị.
             throw new SocialLoginException("admin_password");
         }

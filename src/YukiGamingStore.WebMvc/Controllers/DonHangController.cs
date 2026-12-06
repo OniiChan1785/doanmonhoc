@@ -129,6 +129,11 @@ public class DonHangController : Controller
             TempData["OrderErr"] = "Vui lòng nhập lý do hoàn tiền/hoàn hàng.";
             return Redirect("/don-hang/" + ma);
         }
+        if (lyDo.Trim().Length > 500)
+        {
+            TempData["OrderErr"] = "Lý do tối đa 500 ký tự.";
+            return Redirect("/don-hang/" + ma);
+        }
         if (don.TrangThaiDonHang != "da_giao")
         {
             TempData["OrderErr"] = "Chỉ có thể gửi yêu cầu hoàn tiền/hoàn hàng cho đơn đã giao.";

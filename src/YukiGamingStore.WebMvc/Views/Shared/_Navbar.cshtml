@@ -7,7 +7,7 @@
     var isAuth = User.Identity?.IsAuthenticated == true;
     var hoTen = User.Identity?.Name ?? "U";
     var uInitial = string.IsNullOrEmpty(hoTen) ? "U" : hoTen.Substring(0, 1).ToUpper();
-    var isAdmin = User.IsInRole("admin");
+    var isAdmin = User.IsInRole("admin") || User.IsInRole(YukiGamingStore.Helpers.StaffAccess.Role);
     var userAvatar = User.FindFirstValue("avatar");
 
     var unreadNotifCount = 0;
@@ -25,7 +25,7 @@
 @* Thanh điều hướng chính và trình đơn người dùng *@
 <nav class="navbar" id="mainNav">
     <div class="navbar__container">
-        <a href="/" class="navbar__logo"><span class="navbar__logo-yuki">YUKI</span> GAMING</a>
+        <a href="/" class="navbar__logo"><img class="yuki-logo-icon" src="~/assets/images/logo-yuki-transparent.png?v=2" alt="" width="32" height="32" /><span class="navbar__logo-yuki">YUKI</span> GAMING</a>
         <button class="navbar__toggle" id="navToggle"><i class="fa-solid fa-bars"></i></button>
         <div class="navbar__menu" id="navMenu">
             <ul class="navbar__links">

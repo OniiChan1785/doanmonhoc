@@ -60,6 +60,8 @@ public sealed class OrderApiModel
     public string PaymentMethod { get; init; } = "cod";
     public string PaymentStatus { get; init; } = "chua_thanh_toan";
     public string OrderStatus { get; init; } = "cho_xac_nhan";
+    public string? Carrier { get; init; }
+    public string? TrackingCode { get; init; }
     public string? Note { get; init; }
     public DateTime? CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }

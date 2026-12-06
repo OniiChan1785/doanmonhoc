@@ -102,6 +102,21 @@
                 <button type="submit" class="slider-auth__btn">TẠO TÀI KHOẢN</button>
                 <p class="slider-auth__mobile-switch">Đã có tài khoản? <a href="#" data-auth-view="login">Đăng nhập</a></p>
             </form>
+
+            @* ===== ĐĂNG KÝ (BƯỚC 2: NHẬP MÃ XÁC MINH EMAIL) ===== *@
+            <form id="registerOtpForm" action="/dang-ky/xac-nhan" method="POST" class="slider-auth__form" style="display:none;">
+                <div class="slider-auth__key"><i class="fa-solid fa-envelope-circle-check"></i></div>
+                <h2 class="slider-auth__title">Xác Minh Email</h2>
+                <span class="slider-auth__hint">Nhập mã 6 số vừa gửi tới email của bạn để hoàn tất đăng ký</span>
+                <div class="slider-auth__field">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    <input type="text" name="otp" id="regOtpCode" placeholder="Mã xác minh (6 số)" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+                </div>
+                <div class="auth-msg" data-auth-msg></div>
+                <button type="submit" class="slider-auth__btn">XÁC MINH & TẠO TÀI KHOẢN</button>
+                <a href="#" id="regResend" class="slider-auth__link mt-3"><i class="fa-solid fa-rotate-right me-1"></i> Gửi lại mã</a>
+                <a href="#" id="regBack" class="slider-auth__link mt-2"><i class="fa-solid fa-arrow-left me-1"></i> Sửa thông tin đăng ký</a>
+            </form>
         </div>
 
         @* ===== QUÊN MẬT KHẨU (BƯỚC 1: GỬI OTP) ===== *@
@@ -132,10 +147,12 @@
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-lock"></i>
                     <input type="password" name="mat_khau" placeholder="Mật khẩu mới (8+ ký tự, có chữ và số)" required minlength="8">
+                    <button type="button" class="slider-auth__eye toggle-password"><i class="fa-regular fa-eye"></i></button>
                 </div>
                 <div class="slider-auth__field">
                     <i class="fa-solid fa-clock-rotate-left"></i>
                     <input type="password" name="mat_khau_confirmation" placeholder="Xác nhận mật khẩu mới" required minlength="8">
+                    <button type="button" class="slider-auth__eye toggle-password"><i class="fa-regular fa-eye"></i></button>
                 </div>
                 <div class="auth-msg" data-auth-msg></div>
                 <button type="submit" class="slider-auth__btn">XÁC NHẬN & ĐỔI MẬT KHẨU</button>
@@ -165,7 +182,7 @@
 @section Scripts {
 <script>
 (function () {
-    var ROUTES = { loginForm: '/dang-nhap', registerForm: '/dang-ky', forgotForm: '/quen-mat-khau', otpForm: '/quen-mat-khau/xac-nhan' };
+    var ROUTES = { loginForm: '/dang-nhap', registerForm: '/dang-ky', registerOtpForm: '/dang-ky/xac-nhan', forgotForm: '/quen-mat-khau', otpForm: '/quen-mat-khau/xac-nhan' };
     function msgBox(form) { return form.querySelector('[data-auth-msg]'); }
     function setMsg(box, cls, icon, text, linkUrl, linkText) {
         if (!box) return;
@@ -229,6 +246,16 @@
         .then(function (res) {
             if (res.ok && res.data.redirect) { showTarikModal(res.data.redirect); return; }
             if (res.ok && res.data.success) {
+                if (form.id === 'registerForm' && res.data.verify) {
+                    var regOtp = document.getElementById('registerOtpForm');
+                    form.style.display = 'none';
+                    regOtp.style.display = '';
+                    setMsg(msgBox(regOtp), 'auth-msg--ok', 'fa-circle-check', res.data.message || 'Đã gửi mã xác minh.',
+                        res.data.devMailbox, 'Mở hộp thư thử nghiệm để lấy mã');
+                    document.getElementById('regOtpCode').focus();
+                    if (btn) { btn.disabled = false; btn.innerHTML = label; }
+                    return;
+                }
                 if (form.id === 'forgotForm') {
                     var otpForm = document.getElementById('otpForm');
                     document.getElementById('otpEmail').value = form.querySelector('[name="email"]').value;
@@ -252,6 +279,27 @@
         })
         .catch(function () { showErr(form, 'Không kết nối được máy chủ. Thử lại sau.'); if (btn) { btn.disabled = false; btn.innerHTML = label; } });
     }, true);
+
+    // Đăng ký bước 2: gửi lại mã, hoặc quay lại sửa thông tin (form đăng ký vẫn giữ dữ liệu đã nhập).
+    document.getElementById('regResend')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        var regOtp = document.getElementById('registerOtpForm');
+        var token = document.querySelector('#registerForm input[name="__RequestVerificationToken"]');
+        var body = new FormData();
+        if (token) body.append('__RequestVerificationToken', token.value);
+        fetch('/dang-ky/gui-lai', { method: 'POST', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', body: body })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                if (res.ok && res.data.success) setMsg(msgBox(regOtp), 'auth-msg--ok', 'fa-circle-check', res.data.message, res.data.devMailbox, 'Mở hộp thư thử nghiệm để lấy mã');
+                else showErr(regOtp, firstError(res.data));
+            })
+            .catch(function () { showErr(regOtp, 'Không kết nối được máy chủ. Thử lại sau.'); });
+    });
+    document.getElementById('regBack')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        document.getElementById('registerOtpForm').style.display = 'none';
+        document.getElementById('registerForm').style.display = '';
+    });
 
     document.getElementById('backToForgot')?.addEventListener('click', function (e) {
         e.preventDefault();

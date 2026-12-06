@@ -543,6 +543,8 @@ public sealed class OrderService(
         order.TrangThaiThanhToan,
         order.TrangThaiDonHang,
         order.GhiChu,
+        order.DonViVanChuyen,
+        order.MaVanDon,
         order.CreatedAt,
         order.UpdatedAt,
         order.ChiTiets.OrderBy(detail => detail.Id).Select(detail => new OrderItemDto(

@@ -2,6 +2,8 @@
 @{
     var p = Model.Product;
     ViewData["Title"] = p.Ten + " - YUKI Gaming Store";
+    ViewData["Description"] = string.IsNullOrWhiteSpace(p.MoTaNgan) ? p.Ten + " chính hãng tại YUKI Gaming Store, giá " + Vnd(p.GiaBan) + "." : p.MoTaNgan;
+    ViewData["OgImage"] = p.MainImagePath();
     var images = p.HinhAnhs.OrderByDescending(h => h.IsMain).ThenBy(h => h.ThuTu).ToList();
     var imgIndex = new Dictionary<long, int>();
     for (int i = 0; i < images.Count; i++) imgIndex[images[i].Id] = i;

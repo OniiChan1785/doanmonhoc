@@ -4,7 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <partial name="_CsrfToken" />
+    <partial name="_ImageFallback" />
+    <partial name="_SeoMeta" />
     <title>@(ViewData["Title"] ?? "YUKI Gaming Store - Đỉnh Cao Trải Nghiệm")</title>
+    <link rel="icon" type="image/x-icon" href="~/favicon.ico?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="~/favicon-192.png?v=3" />
+    <link rel="apple-touch-icon" href="~/assets/images/logo-yuki-icon.png?v=2" />
 
     @* Bootstrap, Owl Carousel, jQuery nạp từ wwwroot/assets (có sẵn trong repo) để giao diện, nút và carousel
        vẫn chạy khi không có mạng. FontAwesome, AOS, animate.css, tsParticles và Google Fonts chưa có bản local nên vẫn dùng CDN. *@

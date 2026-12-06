@@ -9,7 +9,8 @@ using YukiGamingStore.Models;
 namespace YukiGamingStore.Controllers;
 
 // Nhà phân phối (logo hiện ở mục "Các hãng hợp tác" cuối trang chủ) và phiếu nhập hàng làm tăng tồn kho.
-[Authorize(Roles = "admin")]
+[Authorize(Roles = StaffAccess.AdminRoles)] // nhân viên chỉ mở được một số trang, xem StaffAccess
+[StaffAccessFilter]
 [Route("admin")]
 public class AdminKhoController : Controller
 {
@@ -152,6 +153,10 @@ public class AdminKhoController : Controller
         if (ten.Length > 200) return "Tên nhà phân phối tối đa 200 ký tự.";
         if (await _db.NhaPhanPhois.AnyAsync(x => x.Ten == ten && x.DeletedAt == null && x.Id != item.Id, cancellationToken))
             return $"Đã có nhà phân phối tên \"{ten}\".";
+        if (input.Sdt?.Trim().Length > 30) return "Số điện thoại tối đa 30 ký tự.";
+        if (input.QuocGia?.Trim().Length > 100) return "Quốc gia tối đa 100 ký tự.";
+        if (email?.Length > 254 || website?.Length > 500) return "Email hoặc website quá dài.";
+        if (input.MoTa?.Trim().Length > 2000 || input.GhiChu?.Trim().Length > 2000) return "Mô tả và ghi chú tối đa 2.000 ký tự.";
         if (email != null && !MailAddress.TryCreate(email, out _)) return "Email không hợp lệ.";
         if (website != null && !(Uri.TryCreate(website, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
             return "Website phải là địa chỉ bắt đầu bằng http:// hoặc https://.";
@@ -242,6 +247,7 @@ public class AdminKhoController : Controller
             : lines.Count == 0 ? "Hãy thêm ít nhất 1 sản phẩm vào phiếu nhập."
             : lines.Any(l => l.SoLuong < 1 || l.SoLuong > MaxLineQuantity) ? $"Số lượng mỗi dòng phải từ 1 đến {MaxLineQuantity:N0}."
             : lines.Any(l => l.DonGia <= 0) ? "Giá nhập mỗi dòng phải lớn hơn 0."
+            : lines.Any(l => l.DonGia > AdminController.MaxPrice) ? $"Giá nhập mỗi dòng tối đa {ViewHelpers.Vnd(AdminController.MaxPrice)}."
             : products.Count != productIds.Count ? "Có sản phẩm không tồn tại hoặc đã bị xóa, vui lòng chọn lại."
             : ghiChu?.Length > 500 ? "Ghi chú tối đa 500 ký tự."
             : null;

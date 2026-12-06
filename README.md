@@ -137,9 +137,12 @@ Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và 
 - `CatalogService`: sản phẩm mới, sản phẩm 2ND, danh mục, thương hiệu và chi tiết sản phẩm.
 - `CartService`: thao tác giỏ hàng, tính tổng và kiểm tra coupon; Session vẫn nằm tại WebMvc ở giai đoạn hiện tại.
 - `OrderService`: tạo đơn, chi tiết, lịch sử, hủy đơn và cập nhật tồn kho.
-- `PaymentService`: khởi tạo và mô phỏng trạng thái thanh toán. Đơn chọn **Chuyển khoản QR** hoặc **Ví MoMo**
-  được chuyển tới trang `/thanh-toan/qr/{mã đơn}` (QR minh họa, không nối cổng thanh toán thật); chỉ khi khách bấm
-  "Tôi đã thanh toán" thì thanh toán mới được ghi nhận thành công. Đơn chưa thanh toán thì admin chưa giao được.
+- `PaymentService`: khởi tạo và cập nhật trạng thái thanh toán. Đơn chọn **Chuyển khoản tự động VietQR** được chuyển tới
+  trang `/thanh-toan/qr/{mã đơn}`; trang tự hỏi trạng thái mỗi 2 giây và tự chuyển sang trang hoàn thành khi đơn đã trả.
+  Thanh toán được ghi nhận qua webhook `POST /thanh-toan/webhook` (phải có chữ ký HMAC hoặc khóa SePay, khớp mã đơn và
+  số tiền), sau đó đơn "Chờ xác nhận" tự sang "Đang chuẩn bị". Chưa điền tài khoản ngân hàng ở mục `VietQr` trong
+  appsettings thì trang chạy **chế độ mô phỏng** (không có tiền thật) với nút giả lập webhook.
+  Đơn chưa thanh toán thì admin chưa giao được và tự hủy sau 30 phút. Đơn MoMo cũ vẫn đọc được.
 - `UserService`: đăng ký, đăng nhập, hồ sơ và đổi mật khẩu; WebMvc tiếp tục phát hành cookie.
 
 Thông tin database, tài khoản demo và hướng dẫn khôi phục dữ liệu nằm trong `docs/HUONG-DAN-CHAY.md`.

@@ -95,13 +95,17 @@ public static class ViewHelpers
         _ => "Đang xử lý"
     };
 
+    // Địa chỉ đầy đủ "Số nhà, Phường/Xã, Quận/Huyện, Tỉnh": bỏ phần trống. Từ 01/07/2025 chỉ còn 2 cấp (tỉnh, xã)
+    // nên đơn mới không có Quận/Huyện; đơn và địa chỉ cũ vẫn hiện đủ 3 cấp như lúc lưu.
+    public static string FullAddress(params string?[] parts) =>
+        string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+
     // ===== Thanh toán: dùng chung cho trang đơn của khách, trang thành công, trang QR và trang admin =====
 
     public static string PaymentMethodText(string? method) => method switch
     {
         "cod" => "Thanh toán khi nhận hàng (COD)",
-        "qr" => "Chuyển khoản QR",
-        "momo" => "Ví MoMo",
+        "qr" or "momo" => "Chuyển khoản tự động VietQR (Ngân hàng)",
         "vnpay" => "VNPAY",
         _ => (method ?? "").ToUpperInvariant()
     };
@@ -110,13 +114,12 @@ public static class ViewHelpers
     public static string PaymentMethodShortText(string? method) => method switch
     {
         "cod" => "COD",
-        "qr" => "QR",
-        "momo" => "MoMo",
+        "qr" or "momo" => "VietQR",
         "vnpay" => "VNPAY",
         _ => (method ?? "").ToUpperInvariant()
     };
 
-    // Phương thức trả trước qua trang QR mô phỏng (Controllers/ThanhToanQrController.cs).
+    // Phương thức trả trước qua trang VietQR (Controllers/ThanhToanQrController.cs). "momo" là mã của đơn cũ, giữ để đọc được dữ liệu.
     public static bool UsesQrPayment(string? method) => method is "qr" or "momo";
 
     // Trạng thái thanh toán của đơn (don_hangs.trang_thai_thanh_toan) -> chữ hiển thị + class màu.

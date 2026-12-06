@@ -10,7 +10,8 @@ using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Controllers;
 
-[Authorize(Roles = "admin")]
+[Authorize(Roles = StaffAccess.AdminRoles)] // nhân viên chỉ mở được một số trang, xem StaffAccess
+[StaffAccessFilter]
 [Route("admin")]
 public class AdminController : Controller
 {
@@ -273,6 +274,29 @@ public class AdminController : Controller
         return Redirect("/admin/san-pham");
     }
 
+    internal const decimal MaxPrice = 9_999_999_999m;
+    internal const int MaxStock = 1_000_000;
+
+    // Sản phẩm 2ND: cùng luật giá/tồn kho với sản phẩm thường, độ dài theo cột trong bảng san_pham_2nd.
+    private string? Product2ndFormError(SanPham2nd input)
+    {
+        foreach (var key in new[] { nameof(input.Slug), nameof(input.AnhChinh) }) ModelState.Remove(key);
+        var numberError = new[] { nameof(input.GiaBan), nameof(input.GiaGoc), nameof(input.SoLuongTon) }
+            .Any(key => ModelState.TryGetValue(key, out var entry) && entry.Errors.Count > 0);
+        if (numberError) return "Giá hoặc tồn kho không hợp lệ.";
+        if (string.IsNullOrWhiteSpace(input.Ten) || input.Ten.Length > 255) return "Tên sản phẩm phải từ 1 đến 255 ký tự.";
+        if (string.IsNullOrWhiteSpace(input.DanhMucSlug) || input.DanhMucSlug.Length > 80) return "Mã danh mục phải từ 1 đến 80 ký tự.";
+        if (string.IsNullOrWhiteSpace(input.DanhMucTen) || input.DanhMucTen.Length > 120) return "Tên danh mục phải từ 1 đến 120 ký tự.";
+        if (input.ThuongHieu?.Length > 120 || input.TinhTrang?.Length > 120) return "Thương hiệu và tình trạng tối đa 120 ký tự.";
+        if (input.KichThuoc?.Length > 100 || input.MauSac?.Length > 100) return "Kích thước và màu sắc tối đa 100 ký tự.";
+        if (input.MoTaNgan?.Length > 500) return "Mô tả ngắn tối đa 500 ký tự.";
+        if (input.Tag?.Length > 80) return "Nhãn (tag) tối đa 80 ký tự.";
+        if (input.GiaBan <= 0) return "Giá bán phải lớn hơn 0.";
+        if (input.GiaGoc < 0 || input.SoLuongTon < 0) return "Giá và tồn kho không được âm.";
+        if (input.GiaBan > MaxPrice || input.GiaGoc > MaxPrice) return $"Giá tối đa {ViewHelpers.Vnd(MaxPrice)}.";
+        return input.SoLuongTon > MaxStock ? $"Tồn kho tối đa {MaxStock:N0}." : null;
+    }
+
     private string? ProductFormError(SanPham input, List<ProductVariantInput>? variants)
     {
         if (!ModelState.IsValid)
@@ -290,7 +314,14 @@ public class AdminController : Controller
             });
             return "Vui lòng kiểm tra lại: " + string.Join(", ", fields.Distinct()) + ".";
         }
-        if (input.DanhMucId <= 0) return "Vui lòng chọn danh mục.";
+        if (string.IsNullOrWhiteSpace(input.Ten) || input.Ten.Length > 255) return "Tên sản phẩm phải từ 1 đến 255 ký tự.";
+        if (input.Tag?.Length > 80) return "Nhãn (tag) tối đa 80 ký tự.";
+        if (input.DiemDanhGia is < 0 or > 5) return "Điểm đánh giá phải từ 0 đến 5.";
+        if (input.SoLuongDanhGia < 0) return "Số lượt đánh giá không được âm.";
+        if (input.DanhMucId <= 0 || !_db.DanhMucs.Any(x => x.Id == input.DanhMucId)) return "Vui lòng chọn danh mục.";
+        if (input.ThuongHieuId is { } brandId && !_db.ThuongHieus.Any(x => x.Id == brandId)) return "Thương hiệu không hợp lệ.";
+        if (input.GiaBan > MaxPrice || input.GiaGoc > MaxPrice) return $"Giá tối đa {ViewHelpers.Vnd(MaxPrice)}.";
+        if (input.SoLuongTon > MaxStock) return $"Tồn kho tối đa {MaxStock:N0}.";
         if (input.GiaBan < 0 || input.SoLuongTon < 0 || input.GiaGoc < 0) return "Giá và tồn kho không được âm.";
         if (input.GiaBan <= 0) return "Giá bán phải lớn hơn 0.";
         // Giá mỗi màu = giá bán + phụ thu. Phụ thu được âm (màu rẻ hơn) nhưng kết quả phải > 0,
@@ -423,11 +454,12 @@ public class AdminController : Controller
     [HttpPost("san-pham-2nd")]
     public async Task<IActionResult> StoreSanPham2nd(SanPham2nd input, List<IFormFile>? hinhAnh)
     {
-        // Thiếu tên thì không lưu ảnh lên đĩa, tránh để lại file mồ côi.
-        var uploaded = string.IsNullOrWhiteSpace(input.Ten) ? new List<string>() : await StoreUploadedImages2nd(hinhAnh);
-        if (string.IsNullOrWhiteSpace(input.Ten) || uploaded.Count == 0)
+        // Dữ liệu sai thì không lưu ảnh lên đĩa, tránh để lại file mồ côi.
+        var error = Product2ndFormError(input);
+        var uploaded = error != null ? new List<string>() : await StoreUploadedImages2nd(hinhAnh);
+        if (error != null || uploaded.Count == 0)
         {
-            ViewBag.Error = "Vui lòng nhập tên và tải lên ít nhất 1 ảnh.";
+            ViewBag.Error = error ?? "Vui lòng tải lên ít nhất 1 ảnh (JPG, PNG, WEBP hoặc GIF).";
             ViewBag.FormAction = "/admin/san-pham-2nd";
             ViewBag.FormTitle = "Thêm sản phẩm 2ND";
             ViewBag.ExistingImages = new List<string>();
@@ -466,13 +498,14 @@ public class AdminController : Controller
         var remaining = GalleryPaths(item.AnhChinh, item.AnhPhu)
             .Where(path => xoaAnh == null || !xoaAnh.Contains(path))
             .ToList();
-        var uploaded = await StoreUploadedImages2nd(hinhAnh);
+        var error = Product2ndFormError(input);
+        var uploaded = error != null ? new List<string>() : await StoreUploadedImages2nd(hinhAnh);
         var finalImages = remaining.Concat(uploaded).ToList();
         if (!string.IsNullOrWhiteSpace(anhChinhPath) && finalImages.Remove(anhChinhPath))
             finalImages.Insert(0, anhChinhPath);
-        if (string.IsNullOrWhiteSpace(input.Ten) || finalImages.Count == 0)
+        if (error != null || finalImages.Count == 0)
         {
-            ViewBag.Error = "Vui lòng nhập tên và giữ lại ít nhất 1 ảnh.";
+            ViewBag.Error = error ?? "Vui lòng giữ lại ít nhất 1 ảnh.";
             ViewBag.FormAction = $"/admin/san-pham-2nd/{id}";
             ViewBag.FormTitle = "Sửa sản phẩm 2ND";
             ViewBag.ExistingImages = remaining;
@@ -560,6 +593,15 @@ public class AdminController : Controller
         return View("BannerForm", new Banner { IsActive = true, ViTri = "hero", CreatedAt = DateTime.Now });
     }
 
+    // Độ dài theo cột của bảng banners; vị trí chỉ có 2 giá trị, giá trị lạ thì banner không hiện ở đâu cả.
+    private static string? BannerTextError(string? tieuDe, string? moTa, string? nhan, string? link, string viTri = "hero") =>
+        tieuDe?.Trim().Length > 150 ? "Tiêu đề tối đa 150 ký tự."
+        : moTa?.Trim().Length > 500 ? "Mô tả tối đa 500 ký tự."
+        : nhan?.Trim().Length > 40 ? "Nhãn tối đa 40 ký tự."
+        : link?.Trim().Length > 500 ? "Liên kết tối đa 500 ký tự."
+        : viTri is not ("hero" or "ad_block") ? "Vị trí banner không hợp lệ."
+        : null;
+
     [HttpPost("banner")]
     public async Task<IActionResult> StoreBanner(Banner input, IFormFile? anh)
     {
@@ -567,7 +609,7 @@ public class AdminController : Controller
             ? "Vui lòng nhập tiêu đề và chọn ảnh."
             : anh != null && !UploadHelper.TryGetImageExtension(anh, out _)
                 ? "Ảnh phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB."
-                : null;
+                : BannerTextError(input.TieuDe, input.MoTa, input.Nhan, input.Link, input.ViTri);
         if (error != null)
         {
             ViewBag.Error = error;
@@ -610,7 +652,7 @@ public class AdminController : Controller
             ? "Vui lòng nhập tiêu đề."
             : anh != null && anh.Length > 0 && !UploadHelper.TryGetImageExtension(anh, out _)
                 ? "Ảnh phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB."
-                : null;
+                : BannerTextError(input.TieuDe, input.MoTa, input.Nhan, input.Link, input.ViTri);
         if (error != null)
         {
             ViewBag.Error = error;
@@ -785,6 +827,11 @@ public class AdminController : Controller
             TempData["AdminError"] = "Tiêu đề popup không được để trống.";
             return Redirect("/admin/popup");
         }
+        if (tieuDe.Trim().Length > 120 || nhan?.Trim().Length > 40 || noiDung?.Trim().Length > 300 || nutChu?.Trim().Length > 60)
+        {
+            TempData["AdminError"] = "Nội dung quá dài: nhãn tối đa 40, tiêu đề 120, nội dung 300, chữ trên nút 60 ký tự.";
+            return Redirect("/admin/popup");
+        }
         if (anh != null && anh.Length > 0 && !UploadHelper.TryGetImageExtension(anh, out _))
         {
             TempData["AdminError"] = "Ảnh phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB.";
@@ -814,6 +861,11 @@ public class AdminController : Controller
         if (string.IsNullOrWhiteSpace(tieuDe))
         {
             TempData["AdminError"] = "Tiêu đề quảng cáo không được để trống.";
+            return Redirect("/admin/quang-cao");
+        }
+        if (BannerTextError(tieuDe, moTa, nhan, link) is { } textError)
+        {
+            TempData["AdminError"] = textError;
             return Redirect("/admin/quang-cao");
         }
         if (!string.IsNullOrWhiteSpace(link) && UploadHelper.SafeLink(link) == null)
@@ -948,8 +1000,52 @@ public class AdminController : Controller
 
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
+            HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(order.MaDonHang, OrderMailKind.StatusChanged, trangThai);
         }
         return Back();
+    }
+
+    // POST /admin/don-hang/{id}/van-don — nhập hãng vận chuyển và mã vận đơn (admin hoặc nhân viên)
+    [HttpPost("don-hang/{id:long}/van-don")]
+    public async Task<IActionResult> UpdateVanDon(long id, string? donViVanChuyen, string? maVanDon)
+    {
+        var order = await _db.DonHangs.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        if (order == null) return NotFound();
+        donViVanChuyen = donViVanChuyen?.Trim();
+        maVanDon = maVanDon?.Trim().ToUpperInvariant();
+
+        var error = order.TrangThaiDonHang is "da_huy" or "da_hoan_tien" ? "Đơn đã kết thúc, không thể nhập mã vận đơn."
+            : string.IsNullOrEmpty(donViVanChuyen) || !OrderStock.Carriers.Contains(donViVanChuyen) ? "Vui lòng chọn hãng vận chuyển."
+            : donViVanChuyen != "Shop tự giao" && string.IsNullOrEmpty(maVanDon) ? "Vui lòng nhập mã vận đơn."
+            : maVanDon?.Length > 50 || (maVanDon?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_') ?? false)
+                ? "Mã vận đơn chỉ gồm chữ, số, dấu - hoặc _, tối đa 50 ký tự."
+            : null;
+        if (error != null)
+        {
+            TempData["AdminError"] = error;
+            return Redirect($"/admin/don-hang/{id}");
+        }
+
+        var changed = order.DonViVanChuyen != donViVanChuyen || order.MaVanDon != (string.IsNullOrEmpty(maVanDon) ? null : maVanDon);
+        order.DonViVanChuyen = donViVanChuyen;
+        order.MaVanDon = string.IsNullOrEmpty(maVanDon) ? null : maVanDon;
+        order.UpdatedAt = DateTime.Now;
+        if (changed)
+        {
+            _db.ThongBaos.Add(new ThongBao
+            {
+                TaiKhoanId = order.TaiKhoanId, DoiTuong = "customer", Loai = "trang_thai_don",
+                TieuDe = "Đơn " + order.MaDonHang + " đã có thông tin vận chuyển",
+                NoiDung = order.MaVanDon == null ? $"Đơn {order.MaDonHang} do {order.DonViVanChuyen!.ToLower()}."
+                    : $"Đơn {order.MaDonHang} được giao qua {order.DonViVanChuyen}, mã vận đơn {order.MaVanDon}.",
+                Link = $"/don-hang/{order.MaDonHang}", DaDoc = false, CreatedAt = DateTime.Now,
+            });
+        }
+        await _db.SaveChangesAsync();
+        if (changed && order.MaVanDon != null)
+            HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(order.MaDonHang, OrderMailKind.Tracking, order.MaVanDon);
+        TempData["AdminMsg"] = "Đã lưu thông tin vận chuyển.";
+        return Redirect($"/admin/don-hang/{id}");
     }
 
     // ===== Hoàn tiền / Hoàn hàng =====
@@ -1028,6 +1124,11 @@ public class AdminController : Controller
             TempData["AdminError"] = "Vui lòng nhập lý do từ chối để khách hiểu rõ.";
             return Redirect("/admin/hoan-tra");
         }
+        if (ghiChu.Trim().Length > 500)
+        {
+            TempData["AdminError"] = "Lý do từ chối tối đa 500 ký tự.";
+            return Redirect("/admin/hoan-tra");
+        }
         // Dữ liệu cũ (trước khi chặn hoàn tay): đơn đã hoàn tiền thì không thể "từ chối" yêu cầu hoàn trả nữa.
         if (yc.DonHang?.TrangThaiDonHang == "da_hoan_tien")
         {
@@ -1074,7 +1175,7 @@ public class AdminController : Controller
     }
 
     public const string InvalidRoleMessage = "Vai trò không hợp lệ (chỉ có Khách hàng hoặc Quản trị viên).";
-    [NonAction] public static bool IsValidRole(string? role) => role is "customer" or "admin";
+    [NonAction] public static bool IsValidRole(string? role) => role is "customer" or "admin" or StaffAccess.Role;
 
     [HttpPost("tai-khoan")]
     public async Task<IActionResult> StoreTaiKhoan(string hoTen, string email, string matKhau, string? soDienThoai, string role)
@@ -1089,6 +1190,13 @@ public class AdminController : Controller
         if (AccountRules.ValidateEmail(email) is { } emailError)
         {
             ViewBag.Error = emailError;
+            ViewBag.FormAction = "/admin/tai-khoan";
+            ViewBag.FormTitle = "Thêm tài khoản";
+            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+        }
+        if (!AccountRules.TryNormalizePhone(soDienThoai, out soDienThoai) || AccountRules.ValidateFullName(hoTen) != null)
+        {
+            ViewBag.Error = AccountRules.ValidateFullName(hoTen) ?? AccountRules.InvalidPhoneMessage;
             ViewBag.FormAction = "/admin/tai-khoan";
             ViewBag.FormTitle = "Thêm tài khoản";
             return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
@@ -1119,7 +1227,7 @@ public class AdminController : Controller
 
         _db.TaiKhoans.Add(new TaiKhoan
         {
-            HoTen = hoTen,
+            HoTen = hoTen.Trim(),
             Email = email,
             MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhau),
             SoDienThoai = soDienThoai,
@@ -1182,6 +1290,13 @@ public class AdminController : Controller
             ViewBag.FormTitle = "Sửa tài khoản";
             return View("TaiKhoanForm", item);
         }
+        if (!AccountRules.TryNormalizePhone(soDienThoai, out soDienThoai) || AccountRules.ValidateFullName(hoTen) != null)
+        {
+            ViewBag.Error = AccountRules.ValidateFullName(hoTen) ?? AccountRules.InvalidPhoneMessage;
+            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
+            ViewBag.FormTitle = "Sửa tài khoản";
+            return View("TaiKhoanForm", item);
+        }
         email = email.Trim();
         if (await _db.TaiKhoans.AnyAsync(x => x.Id != id && x.Email == email && x.DeletedAt == null))
         {
@@ -1198,7 +1313,7 @@ public class AdminController : Controller
             return View("TaiKhoanForm", item);
         }
 
-        item.HoTen = hoTen;
+        item.HoTen = hoTen.Trim();
         item.Email = email;
         item.SoDienThoai = soDienThoai;
         if (item.Role != "admin") // không hạ quyền tài khoản admin (form khóa ô vai trò của admin)
@@ -1271,6 +1386,11 @@ public class AdminController : Controller
             TempData["AdminError"] = "Vui lòng nhập tên danh mục.";
             return Redirect("/admin/danh-muc");
         }
+        if (ten.Trim().Length > 100 || slug?.Length > 100 || thuTu is < 0 or > 999)
+        {
+            TempData["AdminError"] = "Tên và slug tối đa 100 ký tự, thứ tự từ 0 đến 999.";
+            return Redirect("/admin/danh-muc");
+        }
         var normalized = NormalizeSlug(slug, ten);
         if (await _db.DanhMucs.AnyAsync(x => x.Slug == normalized))
         {
@@ -1299,6 +1419,11 @@ public class AdminController : Controller
         if (string.IsNullOrWhiteSpace(ten) || string.IsNullOrWhiteSpace(slug))
         {
             ViewBag.Error = "Vui lòng nhập tên và slug.";
+            return View("DanhMucEdit", item);
+        }
+        if (ten.Trim().Length > 100 || slug.Length > 100 || thuTu is < 0 or > 999)
+        {
+            ViewBag.Error = "Tên và slug tối đa 100 ký tự, thứ tự từ 0 đến 999.";
             return View("DanhMucEdit", item);
         }
         var normalized = NormalizeSlug(slug, ten);
@@ -1370,10 +1495,13 @@ public class AdminController : Controller
     {
         var code = maCode?.Trim().ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(code)) return "Vui lòng nhập mã.";
+        if (code.Length > 50) return "Mã giảm giá tối đa 50 ký tự.";
         if (code.Any(char.IsWhiteSpace)) return "Mã giảm giá không được chứa khoảng trắng.";
         if (loai is not ("phan_tram" or "so_tien")) return "Loại mã không hợp lệ.";
         if (giaTri <= 0) return "Giá trị giảm phải lớn hơn 0.";
         if (loai == "phan_tram" && giaTri > 100) return "Giảm theo phần trăm tối đa 100%.";
+        if (giaTri > 99_999_999m) return $"Giá trị giảm tối đa {ViewHelpers.Vnd(99_999_999m)}.";
+        if (giaTriDonToiThieu > MaxPrice) return $"Giá trị đơn tối thiểu không được quá {ViewHelpers.Vnd(MaxPrice)}.";
         if (giaTriDonToiThieu < 0) return "Giá trị đơn tối thiểu không được âm.";
         if (soLanSuDungToiDa is <= 0) return "Giới hạn lượt dùng phải lớn hơn 0 (bỏ trống nếu không giới hạn).";
         if (ngayBatDau.HasValue && ngayHetHan.HasValue && ngayHetHan.Value.Date < ngayBatDau.Value.Date)

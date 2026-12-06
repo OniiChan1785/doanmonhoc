@@ -42,7 +42,7 @@
                     <input type="file" id="avatarInput" name="avatar" accept="image/*" hidden>
                 </div>
             </div>
-            <div class="row g-3"><div class="col-md-6"><label class="form-label">Họ tên</label><input class="form-control" name="hoTen" value="@Model.HoTen" /></div><div class="col-md-6"><label class="form-label">Email</label><input class="form-control" type="email" name="email" value="@Model.Email" required maxlength="254" autocomplete="email" /></div><div class="col-md-6"><label class="form-label">SĐT</label><input class="form-control" name="soDienThoai" value="@Model.SoDienThoai" /></div><div class="col-md-3"><label class="form-label">Ngày sinh</label><input class="form-control" type="date" name="ngaySinh" value="@Model.NgaySinh?.ToString("yyyy-MM-dd")" /></div><div class="col-md-3"><label class="form-label">Giới tính</label><select class="form-select" name="gioiTinh"><option value="">Chọn</option><option value="nam" selected="@(Model.GioiTinh == "nam")">Nam</option><option value="nu" selected="@(Model.GioiTinh == "nu")">Nữ</option><option value="khac" selected="@(Model.GioiTinh == "khac")">Khác</option></select></div></div>
+            <div class="row g-3"><div class="col-md-6"><label class="form-label">Họ tên</label><input class="form-control" name="hoTen" value="@Model.HoTen" required maxlength="100" /></div><div class="col-md-6"><label class="form-label">Email</label><input class="form-control" type="email" name="email" value="@Model.Email" required maxlength="254" autocomplete="email" /></div><div class="col-md-6"><label class="form-label">SĐT</label><input class="form-control" name="soDienThoai" type="tel" maxlength="20" value="@Model.SoDienThoai" /></div><div class="col-md-3"><label class="form-label">Ngày sinh</label><input class="form-control" type="date" name="ngaySinh" value="@Model.NgaySinh?.ToString("yyyy-MM-dd")" /></div><div class="col-md-3"><label class="form-label">Giới tính</label><select class="form-select" name="gioiTinh"><option value="">Chọn</option><option value="nam" selected="@(Model.GioiTinh == "nam")">Nam</option><option value="nu" selected="@(Model.GioiTinh == "nu")">Nữ</option><option value="khac" selected="@(Model.GioiTinh == "khac")">Khác</option></select></div></div>
             <button class="btn-main mt-4"><span>Lưu hồ sơ</span></button>
         </form>
         <script>
@@ -111,9 +111,8 @@
             <div class="row g-3">
                 <div class="col-md-6"><label class="form-label" for="adTen">Tên người nhận</label><input class="form-control" id="adTen" name="tenNguoiNhan" maxlength="100" required value="@Model.HoTen" /></div>
                 <div class="col-md-6"><label class="form-label" for="adSdt">Số điện thoại</label><input class="form-control" id="adSdt" name="soDienThoai" type="tel" inputmode="numeric" pattern="0[0-9]{9,10}" maxlength="11" title="Số điện thoại 10-11 chữ số, bắt đầu bằng 0" required value="@Model.SoDienThoai" /></div>
-                <div class="col-md-4" id="adTinhWrap"><label class="form-label" for="adTinh">Tỉnh/Thành phố</label><select class="form-select" id="adTinh" name="tinhThanh" required><option value="">-- Đang tải... --</option></select></div>
-                <div class="col-md-4" id="adQuanWrap"><label class="form-label" for="adQuan">Quận/Huyện</label><select class="form-select" id="adQuan" name="quanHuyen" required disabled><option value="">-- Chọn Tỉnh/Thành trước --</option></select></div>
-                <div class="col-md-4" id="adXaWrap"><label class="form-label" for="adXa">Phường/Xã</label><select class="form-select" id="adXa" name="phuongXa" disabled><option value="">-- Chọn Quận/Huyện trước --</option></select></div>
+                <div class="col-md-6" id="adTinhWrap"><label class="form-label" for="adTinh">Tỉnh/Thành phố</label><select class="form-select" id="adTinh" name="tinhThanh" required><option value="">-- Đang tải... --</option></select></div>
+                <div class="col-md-6" id="adXaWrap"><label class="form-label" for="adXa">Phường/Xã</label><select class="form-select" id="adXa" name="phuongXa" required disabled><option value="">-- Chọn Tỉnh/Thành trước --</option></select></div>
                 <div class="col-12"><label class="form-label" for="adCuThe">Địa chỉ cụ thể</label><input class="form-control" id="adCuThe" name="diaChiCuThe" maxlength="255" placeholder="Số nhà, tên đường..." required /></div>
                 <div class="col-12">
                     <div class="form-check">
@@ -134,22 +133,20 @@
                 <p class="mt-3 mb-0">Bạn chưa lưu địa chỉ nào. Bấm "Thêm địa chỉ mới" để tạo sổ địa chỉ giao hàng.</p>
             </div>
         }
-        <div class="row g-3">@foreach (var a in addresses) { <div class="col-md-6"><div class="m-panel p-3 h-100"><strong>@a.TenNguoiNhan</strong> @(a.IsMacDinh ? Html.Raw("<span class='badge bg-danger ms-2'>Mặc định</span>") : null)<div class="text-secondary">@a.SoDienThoai</div><div>@a.DiaChiCuThe@(string.IsNullOrWhiteSpace(a.PhuongXa) ? "" : ", " + a.PhuongXa), @a.QuanHuyen, @a.TinhThanh</div></div></div> }</div>
+        <div class="row g-3">@foreach (var a in addresses) { <div class="col-md-6"><div class="m-panel p-3 h-100"><strong>@a.TenNguoiNhan</strong> @(a.IsMacDinh ? Html.Raw("<span class='badge bg-danger ms-2'>Mặc định</span>") : null)<div class="text-secondary">@a.SoDienThoai</div><div>@FullAddress(a.DiaChiCuThe, a.PhuongXa, a.QuanHuyen, a.TinhThanh)</div></div></div> }</div>
         <script>
         document.addEventListener('DOMContentLoaded', function () {
-            // Tỉnh/Quận/Phường liên hoàn giống trang thanh toán (OpenAPI Provinces VN).
+            // Tỉnh/Thành -> Phường/Xã (đơn vị hành chính sau sáp nhập, OpenAPI Provinces VN v2), giống trang thanh toán.
             // Không tải được (mất mạng) thì đổi sang ô nhập tay để vẫn lưu được địa chỉ.
-            var API = 'https://provinces.open-api.vn/api/v1';
-            var tinh = document.getElementById('adTinh'), quan = document.getElementById('adQuan'), xa = document.getElementById('adXa');
+            var API = 'https://provinces.open-api.vn/api/v2';
+            var tinh = document.getElementById('adTinh'), xa = document.getElementById('adXa');
             function toText(select, placeholder) {
                 var input = document.createElement('input');
                 input.className = 'form-control'; input.id = select.id; input.name = select.name;
-                input.required = select.required; input.maxLength = 100; input.placeholder = placeholder;
+                input.required = true; input.maxLength = 100; input.placeholder = placeholder;
                 select.replaceWith(input);
             }
-            function offline() {
-                toText(tinh, 'Tỉnh/Thành phố'); toText(quan, 'Quận/Huyện'); toText(xa, 'Phường/Xã (không bắt buộc)');
-            }
+            function offline() { toText(tinh, 'Tỉnh/Thành phố'); toText(xa, 'Phường/Xã'); }
             function fill(select, items, placeholder) {
                 select.innerHTML = '<option value="">' + placeholder + '</option>';
                 items.forEach(function (item) {
@@ -158,25 +155,15 @@
                     select.appendChild(opt);
                 });
             }
-            fetch(API + '/p/').then(function (r) { return r.json(); })
+            fetch(API + '/p/').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
                 .then(function (list) { fill(tinh, list, '-- Chọn Tỉnh/Thành phố --'); })
                 .catch(offline);
             tinh.addEventListener('change', function () {
-                var code = tinh.selectedOptions[0] && tinh.selectedOptions[0].dataset.code;
-                quan.disabled = true; xa.disabled = true;
-                xa.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>';
-                if (!code) { quan.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return; }
-                quan.innerHTML = '<option value="">-- Đang tải... --</option>';
-                fetch(API + '/p/' + code + '?depth=2').then(function (r) { return r.json(); })
-                    .then(function (d) { fill(quan, d.districts || [], '-- Chọn Quận/Huyện --'); quan.disabled = false; })
-                    .catch(function () { quan.innerHTML = '<option value="">Không tải được danh sách</option>'; });
-            });
-            quan.addEventListener('change', function () {
-                var code = quan.selectedOptions[0] && quan.selectedOptions[0].dataset.code;
+                var code = tinh.selectedOptions && tinh.selectedOptions[0] && tinh.selectedOptions[0].dataset.code;
                 xa.disabled = true;
-                if (!code) { xa.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>'; return; }
+                if (!code) { xa.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return; }
                 xa.innerHTML = '<option value="">-- Đang tải... --</option>';
-                fetch(API + '/d/' + code + '?depth=2').then(function (r) { return r.json(); })
+                fetch(API + '/p/' + code + '?depth=2').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
                     .then(function (d) { fill(xa, d.wards || [], '-- Chọn Phường/Xã --'); xa.disabled = false; })
                     .catch(function () { xa.innerHTML = '<option value="">Không tải được danh sách</option>'; });
             });

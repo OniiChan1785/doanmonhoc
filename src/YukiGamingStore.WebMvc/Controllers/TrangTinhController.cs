@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using YukiGamingStore.Helpers;
@@ -12,8 +13,33 @@ public class TrangTinhController : Controller
     private readonly YukiDbContext _db;
     public TrangTinhController(YukiDbContext db) => _db = db;
 
+    // Số liệu trang Giới thiệu lấy thật từ database (trước đây ghi cứng "8 năm, 50.000 khách hàng" không có cơ sở).
     [HttpGet("/gioi-thieu")]
-    public IActionResult About() => View();
+    public async Task<IActionResult> About(CancellationToken cancellationToken)
+    {
+        ViewBag.SoSanPham = await _db.SanPhams.CountAsync(x => x.IsActive && x.DeletedAt == null, cancellationToken)
+            + await _db.SanPham2nds.CountAsync(x => x.IsActive, cancellationToken);
+        ViewBag.SoDanhMuc = await _db.DanhMucs.CountAsync(x => x.IsActive, cancellationToken);
+        ViewBag.SoThuongHieu = await _db.ThuongHieus.CountAsync(x => x.IsActive, cancellationToken);
+        ViewBag.SoNhaPhanPhoi = await _db.NhaPhanPhois.CountAsync(x => x.DeletedAt == null && x.TrangThai == "active", cancellationToken);
+        return View();
+    }
+
+    // Các trang chính sách (bảo mật dữ liệu, điều khoản, đổi trả, vận chuyển, xóa dữ liệu).
+    [HttpGet("/chinh-sach-bao-mat")]
+    public IActionResult BaoMat() => View();
+
+    [HttpGet("/dieu-khoan-su-dung")]
+    public IActionResult DieuKhoan() => View();
+
+    [HttpGet("/chinh-sach-doi-tra")]
+    public IActionResult DoiTra() => View();
+
+    [HttpGet("/chinh-sach-van-chuyen")]
+    public IActionResult VanChuyen() => View();
+
+    [HttpGet("/xoa-du-lieu")]
+    public IActionResult XoaDuLieu() => View();
 
     [HttpGet("/chinh-sach-bao-hanh")]
     public IActionResult BaoHanh() => View();

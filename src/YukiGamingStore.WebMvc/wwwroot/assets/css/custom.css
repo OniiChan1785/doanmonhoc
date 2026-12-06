@@ -318,16 +318,43 @@ body.light-mode .order-status--done     { color: #1a7f37; }
 body.light-mode .qr-pay__badge { color: #a3125f; background: rgba(174,32,112,.12); }
 /* Khung QR luôn nền trắng (QR cần tương phản tối/sáng) ở cả chế độ sáng và tối */
 .qr-pay__qr { display: inline-flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1rem 1rem .75rem; margin: 0 auto 1.8rem; background: #fff; border-radius: 16px; border: 3px solid #d10032; box-shadow: 0 10px 30px rgba(209,0,50,.22); }
-.qr-pay__qr svg { width: 220px; height: 220px; display: block; }
-.qr-pay--momo .qr-pay__qr { border-color: #ae2070; box-shadow: 0 10px 30px rgba(174,32,112,.25); }
+/* Hiệu ứng AOS trượt từ phải không được đẩy trang rộng hơn màn hình điện thoại */
+main, .about-mv, .about-team { overflow-x: clip; }
+.qr-pay__code { width: 240px; min-height: 60px; color: #555; font-size: .85rem; }
+.qr-pay__code svg { width: 100%; height: auto; display: block; }
+.qr-pay__code.is-expired { opacity: .12; }
+.qr-pay__timer { margin: -0.8rem 0 1.4rem; color: var(--text-muted, #8a93a6); font-size: .95rem; }
+.qr-pay__timer strong { color: #ffb020; font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+.qr-pay__timer a { font-weight: 700; }
+body.light-mode .qr-pay__timer strong { color: #9a5b00; }
 .qr-pay__qr-note { color: #555; font-size: .8rem; font-weight: 600; }
-.qr-pay__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .8rem; margin-bottom: 1rem; }
+.qr-pay__actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .8rem; margin-bottom: 1rem; }
 .qr-pay__actions .error-btn:disabled { opacity: .6; cursor: wait; transform: none; }
 .qr-pay__later { color: var(--text-muted, #8a93a6); font-size: .85rem; max-width: 460px; margin: 0 auto; }
 @media (max-width: 576px) {
-    .qr-pay__qr svg { width: 180px; height: 180px; }
-    .qr-pay__actions form, .qr-pay__actions .error-btn { width: 100%; justify-content: center; }
+    .qr-pay__code { width: 200px; }
+    .qr-pay__actions .btn, .qr-pay__actions .error-btn { width: 100%; justify-content: center; }
 }
 .success-card__row .qr-pay__status { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,176,32,.14); color: #ffb020; font-size: .82rem; }
 body.light-mode .success-card__row .qr-pay__status { color: #9a5b00; background: rgba(255,176,32,.18); }
 .qr-pay__actions .error-btn--ghost { text-decoration: none; }
+
+/* ===== Logo mặt nạ Kitsune (navbar, footer) — ảnh đã có viền tối nên không chìm trên nền sáng ===== */
+.navbar__logo, .site-footer__logo { display: inline-flex; align-items: center; gap: 10px; }
+.yuki-logo-icon { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+@media (max-width: 992px) {
+    .navbar__logo, .site-footer__logo { gap: 7px; }
+    .navbar__logo .yuki-logo-icon, .site-footer__logo .yuki-logo-icon { width: 26px; height: 26px; }
+}
+@media (max-width: 576px) {
+    .navbar__logo, .site-footer__logo { gap: 5px; }
+    .navbar__logo .yuki-logo-icon, .site-footer__logo .yuki-logo-icon { width: 24px; height: 24px; }
+}
+/* Điện thoại hẹp: chừa chỗ cho hàng nút tìm kiếm / giỏ hàng / menu */
+@media (max-width: 400px) {
+    .navbar__logo { gap: 4px; font-size: .95rem; letter-spacing: .3px; }
+}
+@media (max-width: 350px) {
+    .navbar__logo { font-size: 0; }
+    .navbar__logo-yuki { font-size: .95rem; }
+}

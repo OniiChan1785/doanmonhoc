@@ -7,6 +7,8 @@
     string Active(string url) => path == url || path == url + "/" || (url != "/admin" && path.StartsWith(url + "/")) ? "is-active" : "";
     var name = User.Identity?.Name ?? "Admin";
     var initial = string.IsNullOrWhiteSpace(name) ? "A" : name[..1].ToUpperInvariant();
+    var staffOnly = YukiGamingStore.Helpers.StaffAccess.IsStaffOnly(User);
+    bool Can(string url) => !staffOnly || YukiGamingStore.Helpers.StaffAccess.CanOpen(url);
     var unreadCount = await Db.ThongBaos.CountAsync(x => x.DoiTuong == "admin" && !x.DaDoc);
     var recentNotis = await Db.ThongBaos.Where(x => x.DoiTuong == "admin")
         .OrderByDescending(x => x.CreatedAt).Take(6).ToListAsync();
@@ -17,7 +19,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <partial name="_CsrfToken" />
+    <partial name="_ImageFallback" />
+    <meta name="robots" content="noindex, nofollow" />
     <title>@(ViewData["Title"] ?? "Admin") - YUKI Gaming</title>
+    <link rel="icon" type="image/x-icon" href="~/favicon.ico?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="~/favicon-192.png?v=3" />
+    <link rel="apple-touch-icon" href="~/assets/images/logo-yuki-icon.png?v=2" />
     @* Bootstrap nạp từ wwwroot (chạy được khi không có mạng); FontAwesome và Google Fonts chưa có bản local. *@
     <link rel="stylesheet" href="~/assets/css/bootstrap.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -37,25 +44,26 @@
     </script>
     <div class="admin-layout">
         <aside class="admin-sidebar" id="adminSidebar">
-            <a class="admin-sidebar__brand text-decoration-none" href="/admin">
+            <a class="admin-sidebar__brand text-decoration-none" href="@(staffOnly ? YukiGamingStore.Helpers.StaffAccess.Home : "/admin")">
+                <img class="yuki-logo-icon" src="~/assets/images/logo-yuki-transparent.png?v=2" alt="" width="26" height="26" />
                 <span class="admin-sidebar__brand-yuki">YUKI</span> Admin
             </a>
             <nav class="admin-sidebar__nav">
-                <div class="admin-sidebar__label">Tổng quan</div>
-                <a class="admin-sidebar__link @Active("/admin")" href="/admin"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
-                <a class="admin-sidebar__link @Active("/admin/doanh-thu")" href="/admin/doanh-thu"><i class="fa-solid fa-chart-line"></i> Báo cáo doanh thu</a>
+                @if (!staffOnly) { <div class="admin-sidebar__label">Tổng quan</div> }
+                @if (Can("/admin")) { <a class="admin-sidebar__link @Active("/admin")" href="/admin"><i class="fa-solid fa-gauge-high"></i> Dashboard</a> }
+                @if (Can("/admin/doanh-thu")) { <a class="admin-sidebar__link @Active("/admin/doanh-thu")" href="/admin/doanh-thu"><i class="fa-solid fa-chart-line"></i> Báo cáo doanh thu</a> }
                 <div class="admin-sidebar__label">Quản lý</div>
-                <a class="admin-sidebar__link @Active("/admin/san-pham")" href="/admin/san-pham"><i class="fa-solid fa-keyboard"></i> Sản phẩm</a>
-                <a class="admin-sidebar__link @Active("/admin/san-pham-2nd")" href="/admin/san-pham-2nd"><i class="fa-solid fa-recycle"></i> Sản phẩm 2ND</a>
-                <a class="admin-sidebar__link @Active("/admin/banner") @Active("/admin/quang-cao") @Active("/admin/popup")" href="/admin/banner"><i class="fa-solid fa-images"></i> Banner</a>
-                <a class="admin-sidebar__link @Active("/admin/don-hang")" href="/admin/don-hang"><i class="fa-solid fa-box"></i> Đơn hàng</a>
-                <a class="admin-sidebar__link @Active("/admin/hoan-tra")" href="/admin/hoan-tra"><i class="fa-solid fa-rotate-left"></i> Hoàn tiền/Hoàn hàng</a>
-                <a class="admin-sidebar__link @Active("/admin/tai-khoan")" href="/admin/tai-khoan"><i class="fa-solid fa-users"></i> Tài khoản</a>
-                <a class="admin-sidebar__link @Active("/admin/danh-muc")" href="/admin/danh-muc"><i class="fa-solid fa-layer-group"></i> Danh mục</a>
-                <a class="admin-sidebar__link @Active("/admin/ma-giam-gia")" href="/admin/ma-giam-gia"><i class="fa-solid fa-ticket"></i> Mã giảm giá</a>
-                <a class="admin-sidebar__link @Active("/admin/lien-he")" href="/admin/lien-he"><i class="fa-solid fa-envelope"></i> Liên hệ</a>
-                <a class="admin-sidebar__link @Active("/admin/nha-phan-phoi")" href="/admin/nha-phan-phoi"><i class="fa-solid fa-truck-field"></i> Nhà phân phối</a>
-                <a class="admin-sidebar__link @Active("/admin/nhap-hang")" href="/admin/nhap-hang"><i class="fa-solid fa-dolly"></i> Nhập hàng</a>
+                @if (Can("/admin/san-pham")) { <a class="admin-sidebar__link @Active("/admin/san-pham")" href="/admin/san-pham"><i class="fa-solid fa-keyboard"></i> Sản phẩm</a> }
+                @if (Can("/admin/san-pham-2nd")) { <a class="admin-sidebar__link @Active("/admin/san-pham-2nd")" href="/admin/san-pham-2nd"><i class="fa-solid fa-recycle"></i> Sản phẩm 2ND</a> }
+                @if (Can("/admin/banner")) { <a class="admin-sidebar__link @Active("/admin/banner") @Active("/admin/quang-cao") @Active("/admin/popup")" href="/admin/banner"><i class="fa-solid fa-images"></i> Banner</a> }
+                @if (Can("/admin/don-hang")) { <a class="admin-sidebar__link @Active("/admin/don-hang")" href="/admin/don-hang"><i class="fa-solid fa-box"></i> Đơn hàng</a> }
+                @if (Can("/admin/hoan-tra")) { <a class="admin-sidebar__link @Active("/admin/hoan-tra")" href="/admin/hoan-tra"><i class="fa-solid fa-rotate-left"></i> Hoàn tiền/Hoàn hàng</a> }
+                @if (Can("/admin/tai-khoan")) { <a class="admin-sidebar__link @Active("/admin/tai-khoan")" href="/admin/tai-khoan"><i class="fa-solid fa-users"></i> Tài khoản</a> }
+                @if (Can("/admin/danh-muc")) { <a class="admin-sidebar__link @Active("/admin/danh-muc")" href="/admin/danh-muc"><i class="fa-solid fa-layer-group"></i> Danh mục</a> }
+                @if (Can("/admin/ma-giam-gia")) { <a class="admin-sidebar__link @Active("/admin/ma-giam-gia")" href="/admin/ma-giam-gia"><i class="fa-solid fa-ticket"></i> Mã giảm giá</a> }
+                @if (Can("/admin/lien-he")) { <a class="admin-sidebar__link @Active("/admin/lien-he")" href="/admin/lien-he"><i class="fa-solid fa-envelope"></i> Liên hệ</a> }
+                @if (Can("/admin/nha-phan-phoi")) { <a class="admin-sidebar__link @Active("/admin/nha-phan-phoi")" href="/admin/nha-phan-phoi"><i class="fa-solid fa-truck-field"></i> Nhà phân phối</a> }
+                @if (Can("/admin/nhap-hang")) { <a class="admin-sidebar__link @Active("/admin/nhap-hang")" href="/admin/nhap-hang"><i class="fa-solid fa-dolly"></i> Nhập hàng</a> }
             </nav>
             <div class="admin-sidebar__foot">
                 <button type="button" class="admin-btn admin-btn--ghost w-100 mb-2" id="adminThemeToggle">
@@ -67,7 +75,7 @@
         <main class="admin-main">
             <header class="admin-topbar">
                 <button class="admin-topbar__toggle" id="adminToggle"><i class="fa-solid fa-bars"></i></button>
-                <form class="admin-topbar__search" method="get" action="/admin/tim-kiem"><i class="fa-solid fa-magnifying-glass"></i><input type="search" name="q" placeholder="Tìm sản phẩm, đơn hàng, tài khoản..." /></form>
+                @if (!staffOnly) {<form class="admin-topbar__search" method="get" action="/admin/tim-kiem"><i class="fa-solid fa-magnifying-glass"></i><input type="search" name="q" placeholder="Tìm sản phẩm, đơn hàng, tài khoản..." /></form>}
                 <div class="admin-topbar__spacer"></div>
                 <div class="admin-topbar__user-menu" id="adminNotiMenu">
                     <button type="button" class="admin-topbar__bell" id="adminNotiToggle">
@@ -102,7 +110,7 @@
                         <span class="admin-topbar__avatar">@initial</span>
                         <div>
                             <div class="admin-topbar__user-name">@name</div>
-                            <div class="admin-topbar__user-role">Quản trị viên</div>
+                            <div class="admin-topbar__user-role">@(staffOnly ? "Nhân viên" : "Quản trị viên")</div>
                         </div>
                         <i class="fa-solid fa-chevron-down admin-topbar__user-caret"></i>
                     </button>

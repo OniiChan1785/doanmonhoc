@@ -9,8 +9,8 @@ namespace YukiGamingStore.Tests;
 public class BugFixL1L3Tests
 {
     private static string? Check(string? name = "Nguyễn Văn A", string? phone = "0901234567", string? email = null,
-        string? province = "Hà Nội", string? district = "Ba Đình", string? address = "1 Kim Mã") =>
-        CheckoutInput.Validate(name, phone, email, province, district, null, address, null, out _);
+        string? province = "Thành phố Hà Nội", string? ward = "Phường Ba Đình", string? address = "1 Kim Mã") =>
+        CheckoutInput.Validate(name, phone, email, province, null, ward, address, null, out _);
 
     // ---------- L1: kiểm tra thông tin giao hàng ở máy chủ ----------
 
@@ -20,11 +20,11 @@ public class BugFixL1L3Tests
     [InlineData("A", null, "Hà Nội", "Ba Đình", "1 Kim Mã", "số điện thoại")]
     [InlineData("A", "12345", "Hà Nội", "Ba Đình", "1 Kim Mã", "Số điện thoại không hợp lệ")]
     [InlineData("A", "0901234567", "", "Ba Đình", "1 Kim Mã", "Tỉnh")]
-    [InlineData("A", "0901234567", "Hà Nội", null, "1 Kim Mã", "Quận")]
+    [InlineData("A", "0901234567", "Hà Nội", null, "1 Kim Mã", "Phường")]
     [InlineData("A", "0901234567", "Hà Nội", "Ba Đình", " ", "địa chỉ cụ thể")]
-    public void ThieuHoacSaiThongTin_BiTuChoi(string? name, string? phone, string? province, string? district, string? address, string expected)
+    public void ThieuHoacSaiThongTin_BiTuChoi(string? name, string? phone, string? province, string? ward, string? address, string expected)
     {
-        var error = Check(name, phone, province: province, district: district, address: address);
+        var error = Check(name, phone, province: province, ward: ward, address: address);
         Assert.NotNull(error);
         Assert.Contains(expected, error);
     }
@@ -38,10 +38,10 @@ public class BugFixL1L3Tests
     [Fact]
     public void ThongTinHopLe_DuocChuanHoa()
     {
-        var error = CheckoutInput.Validate("  Nguyễn Văn A ", "+84 901.234-567", " ", " Hà Nội ", "Ba Đình", " ", " 1 Kim Mã ", "  ", out var clean);
+        var error = CheckoutInput.Validate("  Nguyễn Văn A ", "+84 901.234-567", " ", " Hà Nội ", " ", " Phường Ba Đình ", " 1 Kim Mã ", "  ", out var clean);
 
         Assert.Null(error);
-        Assert.Equal(new CheckoutAddress("Nguyễn Văn A", "0901234567", null, "Hà Nội", "Ba Đình", null, "1 Kim Mã", null), clean);
+        Assert.Equal(new CheckoutAddress("Nguyễn Văn A", "0901234567", null, "Hà Nội", null, "Phường Ba Đình", "1 Kim Mã", null), clean);
     }
 
     [Theory]

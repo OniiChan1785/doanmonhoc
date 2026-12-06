@@ -4,10 +4,14 @@
     ViewData["Title"] = "Đơn hàng " + Model.MaDonHang;
 }
 <h1 class="admin-page-title">Đơn hàng @Model.MaDonHang</h1>
-<p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @Model.DiaChiGiaoHang</p>
+<p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @FullAddress(Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh)</p>
 @if (TempData["AdminError"] != null)
 {
     <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
 }
 <div class="admin-grid-2">
     <section class="admin-table-wrap">
@@ -45,6 +49,29 @@
             </form>
         }
         <div class="mt-4"><div>Tạm tính: <strong>@Vnd(Model.TamTinh)</strong></div><div>Giảm giá: <strong>@Vnd(Model.GiamGia)</strong></div><div>Tổng tiền: <strong class="admin-table__price">@Vnd(Model.TongTien)</strong></div></div>
+
+        @* Vận chuyển: hãng + mã vận đơn (AdminController.UpdateVanDon) *@
+        <h2 class="admin-panel__title mt-4 mb-2">Vận chuyển</h2>
+        @if (Model.TrangThaiDonHang is "da_huy" or "da_hoan_tien")
+        {
+            <div>Hãng: <strong>@(Model.DonViVanChuyen ?? "—")</strong> · Mã vận đơn: <strong>@(Model.MaVanDon ?? "—")</strong></div>
+        }
+        else
+        {
+            <form method="post" action="/admin/don-hang/@Model.Id/van-don">
+                <div class="admin-field"><label class="admin-field__label">Hãng vận chuyển</label>
+                    <select class="admin-field__select" name="donViVanChuyen" required>
+                        <option value="">-- Chọn hãng --</option>
+                        @foreach (var c in YukiGamingStore.Helpers.OrderStock.Carriers)
+                        {
+                            <option value="@c" selected="@(Model.DonViVanChuyen == c)">@c</option>
+                        }
+                    </select></div>
+                <div class="admin-field"><label class="admin-field__label">Mã vận đơn (bỏ trống nếu shop tự giao)</label>
+                    <input class="admin-field__input" name="maVanDon" value="@Model.MaVanDon" maxlength="50" pattern="[A-Za-z0-9_\-]*" title="Chữ, số, dấu - hoặc _" /></div>
+                <button class="admin-btn admin-btn--ghost">Lưu vận chuyển</button>
+            </form>
+        }
 
         @* Thanh toán: trạng thái trên đơn (don_hangs) + bản ghi giao dịch (thanh_toans) *@
         <h2 class="admin-panel__title mt-4 mb-2">Thanh toán</h2>

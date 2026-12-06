@@ -108,6 +108,17 @@ public class NguoiDungController : Controller
             return Redirect("/nguoi-dung?tab=profile");
         }
         email = email.Trim();
+        if (AccountRules.ValidateProfile(hoTen, soDienThoai, ngaySinh, gioiTinh) is { } profileError)
+        {
+            TempData["Error"] = profileError;
+            return Redirect("/nguoi-dung?tab=profile");
+        }
+        AccountRules.TryNormalizePhone(soDienThoai, out soDienThoai);
+        if (avatar is { Length: > 0 } && !UploadHelper.TryGetImageExtension(avatar, out _))
+        {
+            TempData["Error"] = "Ảnh đại diện phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB.";
+            return Redirect("/nguoi-dung?tab=profile");
+        }
 
         var avatarPath = await StoreAvatarAsync(avatar);
 
@@ -257,15 +268,15 @@ public class NguoiDungController : Controller
         tenNguoiNhan = tenNguoiNhan?.Trim();
         soDienThoai = soDienThoai?.Trim();
         tinhThanh = tinhThanh?.Trim();
-        quanHuyen = quanHuyen?.Trim();
+        quanHuyen = string.IsNullOrWhiteSpace(quanHuyen) ? "" : quanHuyen.Trim(); // địa chỉ 2 cấp: không còn Quận/Huyện
         phuongXa = string.IsNullOrWhiteSpace(phuongXa) ? null : phuongXa.Trim();
         diaChiCuThe = diaChiCuThe?.Trim();
 
         var error = string.IsNullOrWhiteSpace(tenNguoiNhan) || tenNguoiNhan.Length > 100 ? "Vui lòng nhập tên người nhận (tối đa 100 ký tự)."
             : string.IsNullOrWhiteSpace(soDienThoai) || !PhonePattern.IsMatch(soDienThoai) ? "Số điện thoại phải gồm 10-11 chữ số và bắt đầu bằng 0."
             : string.IsNullOrWhiteSpace(tinhThanh) || tinhThanh.Length > 100 ? "Vui lòng chọn Tỉnh/Thành phố."
-            : string.IsNullOrWhiteSpace(quanHuyen) || quanHuyen.Length > 100 ? "Vui lòng chọn Quận/Huyện."
-            : phuongXa?.Length > 100 ? "Phường/Xã tối đa 100 ký tự."
+            : quanHuyen.Length > 100 ? "Quận/Huyện tối đa 100 ký tự."
+            : string.IsNullOrWhiteSpace(phuongXa) || phuongXa.Length > 100 ? "Vui lòng chọn Phường/Xã."
             : string.IsNullOrWhiteSpace(diaChiCuThe) || diaChiCuThe.Length > 255 ? "Vui lòng nhập địa chỉ cụ thể (tối đa 255 ký tự)."
             : null;
         if (error != null)
@@ -291,7 +302,7 @@ public class NguoiDungController : Controller
             TenNguoiNhan = tenNguoiNhan!,
             SoDienThoai = soDienThoai!,
             TinhThanh = tinhThanh!,
-            QuanHuyen = quanHuyen!,
+            QuanHuyen = quanHuyen,
             PhuongXa = phuongXa,
             DiaChiCuThe = diaChiCuThe!,
             IsMacDinh = makeDefault,

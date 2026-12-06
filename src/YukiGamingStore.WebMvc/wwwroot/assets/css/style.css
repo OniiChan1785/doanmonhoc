@@ -248,6 +248,8 @@ a.slider-auth__social { display: flex; align-items: center; justify-content: cen
     cursor: pointer; font-size: .85rem;
 }
 .slider-auth__eye:hover { color: var(--red); }
+/* Edge tự thêm nút hiện mật khẩu riêng: ẩn đi vì ô đã có nút mắt của web (tránh 2 mắt). */
+.slider-auth__field input::-ms-reveal { display: none; }
 
 .slider-auth__remember { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--text-muted); margin-bottom: 14px; cursor: pointer; }
 .slider-auth__remember input { accent-color: var(--red); cursor: pointer; }

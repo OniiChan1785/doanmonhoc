@@ -4,7 +4,7 @@ using YukiGamingStore.Shared;
 namespace YukiGamingStore.Helpers;
 
 public sealed record CheckoutAddress(
-    string Name, string Phone, string? Email, string Province, string District, string? Ward, string Address, string? Note);
+    string Name, string Phone, string? Email, string Province, string? District, string Ward, string Address, string? Note);
 
 // Kiểm tra thông tin giao hàng ở máy chủ trước khi tạo đơn. Ô "required" trên trang thanh toán chỉ chặn được
 // người dùng bình thường; form sửa tay hoặc gọi thẳng vẫn gửi được ô trống, trước đây làm trang lỗi 500.
@@ -26,8 +26,9 @@ public static class CheckoutInput
         clean = null;
         name = name?.Trim();
         province = province?.Trim();
-        district = district?.Trim();
-        ward = string.IsNullOrWhiteSpace(ward) ? null : ward.Trim();
+        // Đơn vị hành chính 2 cấp (từ 01/07/2025): Tỉnh/Thành -> Phường/Xã. Quận/Huyện chỉ còn ở dữ liệu cũ.
+        district = string.IsNullOrWhiteSpace(district) ? null : district.Trim();
+        ward = ward?.Trim();
         address = address?.Trim();
         email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
@@ -42,9 +43,9 @@ public static class CheckoutInput
         if (email != null && AccountRules.ValidateEmail(email) is { } emailError) return emailError;
 
         if (string.IsNullOrEmpty(province)) return "Vui lòng chọn Tỉnh / Thành phố.";
-        if (string.IsNullOrEmpty(district)) return "Vui lòng chọn Quận / Huyện.";
-        if (province.Length > AreaMax || district.Length > AreaMax || ward?.Length > AreaMax)
-            return $"Tên tỉnh, quận, phường tối đa {AreaMax} ký tự.";
+        if (string.IsNullOrEmpty(ward)) return "Vui lòng chọn Phường / Xã.";
+        if (province.Length > AreaMax || district?.Length > AreaMax || ward.Length > AreaMax)
+            return $"Tên tỉnh, phường/xã tối đa {AreaMax} ký tự.";
 
         if (string.IsNullOrEmpty(address)) return "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường).";
         if (address.Length > AddressMax) return $"Địa chỉ cụ thể tối đa {AddressMax} ký tự.";

@@ -10,6 +10,10 @@ public static class OrderStock
     public static readonly string[] Statuses =
         { "cho_xac_nhan", "dang_chuan_bi", "dang_giao", "da_giao", "da_huy", "da_hoan_tien" };
 
+    // Hãng vận chuyển chọn được khi nhập mã vận đơn (mã do hãng cấp, admin/nhân viên nhập tay).
+    public static readonly string[] Carriers =
+        { "Giao Hàng Nhanh (GHN)", "Giao Hàng Tiết Kiệm (GHTK)", "Viettel Post", "J&T Express", "VNPost", "Ninja Van", "Shop tự giao" };
+
     public static bool HoldsStock(string? status) => status is not ("da_huy" or "da_hoan_tien");
 
     // Trạng thái admin được chuyển tới từ trạng thái hiện tại: luồng giao hàng chỉ đi tới (được bỏ qua bước),

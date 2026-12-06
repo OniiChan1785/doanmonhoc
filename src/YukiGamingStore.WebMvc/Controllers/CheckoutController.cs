@@ -71,7 +71,7 @@ public class CheckoutController : Controller
     // POST /thanh-toan — tạo đơn hàng
     [HttpPost("/thanh-toan")]
     public async Task<IActionResult> Place(string ten_nguoi_nhan, string sdt_nguoi_nhan, string? email,
-        string tinh_thanh, string quan_huyen, string? phuong_xa, string dia_chi_giao_hang, string? ghi_chu,
+        string tinh_thanh, string? quan_huyen, string phuong_xa, string dia_chi_giao_hang, string? ghi_chu,
         long phi_ship, string phuong_thuc_thanh_toan, string? ma_don_hang,
         CancellationToken cancellationToken)
     {
@@ -407,12 +407,12 @@ public class CheckoutController : Controller
 
     // Lưu/ cập nhật địa chỉ gần nhất của khách để lần thanh toán sau có thể chọn lại.
     private async Task SaveRecentAddressAsync(
-        long uid, string tenNguoiNhan, string sdt, string tinhThanh, string quanHuyen, string? phuongXa, string diaChiCuThe,
+        long uid, string tenNguoiNhan, string sdt, string tinhThanh, string? quanHuyen, string? phuongXa, string diaChiCuThe,
         CancellationToken cancellationToken)
     {
         var existing = await _db.DiaChis.FirstOrDefaultAsync(x =>
             x.TaiKhoanId == uid && x.DeletedAt == null &&
-            x.DiaChiCuThe == diaChiCuThe && x.TinhThanh == tinhThanh && x.QuanHuyen == quanHuyen,
+            x.DiaChiCuThe == diaChiCuThe && x.TinhThanh == tinhThanh && x.QuanHuyen == (quanHuyen ?? "") && x.PhuongXa == phuongXa,
             cancellationToken);
 
         if (existing != null)
@@ -431,7 +431,7 @@ public class CheckoutController : Controller
                 TenNguoiNhan = tenNguoiNhan,
                 SoDienThoai = sdt,
                 TinhThanh = tinhThanh,
-                QuanHuyen = quanHuyen,
+                QuanHuyen = quanHuyen ?? "",
                 PhuongXa = phuongXa,
                 DiaChiCuThe = diaChiCuThe,
                 IsMacDinh = !hasAny,
@@ -449,6 +449,7 @@ public class CheckoutController : Controller
         long uid, string ma, string tenNguoiNhan, decimal tongTien, List<CartItem> items,
         bool notifyAdmin, CancellationToken cancellationToken)
     {
+        HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(ma, OrderMailKind.Placed);
         var firstImage = items.Select(i => i.Anh).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
         var itemSummary = items.Count == 1
             ? items[0].Ten

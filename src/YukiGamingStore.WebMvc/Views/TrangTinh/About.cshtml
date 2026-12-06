@@ -23,10 +23,11 @@
 
 <section class="container-fluid px-4 px-xl-5 about-stats-wrap">
     <div class="about-stats" data-aos="zoom-in">
-        <div class="about-stat"><span class="about-stat__num" data-count="8">0</span><span class="about-stat__plus">+</span><span class="about-stat__label">Năm kinh nghiệm</span></div>
-        <div class="about-stat"><span class="about-stat__num" data-count="1200">0</span><span class="about-stat__plus">+</span><span class="about-stat__label">Sản phẩm chính hãng</span></div>
-        <div class="about-stat"><span class="about-stat__num" data-count="50000">0</span><span class="about-stat__plus">+</span><span class="about-stat__label">Khách hàng tin tưởng</span></div>
-        <div class="about-stat"><span class="about-stat__num" data-count="60">0</span><span class="about-stat__plus">+</span><span class="about-stat__label">Thương hiệu hợp tác</span></div>
+        @* Số liệu thật, đếm từ database (TrangTinhController.About) *@
+        <div class="about-stat"><span class="about-stat__num" data-count="@ViewBag.SoSanPham">0</span><span class="about-stat__label">Sản phẩm đang bán</span></div>
+        <div class="about-stat"><span class="about-stat__num" data-count="@ViewBag.SoDanhMuc">0</span><span class="about-stat__label">Danh mục</span></div>
+        <div class="about-stat"><span class="about-stat__num" data-count="@ViewBag.SoThuongHieu">0</span><span class="about-stat__label">Thương hiệu</span></div>
+        <div class="about-stat"><span class="about-stat__num" data-count="@ViewBag.SoNhaPhanPhoi">0</span><span class="about-stat__label">Nhà phân phối hợp tác</span></div>
     </div>
 </section>
 

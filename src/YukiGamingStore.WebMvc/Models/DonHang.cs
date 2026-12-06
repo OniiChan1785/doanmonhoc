@@ -24,10 +24,13 @@ public class DonHang
     public decimal PhiShip { get; set; }
     public decimal GiamGia { get; set; }
     public decimal TongTien { get; set; }
-    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|momo|vnpay
+    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|qr (momo, vnpay: đơn cũ)
     public string TrangThaiThanhToan { get; set; } = "chua_thanh_toan";
     public string TrangThaiDonHang { get; set; } = "cho_xac_nhan";
     public string? GhiChu { get; set; }
+    // Hãng vận chuyển + mã vận đơn (db/23_don_hang_van_don.sql), admin/nhân viên nhập khi giao hàng.
+    public string? DonViVanChuyen { get; set; }
+    public string? MaVanDon { get; set; }
     public DateTime? DeletedAt { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

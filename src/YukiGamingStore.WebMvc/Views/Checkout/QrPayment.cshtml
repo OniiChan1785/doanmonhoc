@@ -1,107 +1,158 @@
 @model DonHang
-@* Trang MÔ PHỎNG thanh toán QR (Controllers/ThanhToanQrController.cs), dùng cho "Chuyển khoản QR" và "Ví MoMo".
-   Không nối cổng thanh toán thật, không trừ tiền thật. *@
+@* Trang thanh toán VietQR (Controllers/ThanhToanQrController.cs). Trang tự hỏi trạng thái mỗi 2 giây và tự chuyển
+   sang trang hoàn thành khi đơn đã thanh toán. Chưa cấu hình tài khoản nhận tiền thì hiện chế độ mô phỏng. *@
 @{
-    var methodText = PaymentMethodText(Model.PhuongThucThanhToan);
-    ViewData["Title"] = "Thanh toán " + methodText + " (mô phỏng) - YUKI Gaming Store";
-    var isMomo = Model.PhuongThucThanhToan == "momo";
-    const int size = 25;
-    var cells = QrCells(Model.MaDonHang, size);
-}
-@functions {
-    // Hình QR giả, cố định theo mã đơn: 3 ô định vị ở góc như QR thật, phần còn lại sinh từ SHA-256.
-    // Chỉ để minh họa giao diện, KHÔNG phải mã QR hợp lệ (không dùng thư viện hay API ngoài).
-    static bool[,] QrCells(string seed, int size)
-    {
-        var cells = new bool[size, size];
-        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(seed));
-        var bit = 0;
-        for (var y = 0; y < size; y++)
-        for (var x = 0; x < size; x++)
-        {
-            if (bit / 8 >= bytes.Length)
-            {
-                bytes = System.Security.Cryptography.SHA256.HashData(bytes);
-                bit = 0;
-            }
-            cells[y, x] = (bytes[bit / 8] >> (bit % 8) & 1) == 1;
-            bit++;
-        }
-        foreach (var (ox, oy) in new[] { (0, 0), (size - 7, 0), (0, size - 7) })
-        {
-            for (var y = -1; y <= 7; y++)
-            for (var x = -1; x <= 7; x++)
-            {
-                int cx = ox + x, cy = oy + y;
-                if (cx < 0 || cy < 0 || cx >= size || cy >= size) continue;
-                var ring = Math.Max(Math.Abs(x - 3), Math.Abs(y - 3));
-                cells[cy, cx] = x is >= 0 and <= 6 && y is >= 0 and <= 6 && ring != 2;
-            }
-        }
-        return cells;
-    }
+    ViewData["Title"] = "Thanh toán VietQR - YUKI Gaming Store";
+    var bank = (VietQrOptions)ViewBag.VietQr;
+    var simulated = !bank.HasBankAccount;
+    var allowSimulation = (bool)ViewBag.AllowSimulation;
 }
 
-<main class="success-page qr-pay @(isMomo ? "qr-pay--momo" : "") container-fluid px-4 px-xl-5">
+<main class="success-page qr-pay container-fluid px-4 px-xl-5" id="qrPay"
+      data-ma="@Model.MaDonHang" data-seconds="@ViewBag.SecondsLeft" data-qr="@ViewBag.QrText">
     <div class="success-page__inner">
         <span class="success-page__eyebrow">ĐƠN HÀNG #@Model.MaDonHang</span>
-        <h1 class="success-page__title">Thanh toán @(isMomo ? "qua Ví MoMo" : "chuyển khoản QR")</h1>
-        <p class="success-page__desc">
-            <span class="qr-pay__badge"><i class="fa-solid fa-flask"></i> Mô phỏng</span>
-            Trang này giả lập cổng thanh toán cho đồ án: không kết nối ngân hàng/ví thật và không trừ tiền thật.
-        </p>
-
-        @if (TempData["QrError"] != null)
+        <h1 class="success-page__title">Chuyển khoản VietQR</h1>
+        @if (simulated)
         {
-            <div class="alert alert-danger py-2 small text-start"><i class="fa-solid fa-circle-exclamation me-1"></i>@TempData["QrError"]</div>
+            <p class="success-page__desc">
+                <span class="qr-pay__badge"><i class="fa-solid fa-flask"></i> Mô phỏng</span>
+                Web chưa nối tài khoản ngân hàng: mã QR này không chuyển tiền được và không trừ tiền thật.
+            </p>
+        }
+        else
+        {
+            <p class="success-page__desc">Mở app ngân hàng, quét mã và chuyển <strong>đúng số tiền, đúng nội dung</strong>. Trang sẽ tự chuyển khi nhận được tiền.</p>
         }
 
-        <div class="qr-pay__qr" aria-label="Mã QR mô phỏng, không quét được">
-            <svg viewBox="-2 -2 @(size + 4) @(size + 4)" role="img" aria-hidden="true" shape-rendering="crispEdges">
-                <rect x="-2" y="-2" width="@(size + 4)" height="@(size + 4)" fill="#fff" />
-                @for (var y = 0; y < size; y++)
-                {
-                    for (var x = 0; x < size; x++)
-                    {
-                        if (cells[y, x])
-                        {
-                            <rect x="@x" y="@y" width="1" height="1" fill="#1a1a1a" />
-                        }
-                    }
-                }
-            </svg>
-            <span class="qr-pay__qr-note">Mã QR minh họa — không quét được</span>
+        <div class="alert alert-danger py-2 small text-start" id="qrError" role="alert" hidden></div>
+
+        <div class="qr-pay__qr">
+            <div class="qr-pay__code" id="qrCode" role="img" aria-label="Mã VietQR của đơn @Model.MaDonHang"></div>
+            <span class="qr-pay__qr-note">@(simulated ? "Mã mô phỏng — không chuyển tiền được" : "VietQR · NAPAS 247")</span>
         </div>
+
+        <p class="qr-pay__timer" id="qrTimerRow"><i class="fa-regular fa-clock"></i> Mã còn hiệu lực <strong id="qrTimer">--:--</strong></p>
+        <p class="qr-pay__timer" id="qrExpired" hidden>
+            <i class="fa-solid fa-hourglass-end"></i> Mã đã hết hiệu lực.
+            <a href="/thanh-toan/qr/@Model.MaDonHang">Tạo lại mã</a>
+        </p>
 
         <div class="success-card">
             <div class="success-card__row"><span><i class="fa-solid fa-hashtag"></i> Mã đơn hàng</span><strong>#@Model.MaDonHang</strong></div>
-            <div class="success-card__row"><span><i class="fa-solid fa-wallet"></i> Phương thức</span><strong>@methodText</strong></div>
-            <div class="success-card__row"><span><i class="fa-solid fa-message"></i> Nội dung</span><strong>YUKI @Model.MaDonHang</strong></div>
-            <div class="success-card__row"><span><i class="fa-solid fa-circle-info"></i> Trạng thái</span><strong><span class="qr-pay__status"><i class="fa-solid fa-hourglass-half"></i> Chờ thanh toán</span></strong></div>
+            @if (simulated)
+            {
+                <div class="success-card__row"><span><i class="fa-solid fa-building-columns"></i> Tài khoản nhận</span><strong>Chưa cấu hình (mô phỏng)</strong></div>
+            }
+            else
+            {
+                <div class="success-card__row"><span><i class="fa-solid fa-building-columns"></i> Ngân hàng</span><strong>@(string.IsNullOrWhiteSpace(bank.BankName) ? bank.BankBin : bank.BankName)</strong></div>
+                <div class="success-card__row"><span><i class="fa-solid fa-credit-card"></i> Số tài khoản</span><strong>@bank.AccountNumber</strong></div>
+                @if (!string.IsNullOrWhiteSpace(bank.AccountName))
+                {
+                    <div class="success-card__row"><span><i class="fa-solid fa-user"></i> Chủ tài khoản</span><strong>@bank.AccountName</strong></div>
+                }
+            }
+            <div class="success-card__row"><span><i class="fa-solid fa-message"></i> Nội dung</span><strong>@ViewBag.TransferContent</strong></div>
+            <div class="success-card__row"><span><i class="fa-solid fa-circle-info"></i> Trạng thái</span><strong><span class="qr-pay__status" id="qrStatus" aria-live="polite"><i class="fa-solid fa-hourglass-half"></i> Chờ thanh toán</span></strong></div>
             <div class="success-card__row success-card__row--total"><span>Số tiền</span><strong>@Vnd(Model.TongTien)</strong></div>
         </div>
 
         <div class="qr-pay__actions">
-            <form method="post" action="/thanh-toan/qr/@Model.MaDonHang/xac-nhan" class="m-0" data-qr-form>
-                <button type="submit" class="error-btn error-btn--primary"><i class="fa-solid fa-circle-check"></i> Tôi đã thanh toán</button>
-            </form>
+            @if (allowSimulation)
+            {
+                <button type="button" id="btnSimulateWebhook" class="btn btn-outline-warning btn-sm"><i class="fa-solid fa-flask"></i> Giả lập thanh toán tự động (Test Webhook)</button>
+            }
             <a href="/don-hang/@Model.MaDonHang" class="error-btn error-btn--ghost"><i class="fa-solid fa-arrow-left"></i> Quay lại đơn hàng</a>
         </div>
         <p class="qr-pay__later">
-            Chưa thanh toán ngay? Đơn được giữ ở trạng thái <strong>Chờ thanh toán</strong>; bạn có thể thanh toán sau trong trang chi tiết đơn hàng.
-            Cửa hàng chỉ giao hàng sau khi đơn đã được thanh toán.
+            Chưa thanh toán ngay? Bạn có thể thanh toán sau trong trang chi tiết đơn hàng. Cửa hàng chỉ giao hàng sau khi đơn đã được thanh toán.
             Đơn chưa thanh toán sau <strong>@YukiGamingStore.Shared.PaymentMethods.UnpaidOnlineOrderTimeoutMinutes phút</strong> kể từ lúc đặt sẽ tự hủy để trả hàng về kho.
         </p>
     </div>
 </main>
 
 @section Scripts {
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
-    // Khóa nút sau lần bấm đầu, tránh gửi 2 lần.
-    document.querySelectorAll('[data-qr-form]').forEach(function (form) {
-        form.addEventListener('submit', function () {
-            form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+(function () {
+    var page = document.getElementById('qrPay'), ma = page.dataset.ma;
+    var codeBox = document.getElementById('qrCode'), statusEl = document.getElementById('qrStatus'), errorEl = document.getElementById('qrError');
+    var simulateBtn = document.getElementById('btnSimulateWebhook');
+    var baseUrl = '/thanh-toan/qr/' + encodeURIComponent(ma), done = false, pollTimer = null;
+
+    // ----- Vẽ mã QR -----
+    try {
+        var qr = qrcode(0, 'M');
+        qr.addData(page.dataset.qr, 'Byte');
+        qr.make();
+        codeBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+    } catch (e) {
+        codeBox.textContent = 'Không tải được mã QR, vui lòng chuyển khoản theo thông tin bên dưới.';
+    }
+
+    function showError(message) { errorEl.textContent = message; errorEl.hidden = !message; }
+
+    // ----- Đếm ngược: tính theo mốc giờ nên tab chạy nền vẫn đúng -----
+    var endAt = Date.now() + Number(page.dataset.seconds) * 1000;
+    function tick() {
+        if (done) return;
+        var left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+        document.getElementById('qrTimer').textContent =
+            String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
+        if (left === 0) {
+            clearInterval(countdown);
+            document.getElementById('qrTimerRow').hidden = true;
+            document.getElementById('qrExpired').hidden = false;
+            codeBox.classList.add('is-expired');
+            if (simulateBtn) simulateBtn.disabled = true;
+        }
+    }
+    var countdown = setInterval(tick, 1000);
+    tick();
+
+    // ----- Hỏi trạng thái mỗi 2 giây (hết giờ vẫn hỏi: tiền có thể về trễ) -----
+    function finish(data) {
+        done = true;
+        clearInterval(countdown);
+        if (!data.isPaid) { window.location.href = '/don-hang/' + encodeURIComponent(ma); return; }
+        statusEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> Đã thanh toán';
+        showError('');
+        setTimeout(function () { window.location.href = '/don-hang/thanh-cong/' + encodeURIComponent(ma); }, 1000);
+    }
+    function poll() {
+        clearTimeout(pollTimer);
+        if (done) return;
+        fetch(baseUrl + '/trang-thai', { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+            .then(function (r) {
+                // Hết phiên đăng nhập: server chuyển sang trang đăng nhập, tải lại để khách đăng nhập rồi quay về đây.
+                if (r.redirected) { done = true; window.location.reload(); return null; }
+                return r.ok ? r.json() : null;
+            })
+            .then(function (data) { if (data && !done && (data.isPaid || data.isClosed)) finish(data); })
+            .catch(function () { /* mất mạng tạm thời: lần sau hỏi lại */ })
+            .finally(function () { if (!done) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 2000); } });
+    }
+    pollTimer = setTimeout(poll, 2000);
+
+    // ----- Nút giả lập: gửi webhook thử, màn hình tự chuyển nhờ polling ở trên -----
+    if (simulateBtn) {
+        simulateBtn.addEventListener('click', function () {
+            simulateBtn.disabled = true;
+            showError('');
+            fetch(baseUrl + '/gia-lap-webhook', { method: 'POST', headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json().catch(function () { return {}; }); })
+                .then(function (data) {
+                    if (data.success) { poll(); return; }
+                    showError(data.message || 'Không giả lập được thanh toán, vui lòng thử lại.');
+                    simulateBtn.disabled = false;
+                })
+                .catch(function () {
+                    showError('Không gửi được yêu cầu, vui lòng thử lại.');
+                    simulateBtn.disabled = false;
+                });
         });
-    });
+    }
+})();
 </script>
 }

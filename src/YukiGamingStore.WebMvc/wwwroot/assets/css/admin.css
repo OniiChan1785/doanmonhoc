@@ -1368,3 +1368,10 @@ body.admin-body[data-theme="light"] .dash-todo__item:hover { border-color: rgba(
 
 /* Badge trạng thái thanh toán trong bảng đơn hàng: không xuống dòng giữa chữ */
 .admin-table td .admin-badge { white-space: nowrap; }
+
+/* ===== Logo mặt nạ Kitsune ===== */
+.admin-sidebar__brand { display: inline-flex; align-items: center; gap: 10px; }
+.admin-sidebar__brand .yuki-logo-icon { width: 26px; height: 26px; object-fit: contain; flex-shrink: 0; }
+@media (max-width: 992px) {
+    .admin-sidebar__brand .yuki-logo-icon { width: 24px; height: 24px; }
+}

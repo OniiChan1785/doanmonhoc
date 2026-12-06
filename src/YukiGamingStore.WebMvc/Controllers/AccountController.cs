@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Facebook;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -134,9 +135,10 @@ public class AccountController : Controller
         return Json(new { success = true, redirect = LoginRedirect(account.Role, returnUrl) });
     }
 
-    // Sau đăng nhập: về trang khách định vào (ReturnUrl nội bộ), không có thì admin về /admin, khách về trang chủ.
+    // Sau đăng nhập: về trang khách định vào (ReturnUrl nội bộ), không có thì admin về /admin, nhân viên về trang đơn hàng,
+    // khách về trang chủ.
     private string LoginRedirect(string? role, string? returnUrl) =>
-        Url.IsLocalUrl(returnUrl) ? returnUrl! : role == "admin" ? "/admin" : "/";
+        Url.IsLocalUrl(returnUrl) ? returnUrl! : role switch { "admin" => "/admin", StaffAccess.Role => StaffAccess.Home, _ => "/" };
 
     private const int MaxFailedLogins = 5;
     private static readonly TimeSpan LoginLockDuration = TimeSpan.FromMinutes(15);
@@ -263,8 +265,11 @@ public class AccountController : Controller
         string? password_confirmation, string? so_dien_thoai,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(ho_ten))
-            return BadRequest(new { errors = new { ho_ten = new[] { "Vui lòng nhập họ và tên." } } });
+        ho_ten = ho_ten?.Trim();
+        if (AccountRules.ValidateFullName(ho_ten) is { } nameError)
+            return BadRequest(new { errors = new { ho_ten = new[] { nameError } } });
+        if (!AccountRules.TryNormalizePhone(so_dien_thoai, out so_dien_thoai))
+            return BadRequest(new { errors = new { so_dien_thoai = new[] { AccountRules.InvalidPhoneMessage } } });
         if (AccountRules.ValidateEmail(email) is { } emailError)
             return BadRequest(new { errors = new { email = new[] { emailError } } });
         email = email!.Trim();
@@ -272,6 +277,53 @@ public class AccountController : Controller
             return BadRequest(new { errors = new { password = new[] { passwordError } } });
         if (password != password_confirmation)
             return BadRequest(new { errors = new { password = new[] { "Xác nhận mật khẩu không khớp." } } });
+
+        // Bước 1: chưa tạo tài khoản, chỉ gửi mã OTP tới email để chắc email là của người đăng ký.
+        if (await _db.TaiKhoans.AnyAsync(t => t.Email == email, cancellationToken))
+            return BadRequest(new { errors = new { email = new[] { "Email này đã được đăng ký." } } });
+
+        var pending = new PendingRegistration(ho_ten!, email, RegistrationProtector.Protect(password!), so_dien_thoai,
+            "", DateTime.MinValue, DateTime.MinValue, 0);
+        return await SendRegistrationOtpAsync(pending, cancellationToken);
+    }
+
+    // POST /dang-ky/gui-lai — gửi lại mã xác minh (cách lần trước ít nhất 60 giây)
+    [HttpPost("/dang-ky/gui-lai")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ResendRegisterOtp(CancellationToken cancellationToken)
+    {
+        if (ReadPendingRegistration() is not { } pending)
+            return BadRequest(new { errors = new { otp = new[] { "Phiên đăng ký đã hết hạn. Vui lòng điền lại form đăng ký." } } });
+        var wait = RegistrationOtp.ResendSeconds - (int)(DateTime.Now - pending.SentAt).TotalSeconds;
+        if (wait > 0)
+            return BadRequest(new { errors = new { otp = new[] { $"Vui lòng đợi {wait} giây rồi gửi lại." } } });
+        return await SendRegistrationOtpAsync(pending, cancellationToken);
+    }
+
+    // POST /dang-ky/xac-nhan — nhập đúng mã thì mới tạo tài khoản (email đã xác minh) và đăng nhập
+    [HttpPost("/dang-ky/xac-nhan")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> VerifyRegister(string? otp, CancellationToken cancellationToken)
+    {
+        if (ReadPendingRegistration() is not { } pending)
+            return BadRequest(new { errors = new { otp = new[] { "Phiên đăng ký đã hết hạn. Vui lòng điền lại form đăng ký." } } });
+        var check = RegistrationOtp.Check(pending, otp, DateTime.Now);
+        if (check != RegistrationOtpResult.Ok)
+        {
+            if (check == RegistrationOtpResult.Wrong) pending = pending with { Attempts = pending.Attempts + 1 };
+            SavePendingRegistration(pending);
+            return BadRequest(new { errors = new { otp = new[] { RegistrationOtp.Message(check, RegistrationOtp.MaxAttempts - pending.Attempts) } } });
+        }
+
+        string password;
+        try { password = RegistrationProtector.Unprotect(pending.ProtectedPassword); }
+        catch (CryptographicException)
+        {
+            HttpContext.Session.Remove(RegistrationOtp.SessionKey);
+            return BadRequest(new { errors = new { otp = new[] { "Phiên đăng ký đã hết hạn. Vui lòng điền lại form đăng ký." } } });
+        }
+        HttpContext.Session.Remove(RegistrationOtp.SessionKey);
+        var (ho_ten, email, so_dien_thoai) = (pending.HoTen, pending.Email, pending.Phone);
 
         try
         {
@@ -281,6 +333,7 @@ public class AccountController : Controller
             if (!result.Success || result.User is null)
                 return UserApiError(result);
 
+            await MarkEmailVerifiedAsync(result.User.Id, cancellationToken);
             await SignInAsync(result.User.ToModel());
             return Json(new { success = true, redirect = "/" });
         }
@@ -296,7 +349,7 @@ public class AccountController : Controller
 
         var tk = new TaiKhoan
         {
-            HoTen = ho_ten,
+            HoTen = ho_ten!,
             Email = email,
             MatKhau = BCrypt.Net.BCrypt.HashPassword(password),
             SoDienThoai = so_dien_thoai,
@@ -304,6 +357,7 @@ public class AccountController : Controller
             HangThanhVien = "bronze",
             DiemTichLuy = 0,
             IsActive = true,
+            EmailVerifiedAt = DateTime.Now,
             NgayTao = DateTime.Now,
         };
         _db.TaiKhoans.Add(tk);
@@ -311,6 +365,64 @@ public class AccountController : Controller
 
         await SignInAsync(tk);
         return Json(new { success = true, redirect = "/" });
+    }
+
+    private IDataProtector RegistrationProtector =>
+        HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("YukiGamingStore.PendingRegistration");
+
+    private PendingRegistration? ReadPendingRegistration()
+    {
+        var json = HttpContext.Session.GetString(RegistrationOtp.SessionKey);
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonSerializer.Deserialize<PendingRegistration>(json); }
+        catch (JsonException) { return null; }
+    }
+
+    private void SavePendingRegistration(PendingRegistration pending) =>
+        HttpContext.Session.SetString(RegistrationOtp.SessionKey, JsonSerializer.Serialize(pending));
+
+    private async Task<IActionResult> SendRegistrationOtpAsync(PendingRegistration pending, CancellationToken cancellationToken)
+    {
+        var code = RegistrationOtp.NewCode();
+        var now = DateTime.Now;
+        pending = pending with
+        {
+            OtpHash = RegistrationOtp.Hash(code, pending.Email),
+            ExpiresAt = now.AddMinutes(RegistrationOtp.ValidMinutes),
+            SentAt = now,
+            Attempts = 0,
+        };
+
+        EmailSendResult sent;
+        try
+        {
+            sent = await _emailSender.SendAsync(pending.Email, "Mã xác minh đăng ký YukiGamingStore",
+                EmailTemplates.RegisterOtp(pending.HoTen, code), cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Could not send registration OTP to {Email}.", EmailTemplates.MaskEmail(pending.Email));
+            return StatusCode(503, new { errors = new { email = new[] { "Không gửi được email xác minh. Vui lòng kiểm tra lại email hoặc thử lại sau." } } });
+        }
+
+        SavePendingRegistration(pending);
+        var masked = EmailTemplates.MaskEmail(pending.Email);
+        if (sent == EmailSendResult.SavedToDevMailbox)
+            return Json(new
+            {
+                success = true, verify = true,
+                message = $"Chưa gửi được email thật nên mã xác minh cho {masked} được lưu vào Hộp thư thử nghiệm (chỉ có khi chạy ở chế độ phát triển).",
+                devMailbox = "/dev/mailbox",
+            });
+        return Json(new { success = true, verify = true, message = $"Đã gửi mã 6 số tới {masked}. Mã có hiệu lực {RegistrationOtp.ValidMinutes} phút (nhớ xem cả thư mục Spam)." });
+    }
+
+    // Đánh dấu email đã xác minh cho tài khoản vừa tạo qua UserService (khách đã nhập đúng mã OTP).
+    private Task<int> MarkEmailVerifiedAsync(long accountId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.Now;
+        return _db.TaiKhoans.Where(t => t.Id == accountId && t.EmailVerifiedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.EmailVerifiedAt, now), cancellationToken);
     }
 
     // POST /quen-mat-khau — gửi mã OTP 6 số qua email
@@ -498,6 +610,10 @@ public class AccountController : Controller
     public async Task<IActionResult> Logout()
     {
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        // Giỏ hàng, mã giảm giá, mã đơn đang thanh toán nằm trong Session: xóa luôn để máy dùng chung
+        // không để người sau thấy (hay đặt hàng bằng) giỏ của người trước.
+        HttpContext.Session.Clear();
+        Response.Cookies.Delete(".AspNetCore.Session");
         return Redirect("/dang-nhap");
     }
 

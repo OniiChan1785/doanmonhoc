@@ -27,6 +27,8 @@ public sealed class DonHang
     public string TrangThaiThanhToan { get; set; } = "chua_thanh_toan";
     public string TrangThaiDonHang { get; set; } = "cho_xac_nhan";
     public string? GhiChu { get; set; }
+    public string? DonViVanChuyen { get; set; }
+    public string? MaVanDon { get; set; }
     public DateTime? DeletedAt { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
