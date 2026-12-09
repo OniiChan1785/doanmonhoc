@@ -365,3 +365,30 @@ body.light-mode .success-card__row .qr-pay__status { color: #9a5b00; background:
 .order-detail__invoice { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--accent, #a78bfa); text-decoration: none; }
 .order-detail__invoice:hover { text-decoration: underline; }
 .detail-info__stock .is-out { color: #ef4444; }
+
+/* ===== Light mode — rà soát giao diện 09/12/2026: các khối còn nền/chữ tối viết cứng ===== */
+/* Giỏ hàng: khung danh sách nền tối trong suốt (ra màu xám), chữ "Giỏ hàng đang trống" trắng */
+body.light-mode .cart-page__list { background: #ffffff; border-color: rgba(0,0,0,.08); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .cart-page__head { color: #14171f; border-bottom-color: rgba(0,0,0,.08); }
+body.light-mode .cart-page__empty strong { color: #14171f; }
+/* Trang 404: tiêu đề trắng, mô tả xám nhạt */
+body.light-mode .error-page__title { color: #14171f; text-shadow: none; }
+body.light-mode .error-page__desc { color: #4a5263; }
+/* Giới thiệu: tâm gradient tối #16181f, tiêu đề trắng, thẻ đội ngũ nền tối trong suốt */
+body.light-mode .about-hero { background: radial-gradient(circle at 50% 0%, #ffffff 0%, var(--bg-dark) 70%); }
+body.light-mode .about-hero__title { color: #14171f; text-shadow: none; }
+body.light-mode .about-hero__tag { border-color: rgba(0,107,118,.35); text-shadow: none; }
+body.light-mode .about-hero__sub { color: #4a5263; }
+body.light-mode .team-card { background: #ffffff; border-color: rgba(0,0,0,.08); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .team-card__desc { color: #4a5263; }
+/* Liên hệ: ô nhập nền tối, chữ trắng */
+body.light-mode .contact-field__input,
+body.light-mode .contact-form__textarea { background: #ffffff; color: #14171f; border-color: rgba(0,0,0,.14); }
+body.light-mode .contact-field__input::placeholder,
+body.light-mode .contact-form__textarea::placeholder { color: #8a93a6; }
+body.light-mode .contact-field i { color: #6b7385; }
+body.light-mode .contact-field__input option { background: #ffffff; color: #14171f; }
+/* Chi tiết đơn: link "Tải hóa đơn PDF" tím nhạt #a78bfa chỉ 2.4:1 */
+body.light-mode .order-detail__invoice { color: #6d28d9; }
+/* Tổng tiền giỏ hàng: dòng "Tổng" viết hoa làm "đ" thành "Đ" -> giữ nguyên chữ cho số tiền */
+.cart-page__total-row strong { text-transform: none; }

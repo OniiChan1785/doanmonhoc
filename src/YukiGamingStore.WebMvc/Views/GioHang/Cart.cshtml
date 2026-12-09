@@ -83,7 +83,7 @@
                 </article>
             }
 
-            <div class="cart-page__empty" id="cartPageEmpty" @(Model.Count > 0 ? "style=display:none" : "")>
+            <div class="cart-page__empty @(Model.Count == 0 ? "is-show" : "")" id="cartPageEmpty">
                 <i class="fa-solid fa-box-open"></i>
                 <strong>Giỏ hàng đang trống</strong>
                 <span>Quay lại cửa hàng và chọn vũ khí mới cho setup của bạn.</span>
@@ -107,8 +107,8 @@
                     }
                 </strong>
             </div>
-            <div class="cart-page__summary-row"><span>Ưu đãi</span><strong class="txt-red" id="cartPageDiscount">-@F(giamGia)đ</strong></div>
-            <div class="cart-page__total-row"><span>Tổng</span><strong id="cartPageTotal">@F(tongTien) VND</strong></div>
+            <div class="cart-page__summary-row"><span>Ưu đãi</span><strong class="txt-red" id="cartPageDiscount">@(giamGia > 0 ? "-" : "")@F(giamGia)đ</strong></div>
+            <div class="cart-page__total-row"><span>Tổng</span><strong id="cartPageTotal">@F(tongTien)đ</strong></div>
             <p class="cart-page__tax">Đã bao gồm thuế. Phí ship sẽ được tính khi thanh toán nếu đơn không đạt mốc miễn phí.</p>
 
             <label class="cart-page__label" for="cartNote">Ghi chú đơn hàng</label>
@@ -144,8 +144,8 @@ document.addEventListener('DOMContentLoaded', function () {
     function formatVnd(n) { return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
     function updateTotals(tong) {
         document.getElementById('cartPageSubtotal').textContent = formatVnd(tong.tam_tinh) + 'đ';
-        document.getElementById('cartPageDiscount').textContent = '-' + formatVnd(tong.giam_gia) + 'đ';
-        document.getElementById('cartPageTotal').textContent = formatVnd(tong.tong_tien) + ' VND';
+        document.getElementById('cartPageDiscount').textContent = (tong.giam_gia > 0 ? '-' : '') + formatVnd(tong.giam_gia) + 'đ';
+        document.getElementById('cartPageTotal').textContent = formatVnd(tong.tong_tien) + 'đ';
         document.getElementById('cartPageShip').innerHTML = tong.phi_ship === 0 ? '<span class="txt-green">Miễn phí</span>' : formatVnd(tong.phi_ship) + 'đ';
         updateFreeShip(tong.tam_tinh);
     }
@@ -186,7 +186,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!ok) return;
         ajaxCart('/gio-hang/' + id, 'DELETE', null, function (res) {
             if (res.success) { if (row) row.remove(); updateTotals(res.data.tong); updateBadge(res.data.cart_count);
-                if (res.data.cart_count === 0) document.getElementById('cartPageEmpty').style.display = ''; }
+                if (res.data.cart_count === 0) document.getElementById('cartPageEmpty').classList.add('is-show'); }
         });
     }));
     document.getElementById('cartCouponBtn').addEventListener('click', function () {
