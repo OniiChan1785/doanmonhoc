@@ -35,7 +35,7 @@
         </div>
     }
     <section class="cart-page__hero" data-aos="fade-up">
-        <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Checkout Lab</span>
+        <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Gaming Checkout</span>
         <h1 class="cart-page__title">Giỏ hàng</h1>
         <p class="cart-page__subtitle" id="cartPageProgressNote">
             @if (tamTinh >= freeShip)
@@ -193,7 +193,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const code = document.getElementById('cartCoupon').value.trim(); if (!code) return;
         ajaxCart('/gio-hang/coupon', 'POST', { ma_code: code }, function (res) {
             const msg = document.getElementById('cartCouponMsg');
-            msg.textContent = res.message; msg.className = 'cart-page__coupon-msg ' + (res.success ? 'txt-green' : 'txt-red');
+            msg.textContent = res.message; msg.className = 'cart-page__coupon-msg ' + (res.success ? 'is-ok txt-green' : 'is-err txt-red'); // is-ok/is-err mới hiện (CSS mặc định display:none)
             if (res.success && res.data) updateTotals(res.data);
         });
     });

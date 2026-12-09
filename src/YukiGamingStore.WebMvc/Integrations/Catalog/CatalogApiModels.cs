@@ -160,3 +160,12 @@ public sealed class CategoryApiItem
     public string? Icon { get; init; }
     public int ProductCount { get; init; }
 }
+
+public sealed class BrandApiItem
+{
+    public long Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Slug { get; init; } = "";
+    public string? Logo { get; init; }
+    public int ProductCount { get; init; }
+}

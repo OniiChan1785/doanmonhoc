@@ -392,3 +392,48 @@ body.light-mode .contact-field__input option { background: #ffffff; color: #1417
 body.light-mode .order-detail__invoice { color: #6d28d9; }
 /* Tổng tiền giỏ hàng: dòng "Tổng" viết hoa làm "đ" thành "Đ" -> giữ nguyên chữ cho số tiền */
 .cart-page__total-row strong { text-transform: none; }
+
+/* ===== Rà soát UI/UX 10/12/2026 ===== */
+/* Giỏ hàng light mode: nút -/+, ô số lượng, ô mã giảm giá, ô ghi chú đang chữ trắng trên nền trắng */
+body.light-mode .cart-page__qty-box { background: #ffffff; border-color: rgba(0,0,0,.14); }
+body.light-mode .cart-page__qty-btn { color: #14171f; }
+body.light-mode .cart-page__qty-btn:hover { background: var(--red); color: #fff; }
+body.light-mode .cart-page__qty-input { background: #f4f5f8; color: #14171f; border-color: rgba(0,0,0,.1); }
+body.light-mode .cart-page__coupon input,
+body.light-mode .cart-page__note { background: #ffffff; color: #14171f; border-color: rgba(0,0,0,.14); }
+body.light-mode .cart-page__coupon input::placeholder,
+body.light-mode .cart-page__note::placeholder { color: #8a93a6; }
+/* Giới thiệu: banner CTA cuối trang luôn nền tối -> dòng phụ dùng xám sáng thay cho --text-muted của light mode */
+body.light-mode .about-cta__sub { color: #c2cad6; }
+
+/* Trang chi tiết: nút chính "Thêm vào giỏ" (bên 2ND: "Liên hệ mua") nền đỏ đặc,
+   nút phụ "Yêu thích" / "Mua tiếp" / "Quay lại kho 2ND" chuyển sang dạng viền */
+.detail-btn--cart {
+    background: linear-gradient(90deg, var(--red), #c9002b);
+    border: 1px solid transparent;
+    color: #fff;
+    box-shadow: 0 4px 14px var(--red-glow);
+    flex: 1;
+    min-width: 160px;
+}
+.detail-btn--cart:hover { color: #fff; transform: translateY(-2px); box-shadow: 0 6px 22px var(--red-glow); }
+.detail-btn--buy {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,.22);
+    color: var(--text-main);
+    box-shadow: none;
+    flex: 0 1 auto;
+    min-width: 120px;
+}
+.detail-btn--buy:hover { border-color: var(--red); color: var(--red); box-shadow: none; transform: none; }
+body.light-mode .detail-btn--buy { border-color: rgba(0,0,0,.18); }
+/* /products: danh sách thương hiệu dài (~20 hãng) -> cuộn trong khung, không đẩy khối Khoảng giá xuống quá xa */
+.shop-filter__cats--brands { max-height: 280px; overflow-y: auto; padding-right: 4px; }
+/* Thông báo mã giảm giá: #ff6b81 / #00d4a8 chỉ ~2.5:1 trên nền trắng */
+body.light-mode .cart-page__coupon-msg.is-err { color: #c8102e; }
+body.light-mode .cart-page__coupon-msg.is-ok { color: #1a7f37; }
+/* Trang chi tiết light mode: ô số lượng "- 1 +" chữ trắng trên nền trắng */
+body.light-mode .detail-qty { background: #ffffff; border-color: rgba(0,0,0,.14); }
+body.light-mode .detail-qty__btn { background: #f4f5f8; color: #14171f; }
+body.light-mode .detail-qty__btn:hover { background: var(--red); color: #fff; }
+body.light-mode .detail-qty__input { color: #14171f; }

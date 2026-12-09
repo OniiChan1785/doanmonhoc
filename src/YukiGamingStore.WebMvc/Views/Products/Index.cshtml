@@ -71,6 +71,24 @@
                     }
                 </ul>
 
+                @if (Model.Brands.Count > 0)
+                {
+                    <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-copyright"></i> Thương hiệu</h5>
+                    <ul class="shop-filter__cats shop-filter__cats--brands list-unstyled">
+                        <li>
+                            <a class="shop-cat @(string.IsNullOrEmpty(f.Brand) ? "is-active" : "")" href="@BuildUrl(("brand", null))">Tất cả thương hiệu</a>
+                        </li>
+                        @foreach (var b in Model.Brands)
+                        {
+                            <li>
+                                <a class="shop-cat @(f.Brand == b.Slug ? "is-active" : "")" href="@BuildUrl(("brand", b.Slug))">
+                                    @b.Ten <span>@b.Count</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+
                 <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng giá</h5>
                 <ul class="shop-filter__cats list-unstyled">
                     @foreach (var r in priceRanges)

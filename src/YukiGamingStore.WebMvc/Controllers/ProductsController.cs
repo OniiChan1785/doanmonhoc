@@ -54,6 +54,10 @@ public class ProductsController : Controller
                 ToCatalogQuery(filters, page), cancellationToken);
             var apiCategories = await _catalogApi.GetCategoriesAsync(cancellationToken);
             var categories = apiCategories.Select(item => item.ToModel()).ToList();
+            var brands = (await _catalogApi.GetBrandsAsync(cancellationToken))
+                .Where(item => item.ProductCount > 0)
+                .Select(item => new CatCount { Slug = item.Slug, Ten = item.Name, Count = item.ProductCount })
+                .ToList();
 
             Response.Headers["X-Catalog-Source"] = "ApiGateway";
             return View(new ProductListViewModel
@@ -67,6 +71,7 @@ public class ProductsController : Controller
                     TotalItems = apiProducts.TotalItems
                 },
                 Categories = categories,
+                Brands = brands,
                 TotalAllProducts = categories.Sum(item => item.Count)
             });
         }
@@ -147,6 +152,17 @@ public class ProductsController : Controller
                     Icon = d.Icon,
                     Count = d.SanPhams.Count(p => p.IsActive && p.DeletedAt == null)
                 }).ToListAsync(),
+            Brands = await _db.ThuongHieus
+                .Where(t => t.IsActive)
+                .OrderBy(t => t.Ten)
+                .Select(t => new CatCount
+                {
+                    Slug = t.Slug,
+                    Ten = t.Ten,
+                    Count = t.SanPhams.Count(p => p.IsActive && p.DeletedAt == null)
+                })
+                .Where(t => t.Count > 0)
+                .ToListAsync(),
         };
 
         return View(vm);

@@ -164,4 +164,5 @@ public sealed class UnavailableCatalogApiClient : ICatalogApiClient
     public Task<SecondHandPageApiResponse> GetSecondHandPageAsync(CatalogQuery query, CancellationToken cancellationToken) => throw Down();
     public Task<SecondHandProductApiDetail?> GetSecondHandProductAsync(string slug, CancellationToken cancellationToken) => throw Down();
     public Task<IReadOnlyList<CategoryApiItem>> GetCategoriesAsync(CancellationToken cancellationToken) => throw Down();
+    public Task<IReadOnlyList<BrandApiItem>> GetBrandsAsync(CancellationToken cancellationToken) => throw Down();
 }
