@@ -55,8 +55,6 @@ Chọn **một** trong hai cách:
 2. Mở `db\01_schema.sql`, chọn database `YukiGamingStore` ở ô chọn database trên thanh công cụ, bấm **Execute**.
 3. Mở `db\02_data.sql`, bấm **Execute**.
 
-> Không dùng `db\YukiGamingStore.sql`: đây là script SSMS cũ (06/2026), ghi cứng đường dẫn file `MSSQL15` và không có các cập nhật mới.
-
 ### Bước 2 — Đồng bộ schema (bắt buộc sau bước 1)
 
 File backup (06/2026) và hai script gốc chưa có các bảng/cột được bổ sung sau này.
@@ -70,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
 Nếu SQL Server không phải `localhost`: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
 
 Script làm gì:
-- Dùng Windows Authentication, chạy lần lượt `db\03_...sql` đến `db\22_...sql` (bỏ qua `13_refresh_coupon_dates.sql`).
+- Dùng Windows Authentication, chạy lần lượt `db\03_...sql` đến `db\24_...sql` (bỏ qua `13_refresh_coupon_dates.sql`).
 - Tất cả chạy trong **một transaction**: lỗi ở bất kỳ file nào thì không có thay đổi nào được lưu.
 - **Chạy lại nhiều lần vẫn an toàn**: mỗi lệnh đều kiểm tra bảng/cột đã có chưa.
 - Thêm các bảng, cột, index còn thiếu, ví dụ:
@@ -80,6 +78,8 @@ Script làm gì:
   - `don_hangs.ma_don_hang`: đổi từ `nvarchar(max)` sang `nvarchar(50)` và thêm unique index `UX_don_hangs_ma_don_hang`
     để database không nhận 2 đơn trùng mã (file 22). Nếu database đang có mã đơn trùng nhau hoặc dài hơn 50 ký tự,
     file này dừng và báo lỗi (cả lần chạy được hủy, không có gì bị đổi); cần xử lý các đơn đó rồi chạy lại.
+  - `don_hangs`: `don_vi_van_chuyen`, `ma_van_don` cho hãng vận chuyển và mã vận đơn (file 23);
+  - `chi_tiet_phieu_nhaps`: `mau_sac` để nhập kho theo màu (file 24).
 - **Có cập nhật dữ liệu**, không chỉ schema:
   - thêm 2 nội dung popup mặc định nếu chưa có (file 12);
   - thêm logo và các nhà phân phối hiển thị trang chủ nếu chưa có nhà phân phối nào có logo (file 17);
@@ -145,3 +145,4 @@ Chạy lại app là nút hoạt động. Tài khoản mới tạo qua Google/Fa
 - ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
 - ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
 - ✅ WebMvc có fallback về database/session khi một service tạm ngừng.
+- ✅ 261 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.
