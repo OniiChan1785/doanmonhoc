@@ -203,7 +203,7 @@ public sealed class CouponService(CartDbContext db) : ICouponService
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return new CouponClaimResult(true, null, discount, coupon.Id);
+        return new CouponClaimResult(true, null, discount, coupon!.Id);
     }
 
     public async Task<CouponReleaseResult> ReleaseAsync(string? rawOrderCode, CancellationToken cancellationToken)

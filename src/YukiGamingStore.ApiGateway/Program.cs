@@ -1,5 +1,12 @@
 var builder = WebApplication.CreateBuilder(args);
 
+// Chế độ mở rộng (chạy với --ScaleMode=true): nạp thêm appsettings.Scale.json để catalog-cluster có 2 instance
+// (5180, 5181), chia tải RoundRobin và health check. Mặc định không bật, cấu hình 1 instance giữ nguyên.
+if (builder.Configuration.GetValue<bool>("ScaleMode"))
+{
+    builder.Configuration.AddJsonFile("appsettings.Scale.json", optional: false, reloadOnChange: false);
+}
+
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 builder.Services.AddHttpClient("ServiceHealth", client =>

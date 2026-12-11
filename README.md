@@ -142,6 +142,17 @@ Script chạy được trên Windows PowerShell 5.1 (có sẵn trên Windows) v�
 
 Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và các trang đọc dữ liệu; không tạo tài khoản, đơn hàng hoặc thanh toán thật.
 
+## Đo tải và khả năng mở rộng
+
+Tắt Visual Studio (để trống cổng 5180, 5181, 5190) rồi chạy:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\Test-Scalability.ps1 -Mode Compare
+```
+
+Script tự bật CatalogService 1 rồi 2 instance sau ApiGateway (chia tải RoundRobin, health check), đo req/s và độ trễ,
+tắt thử một instance để kiểm tra chịu lỗi, rồi tự tắt các tiến trình đã bật. Chi tiết và kết quả đo: `docs/SCALABILITY.md`.
+
 ## Kiểm thử tự động
 
 ```powershell
