@@ -27,6 +27,16 @@
             <i class="fa-solid fa-triangle-exclamation me-1"></i>@ViewBag.CouponNotice
         </div>
     }
+    @* Giỏ vừa được đồng bộ với giá/tồn kho hiện tại (Helpers/CartSync.cs): tổng tiền bên dưới là số mới *@
+    @if (ViewBag.CartNotices is List<string> cartNotices && cartNotices.Count > 0)
+    {
+        <div class="alert alert-warning my-3 py-2 small" role="status">
+            <i class="fa-solid fa-circle-info me-1"></i>Giỏ hàng đã được cập nhật theo thông tin sản phẩm mới nhất, vui lòng kiểm tra lại trước khi đặt:
+            <ul class="mb-0 mt-1 ps-4">
+                @foreach (var notice in cartNotices) { <li>@notice</li> }
+            </ul>
+        </div>
+    }
     <header class="checkout-head" data-aos="fade-up">
         <span class="checkout-head__eyebrow"><i class="fa-solid fa-lock"></i> THANH TOÁN AN TOÀN</span>
         <h1 class="checkout-head__title">Hoàn Tất Đơn Hàng</h1>
@@ -41,6 +51,8 @@
     </div>
 
     <form action="/thanh-toan" method="POST" id="checkoutForm">
+        @* Mã đơn cấp sẵn khi mở trang: gửi lại 2 lần vẫn cùng mã nên chỉ ra 1 đơn (CheckoutController.Place). *@
+        <input type="hidden" name="ma_don_hang" value="@ViewBag.MaDonHang" />
         <div class="row g-4">
             <div class="col-lg-7" data-aos="fade-right">
                 <section class="co-panel mb-4">
@@ -59,7 +71,7 @@
                                     <span class="co-option__icon"><i class="fa-solid fa-location-dot"></i></span>
                                     <span class="co-option__info">
                                         <strong>@a.TenNguoiNhan · @a.SoDienThoai @(a.IsMacDinh ? "(Mặc định)" : "")</strong>
-                                        <small>@a.DiaChiCuThe, @a.PhuongXa, @a.QuanHuyen, @a.TinhThanh</small>
+                                        <small>@FullAddress(a.DiaChiCuThe, a.PhuongXa, a.QuanHuyen, a.TinhThanh)</small>
                                     </span>
                                 </label>
                             }
@@ -88,7 +100,7 @@
                             <div class="co-field"><i class="fa-regular fa-envelope"></i>
                                 <input type="email" name="email" value="@ViewBag.Email" placeholder="email@example.com"></div>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="co-label">Tỉnh / Thành phố</label>
                             <div class="co-field"><i class="fa-solid fa-city"></i>
                                 <select name="tinh_thanh" id="coTinhThanh" required>
@@ -96,21 +108,16 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="col-md-4">
-                            <label class="co-label">Quận / Huyện</label>
-                            <div class="co-field"><i class="fa-solid fa-map-pin"></i>
-                                <select name="quan_huyen" id="coQuanHuyen" required disabled>
+                        <div class="col-md-6">
+                            <label class="co-label">Phường / Xã</label>
+                            <div class="co-field"><i class="fa-solid fa-map-location-dot"></i>
+                                <select name="phuong_xa" id="coPhuongXa" required disabled>
                                     <option value="">-- Chọn Tỉnh/Thành trước --</option>
                                 </select>
                             </div>
                         </div>
-                        <div class="col-md-4">
-                            <label class="co-label">Phường / Xã</label>
-                            <div class="co-field"><i class="fa-solid fa-map-location-dot"></i>
-                                <select name="phuong_xa" id="coPhuongXa" disabled>
-                                    <option value="">-- Chọn Quận/Huyện trước --</option>
-                                </select>
-                            </div>
+                        <div class="col-12 small text-secondary" id="coAddrHint" hidden>
+                            <i class="fa-solid fa-circle-info"></i> Địa chỉ này lưu theo đơn vị hành chính cũ. Vui lòng chọn lại Tỉnh/Thành và Phường/Xã mới.
                         </div>
                         <div class="col-12">
                             <label class="co-label">Địa chỉ cụ thể</label>
@@ -153,11 +160,12 @@
                             <span class="co-option__icon co-option__icon--green"><i class="fa-solid fa-money-bill-wave"></i></span>
                             <span class="co-option__info"><strong>Thanh toán khi nhận hàng (COD)</strong><small>Trả tiền mặt khi nhận sản phẩm</small></span>
                         </label>
+                        @* VietQR tới trang quét mã sau khi đặt hàng (ThanhToanQrController) *@
                         <label class="co-option">
-                            <input type="radio" name="phuong_thuc_thanh_toan" value="momo">
+                            <input type="radio" name="phuong_thuc_thanh_toan" value="qr">
                             <span class="co-option__radio"></span>
-                            <span class="co-option__icon co-option__icon--momo"><i class="fa-solid fa-wallet"></i></span>
-                            <span class="co-option__info"><strong>Ví MoMo</strong><small>Quét mã QR thanh toán nhanh</small></span>
+                            <span class="co-option__icon co-option__icon--blue"><i class="fa-solid fa-qrcode"></i></span>
+                            <span class="co-option__info"><strong>Chuyển khoản tự động VietQR (Ngân hàng)</strong><small>Quét mã QR, đơn tự xác nhận khi nhận được tiền</small></span>
                         </label>
                     </div>
                 </section>
@@ -217,11 +225,13 @@
 @section Scripts {
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    // ===== 3 ô chọn liên hoàn Tỉnh/Thành -> Quận/Huyện -> Phường/Xã, dữ liệu từ OpenAPI Provinces VN =====
-    var PROVINCE_API = 'https://provinces.open-api.vn/api/v1';
+    // ===== 2 ô chọn liên hoàn Tỉnh/Thành -> Phường/Xã theo đơn vị hành chính sau sáp nhập (34 tỉnh, từ 01/07/2025),
+    // dữ liệu từ OpenAPI Provinces VN bản v2. Không tải được (mất mạng) thì đổi sang ô nhập tay để vẫn đặt được hàng.
+    var PROVINCE_API = 'https://provinces.open-api.vn/api/v2';
     var tinhSelect = document.getElementById('coTinhThanh');
-    var quanSelect = document.getElementById('coQuanHuyen');
     var xaSelect = document.getElementById('coPhuongXa');
+    var addrHint = document.getElementById('coAddrHint');
+    var offlineMode = false;
 
     function setOptions(select, items, placeholder) {
         select.innerHTML = '<option value="">' + placeholder + '</option>';
@@ -234,41 +244,40 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function toText(select, placeholder) {
+        var input = document.createElement('input');
+        input.type = 'text'; input.id = select.id; input.name = select.name;
+        input.required = true; input.maxLength = 100; input.placeholder = placeholder;
+        select.replaceWith(input);
+        return input;
+    }
+
+    function goOffline() {
+        offlineMode = true;
+        tinhSelect = toText(tinhSelect, 'Tỉnh / Thành phố');
+        xaSelect = toText(xaSelect, 'Phường / Xã');
+    }
+
     function loadProvinces() {
         return fetch(PROVINCE_API + '/p/')
-            .then(function (r) { return r.json(); })
+            .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
             .then(function (list) { setOptions(tinhSelect, list, '-- Chọn Tỉnh/Thành phố --'); })
-            .catch(function () { tinhSelect.innerHTML = '<option value="">Không tải được danh sách (kiểm tra mạng)</option>'; });
+            .catch(goOffline);
     }
 
-    function loadDistricts(provinceCode) {
-        quanSelect.disabled = true;
+    function loadWards(provinceCode) {
+        if (offlineMode) return Promise.resolve();
         xaSelect.disabled = true;
-        xaSelect.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>';
-        if (!provinceCode) { quanSelect.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return Promise.resolve(); }
-        quanSelect.innerHTML = '<option value="">-- Đang tải... --</option>';
-        return fetch(PROVINCE_API + '/p/' + provinceCode + '?depth=2')
-            .then(function (r) { return r.json(); })
-            .then(function (data) { setOptions(quanSelect, data.districts || [], '-- Chọn Quận/Huyện --'); quanSelect.disabled = false; })
-            .catch(function () { quanSelect.innerHTML = '<option value="">Không tải được danh sách</option>'; });
-    }
-
-    function loadWards(districtCode) {
-        xaSelect.disabled = true;
-        if (!districtCode) { xaSelect.innerHTML = '<option value="">-- Chọn Quận/Huyện trước --</option>'; return Promise.resolve(); }
+        if (!provinceCode) { xaSelect.innerHTML = '<option value="">-- Chọn Tỉnh/Thành trước --</option>'; return Promise.resolve(); }
         xaSelect.innerHTML = '<option value="">-- Đang tải... --</option>';
-        return fetch(PROVINCE_API + '/d/' + districtCode + '?depth=2')
-            .then(function (r) { return r.json(); })
+        return fetch(PROVINCE_API + '/p/' + provinceCode + '?depth=2')
+            .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
             .then(function (data) { setOptions(xaSelect, data.wards || [], '-- Chọn Phường/Xã --'); xaSelect.disabled = false; })
             .catch(function () { xaSelect.innerHTML = '<option value="">Không tải được danh sách</option>'; });
     }
 
     tinhSelect.addEventListener('change', function () {
         var opt = tinhSelect.selectedOptions[0];
-        loadDistricts(opt ? opt.dataset.code : null);
-    });
-    quanSelect.addEventListener('change', function () {
-        var opt = quanSelect.selectedOptions[0];
         loadWards(opt ? opt.dataset.code : null);
     });
 
@@ -279,24 +288,27 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function selectByName(select, name) {
         if (!name) return false;
+        if (offlineMode) { select.value = name; return true; }
         var found = Array.from(select.options).some(function (o) { return o.value === name; });
         if (found) select.value = name;
         return found;
     }
 
     function fill(radio) {
+        addrHint.hidden = true;
         if (radio.value === 'new') { diaChiEl.value = ''; diaChiEl.focus(); return; }
         tenEl.value = radio.dataset.ten || '';
         sdtEl.value = radio.dataset.sdt || '';
         diaChiEl.value = radio.dataset.diachi || '';
-        selectByName(tinhSelect, radio.dataset.tinh);
-        var tinhOpt = tinhSelect.selectedOptions[0];
-        loadDistricts(tinhOpt ? tinhOpt.dataset.code : null).then(function () {
-            selectByName(quanSelect, radio.dataset.quan);
-            var quanOpt = quanSelect.selectedOptions[0];
-            return loadWards(quanOpt ? quanOpt.dataset.code : null);
-        }).then(function () {
-            selectByName(xaSelect, radio.dataset.xa);
+        // Địa chỉ lưu từ trước 01/07/2025 (có Quận/Huyện, tỉnh cũ) không khớp danh sách mới: để khách chọn lại.
+        if (!selectByName(tinhSelect, radio.dataset.tinh) || radio.dataset.quan) {
+            if (!offlineMode) { tinhSelect.value = ''; loadWards(null); }
+            addrHint.hidden = false;
+            return;
+        }
+        var tinhOpt = tinhSelect.selectedOptions ? tinhSelect.selectedOptions[0] : null;
+        loadWards(tinhOpt ? tinhOpt.dataset.code : null).then(function () {
+            if (!selectByName(xaSelect, radio.dataset.xa)) addrHint.hidden = false;
         });
     }
 
@@ -349,6 +361,32 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             btn.disabled = false;
         }).catch(function () { msg.textContent = 'Có lỗi, thử lại'; msg.className = 'co-coupon-msg txt-red'; btn.disabled = false; });
+    });
+
+    // Ô mã ưu đãi nằm trong form đặt hàng: nhấn Enter ở đây phải là "Áp dụng mã", không phải gửi đơn.
+    document.getElementById('coCoupon').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); btn.click(); }
+    });
+
+    // Chống đặt trùng đơn: sự kiện submit chỉ chạy khi form đã hợp lệ, nên khóa nút ngay lúc đó
+    // và bỏ qua mọi lần gửi tiếp theo (bấm 2 lần, nhấn Enter liên tục) cho tới khi trang mới tải.
+    var checkoutForm = document.getElementById('checkoutForm');
+    var placeBtn = checkoutForm.querySelector('.co-place-btn');
+    var placeLabel = placeBtn.innerHTML;
+    checkoutForm.addEventListener('submit', function (e) {
+        if (checkoutForm.dataset.submitting === '1') { e.preventDefault(); return; }
+        checkoutForm.dataset.submitting = '1';
+        placeBtn.disabled = true;
+        placeBtn.setAttribute('aria-busy', 'true');
+        placeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ĐANG ĐẶT HÀNG...';
+    });
+    // Quay lại trang bằng nút Back (trang lấy từ bộ nhớ đệm) thì mở khóa nút để khách đặt lại được.
+    window.addEventListener('pageshow', function (e) {
+        if (!e.persisted) return;
+        checkoutForm.dataset.submitting = '';
+        placeBtn.disabled = false;
+        placeBtn.removeAttribute('aria-busy');
+        placeBtn.innerHTML = placeLabel;
     });
 });
 </script>

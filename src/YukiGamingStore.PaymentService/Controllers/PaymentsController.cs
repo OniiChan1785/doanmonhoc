@@ -26,6 +26,32 @@ public sealed class PaymentsController(IPaymentService paymentService) : Control
         return payment is null ? NotFound() : Ok(payment);
     }
 
+    [HttpGet("transaction/{transactionCode}")]
+    [ProducesResponseType<PaymentDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PaymentDto>> GetByTransaction(
+        string transactionCode,
+        CancellationToken cancellationToken)
+    {
+        var payment = await paymentService.GetByTransactionAsync(transactionCode, cancellationToken);
+        return payment is null ? NotFound() : Ok(payment);
+    }
+
+    // Đơn bị hủy: chờ -> thất bại, đã thu -> đã hoàn tiền (gọi sau khi phía đơn hàng đã hủy xong).
+    [HttpPost("order/{orderId:long}/cancel")]
+    public async Task<ActionResult<OrderPaymentResult>> CancelForOrder(long orderId, CancellationToken cancellationToken) =>
+        Ok(await paymentService.CancelForOrderAsync(orderId, cancellationToken));
+
+    // Đơn COD đã giao: ghi nhận đã thu tiền.
+    [HttpPost("order/{orderId:long}/collected")]
+    public async Task<ActionResult<OrderPaymentResult>> MarkCollected(long orderId, CancellationToken cancellationToken) =>
+        Ok(await paymentService.MarkCollectedAsync(orderId, cancellationToken));
+
+    // Đơn được duyệt hoàn tiền.
+    [HttpPost("order/{orderId:long}/refund")]
+    public async Task<ActionResult<OrderPaymentResult>> RefundForOrder(long orderId, CancellationToken cancellationToken) =>
+        Ok(await paymentService.RefundForOrderAsync(orderId, cancellationToken));
+
     [HttpPut("{paymentId:long}/status")]
     [ProducesResponseType<PaymentOperationResult>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PaymentOperationResult>> UpdateStatus(

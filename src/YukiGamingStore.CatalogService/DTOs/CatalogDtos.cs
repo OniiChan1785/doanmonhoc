@@ -23,7 +23,10 @@ public sealed record ProductListItemDto(
     int ReviewCount,
     bool IsHot,
     bool IsSale,
-    string? MainImage);
+    string? MainImage,
+    // Khoảng giá theo màu (Shared/VariantPriceRules); bằng Price khi các màu cùng giá.
+    decimal LowestPrice,
+    decimal HighestPrice);
 
 public sealed record CartProductDto(
     long Id,
@@ -32,7 +35,13 @@ public sealed record CartProductDto(
     string? BrandName,
     decimal Price,
     int Stock,
-    string? MainImage);
+    string? MainImage,
+    IReadOnlyList<CartVariantDto> Variants);
+
+// Màu đang bán (theo thứ tự Id như trang chi tiết). Giỏ/đơn dùng để cộng giá chênh lệch theo màu.
+// Stock: tồn riêng của màu. Sản phẩm có từ 2 màu thì giỏ hàng chặn theo cả tồn sản phẩm lẫn tồn màu
+// (Shared/ColorStockRules.cs); đặt hàng, hủy đơn, nhập kho cập nhật cả hai.
+public sealed record CartVariantDto(string Name, decimal PriceDiff, int Stock);
 
 public sealed record ProductImageDto(long Id, string Path, int Order, bool IsMain);
 
@@ -120,3 +129,19 @@ public sealed record SecondHandPageDto(
 public sealed record CategoryDto(long Id, string Name, string Slug, string? Icon, int ProductCount);
 
 public sealed record BrandDto(long Id, string Name, string Slug, string? Logo, int ProductCount);
+
+// Giữ/trả kho theo đơn (api/catalog/stock/...). Màu là tên màu đã chọn (null nếu sản phẩm không chia màu).
+public sealed record StockLineDto(long ProductId, string? Color, int Quantity);
+
+public sealed record ReserveStockRequest(string OrderCode, List<StockLineDto> Items);
+
+// RequireReserved = true: chỉ cộng lại nếu đơn này đã giữ kho ở đây (bước bù trừ khi tạo đơn thất bại).
+// false: cộng lại theo các dòng gửi lên (hủy đơn, kể cả đơn cũ tạo trước khi có sổ giữ kho).
+public sealed record ReleaseStockRequest(string OrderCode, List<StockLineDto> Items, bool RequireReserved = false);
+
+// Nhập kho theo phiếu nhập (WebMvc, trang admin Nhập hàng): cộng tồn khi tạo phiếu, trừ lại khi hủy phiếu.
+public sealed record ReceiptStockRequest(string ReceiptCode, List<StockLineDto> Items);
+
+public sealed record StockResult(bool Success, string? Message);
+
+public sealed record ProductIdsRequest(List<long> Ids);

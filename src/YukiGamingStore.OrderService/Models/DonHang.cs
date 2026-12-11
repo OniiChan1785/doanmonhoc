@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace YukiGamingStore.OrderService.Models;
@@ -6,6 +7,8 @@ namespace YukiGamingStore.OrderService.Models;
 public sealed class DonHang
 {
     public long Id { get; set; }
+    // Khớp db/22_don_hang_ma_unique.sql: nvarchar(50) + unique index.
+    [MaxLength(50)]
     public string MaDonHang { get; set; } = "";
     public long? TaiKhoanId { get; set; }
     public long? MaGiamGiaId { get; set; }
@@ -24,9 +27,10 @@ public sealed class DonHang
     public string TrangThaiThanhToan { get; set; } = "chua_thanh_toan";
     public string TrangThaiDonHang { get; set; } = "cho_xac_nhan";
     public string? GhiChu { get; set; }
+    public string? DonViVanChuyen { get; set; }
+    public string? MaVanDon { get; set; }
     public DateTime? DeletedAt { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public ICollection<ChiTietDonHang> ChiTiets { get; set; } = new List<ChiTietDonHang>();
-    public ThanhToan? ThanhToan { get; set; }
 }

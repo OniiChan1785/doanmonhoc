@@ -49,9 +49,13 @@ public static class CartHelper
             : 0;
     }
 
-    public const long ExpressShippingFee = 40000;
+    // Quy tắc phí ship nằm ở Shared/ShippingRules.cs (dùng chung với CartService và OrderService).
+    public const long ExpressShippingFee = YukiGamingStore.Shared.ShippingRules.ExpressFee;
 
-    public static long StandardShippingFee(decimal tamTinh) => (tamTinh == 0 || tamTinh >= 500000) ? 0 : 30000;
+    public const long FreeShippingThreshold = YukiGamingStore.Shared.ShippingRules.FreeShippingThreshold;
+    public const long StandardShippingFeeAmount = YukiGamingStore.Shared.ShippingRules.StandardFee;
+
+    public static long StandardShippingFee(decimal tamTinh) => YukiGamingStore.Shared.ShippingRules.Standard(tamTinh);
 
     // Trả về object tổng tiền theo đúng hợp đồng JS: tam_tinh, phi_ship, giam_gia, tong_tien
     public static object Totals(ISession session, List<CartItem>? items = null)

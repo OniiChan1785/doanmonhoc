@@ -19,6 +19,8 @@ public interface ICatalogService
     Task<ProductDetailDto?> GetProductAsync(string slug, CancellationToken cancellationToken);
     Task<CartProductDto?> GetCartProductAsync(long id, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<CartProductDto>> GetCartProductsAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken);
+
     Task<PagedResult<SecondHandProductDto>> GetSecondHandProductsAsync(
         string? query,
         string? category,

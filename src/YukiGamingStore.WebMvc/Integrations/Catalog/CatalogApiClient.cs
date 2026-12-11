@@ -37,6 +37,9 @@ public sealed class CatalogApiClient(HttpClient httpClient) : ICatalogApiClient
     public async Task<IReadOnlyList<CategoryApiItem>> GetCategoriesAsync(CancellationToken cancellationToken) =>
         await GetRequiredAsync<List<CategoryApiItem>>("api/catalog/categories", cancellationToken);
 
+    public async Task<IReadOnlyList<BrandApiItem>> GetBrandsAsync(CancellationToken cancellationToken) =>
+        await GetRequiredAsync<List<BrandApiItem>>("api/catalog/brands", cancellationToken);
+
     private async Task<T> GetRequiredAsync<T>(string uri, CancellationToken cancellationToken)
     {
         using var response = await httpClient.GetAsync(uri, cancellationToken);

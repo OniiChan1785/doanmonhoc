@@ -3,7 +3,11 @@
 ## 1. Yêu cầu
 - **Visual Studio 2022** (bản mới, có hỗ trợ **.NET 10**) — cài workload **"ASP.NET and web development"**.
   - Nếu Visual Studio báo không mở được do thiếu .NET 10 → cài **.NET 10 SDK**, hoặc báo mình để hạ về .NET 8.
-- **SQL Server** (bản Developer/Express đều được) — máy bạn đã có sẵn instance `MSSQLSERVER`.
+- **SQL Server 2019 trở lên** (bản Developer/Express đều được). File `db/YukiGamingStore.bak` được tạo từ SQL Server 2019 nên SQL Server 2017 trở về trước không khôi phục được.
+- **SQL Server Management Studio (SSMS)** để khôi phục database.
+- **`sqlcmd`** (công cụ dòng lệnh của SQL Server) — script `Update-DatabaseSchema.ps1` cần nó. Kiểm tra bằng lệnh `sqlcmd -?`; nếu báo không tìm thấy, cài *Microsoft Command Line Utilities for SQL Server* rồi mở lại PowerShell.
+- Chứng chỉ HTTPS phát triển của .NET: chạy một lần `dotnet dev-certs https --trust` (WebMvc chạy ở `https://localhost:7268`).
+- PowerShell: dùng Windows PowerShell có sẵn (`powershell`) hoặc PowerShell 7 (`pwsh`) đều được.
 
 ## 2. Mở project bằng Visual Studio (logo tím)
 1. Vào thư mục gốc của repository (nơi chứa `YukiGamingStore.sln`).
@@ -26,42 +30,108 @@
 | UserService | `http://localhost:5230/swagger` |
 
 ## 3. Cơ sở dữ liệu
-Database **`YukiGamingStore`** đã được tạo sẵn trên SQL Server của bạn và **đã có đầy đủ dữ liệu** (40 sản phẩm, tài khoản demo, đơn hàng mẫu…). App đã trỏ sẵn vào đó qua chuỗi kết nối trong `appsettings.json`:
+App dùng database **`YukiGamingStore`** (40 sản phẩm mới, 10 sản phẩm 2ND, tài khoản demo, đơn hàng mẫu…) qua chuỗi kết nối trong `appsettings.json`:
 
 ```
 Server=localhost;Database=YukiGamingStore;Trusted_Connection=True;TrustServerCertificate=True
 ```
 
-→ Nếu chạy trên **chính máy này** thì **không cần làm gì thêm**, mở VS bấm chạy là được.
+→ Máy **đã có sẵn** database này và đã chạy bước "Đồng bộ schema" bên dưới thì không cần làm gì thêm.
+Máy mới clone từ GitHub phải làm đủ 2 bước: **dựng database** (cách A hoặc B) rồi **đồng bộ schema**.
 
-### Khi mang sang máy khác (khôi phục DB từ thư mục `db/`)
+### Bước 1 — Dựng database từ thư mục `db/`
 Chọn **một** trong hai cách:
 
 **Cách A — Phục hồi từ file backup (khuyên dùng):**
-1. Mở **SQL Server Management Studio (SSMS)** → chuột phải **Databases** → **Restore Database…**
-2. Chọn **Device** → trỏ tới `db\YukiGamingStore.bak` → OK.
+1. Mở **SSMS**, kết nối tới SQL Server → chuột phải **Databases** → **Restore Database…**
+2. Ở mục *Source* chọn **Device** → bấm **…** → **Add** → trỏ tới `db\YukiGamingStore.bak` → OK.
+3. Kiểm tra ô *Destination → Database* là `YukiGamingStore`.
+4. Mở trang **Files**, tick **Relocate all files to folder**. Bắt buộc khi máy dùng SQL Server 2022 hoặc instance có tên khác `MSSQLSERVER`, vì file backup lưu đường dẫn cũ `...\MSSQL15.MSSQLSERVER\MSSQL\DATA\`.
+5. Bấm **OK** và chờ báo khôi phục thành công.
 
 **Cách B — Chạy script SQL:**
-1. Mở SSMS, chạy `db\01_schema.sql` (tạo bảng).
-2. Chạy tiếp `db\02_data.sql` (nạp dữ liệu).
+1. Trong SSMS, chuột phải **Databases** → **New Database…**, đặt tên đúng **`YukiGamingStore`** → OK.
+   (`01_schema.sql` không tự tạo database; `02_data.sql` dùng `USE [YukiGamingStore]` nên tên phải khớp.)
+2. Mở `db\01_schema.sql`, chọn database `YukiGamingStore` ở ô chọn database trên thanh công cụ, bấm **Execute**.
+3. Mở `db\02_data.sql`, bấm **Execute**.
 
-### Đồng bộ schema sau khi khôi phục database
+### Bước 2 — Đồng bộ schema (bắt buộc sau bước 1)
 
-Backup và hai script gốc có thể thiếu bảng/cột được bổ sung trong code hiện tại.
-Sau khi dựng database bằng một trong hai cách trên, chạy tại thư mục repository:
+File backup (06/2026) và hai script gốc chưa có các bảng/cột được bổ sung sau này.
+Tại thư mục repository, chạy:
 
 ```powershell
-pwsh -File .\scripts\Update-DatabaseSchema.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
 ```
 
-Script dùng Windows Authentication và chạy các cập nhật SQL theo thứ tự phụ thuộc.
-Nó bổ sung schema còn thiếu và hai nội dung popup mặc định; không chạy lại dữ liệu
-mẫu, không cập nhật hạn coupon. Các cập nhật chạy trong cùng một transaction.
-Có thể chạy lại trên database đã cập nhật.
-Nếu dùng SQL Server khác: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
+(Máy có PowerShell 7 có thể dùng `pwsh -File .\scripts\Update-DatabaseSchema.ps1`.)
+Nếu SQL Server không phải `localhost`: thêm `-Server "TEN_SERVER" -Database "YukiGamingStore"`.
 
-Ví dụ lỗi khi chưa cập nhật: `Invalid object name 'popup_contents'` tại trang đăng
-nhập hoặc `Invalid column name 'ngay_cap_nhat'` tại trang chi tiết sản phẩm.
+Script làm gì:
+- Dùng Windows Authentication, chạy lần lượt `db\03_...sql` đến `db\24_...sql` (bỏ qua `13_refresh_coupon_dates.sql`).
+- Tất cả chạy trong **một transaction**: lỗi ở bất kỳ file nào thì không có thay đổi nào được lưu.
+- **Chạy lại nhiều lần vẫn an toàn**: mỗi lệnh đều kiểm tra bảng/cột đã có chưa.
+- Thêm các bảng, cột, index còn thiếu, ví dụ:
+  - `nha_phan_phois`: `logo`, `website`, `hien_trang_chu`, `thu_tu` (file 17);
+  - bảng `phieu_nhaps`, `chi_tiet_phieu_nhaps` (file 18);
+  - `tai_khoans`: `so_lan_dang_nhap_sai`, `khoa_dang_nhap_den` (file 19);
+  - `don_hangs.ma_don_hang`: đổi từ `nvarchar(max)` sang `nvarchar(50)` và thêm unique index `UX_don_hangs_ma_don_hang`
+    để database không nhận 2 đơn trùng mã (file 22). Nếu database đang có mã đơn trùng nhau hoặc dài hơn 50 ký tự,
+    file này dừng và báo lỗi (cả lần chạy được hủy, không có gì bị đổi); cần xử lý các đơn đó rồi chạy lại.
+  - `don_hangs`: `don_vi_van_chuyen`, `ma_van_don` cho hãng vận chuyển và mã vận đơn (file 23);
+  - `chi_tiet_phieu_nhaps`: `mau_sac` để nhập kho theo màu (file 24).
+- **Có cập nhật dữ liệu**, không chỉ schema:
+  - thêm 2 nội dung popup mặc định nếu chưa có (file 12);
+  - thêm logo và các nhà phân phối hiển thị trang chủ nếu chưa có nhà phân phối nào có logo (file 17);
+  - chuẩn hóa tên, giá, mô tả, thương hiệu của 40 sản phẩm mới và 10 sản phẩm 2ND, xóa vài thương hiệu không có thật không còn sản phẩm nào dùng, thêm thông số kỹ thuật cho sản phẩm chưa có (file 20, 21).
+  Nếu admin đã sửa tay tên/giá/mô tả của các sản phẩm này, chạy lại script sẽ đưa chúng về dữ liệu chuẩn. Tồn kho, đơn hàng, tài khoản và hạn coupon không bị thay đổi.
+
+Ví dụ lỗi khi chưa chạy bước 2: `Invalid object name 'popup_contents'` tại trang đăng nhập,
+`Invalid column name 'hien_trang_chu'` / `'logo'` / `'thu_tu'` / `'website'` tại trang chủ,
+`Invalid column name 'khoa_dang_nhap_den'` / `'so_lan_dang_nhap_sai'` khi đăng nhập.
+
+Nên backup database trước khi chạy script trên database đang dùng, ví dụ trong SSMS:
+chuột phải database → **Tasks → Back Up…**, hoặc bằng lệnh (file lưu vào thư mục Backup mặc định của SQL Server):
+
+```powershell
+sqlcmd -S localhost -E -C -Q "BACKUP DATABASE [YukiGamingStore] TO DISK = N'YukiGamingStore_truoc-cap-nhat.bak' WITH COPY_ONLY, INIT, CHECKSUM"
+```
+
+### Bước 3 — Kiến trúc 6 database (nhánh Database per Service)
+
+Trên nhánh này, `appsettings.json` của từng project trỏ tới database riêng, không dùng `YukiGamingStore`:
+
+| Project | Database |
+|---|---|
+| WebMvc | `YukiGamingStore_Thu` (không có synonym; sản phẩm và đơn hàng đọc qua API) |
+| CartService | `YukiGamingStore_Cart` |
+| PaymentService | `YukiGamingStore_Payment` |
+| UserService | `YukiGamingStore_User` |
+| CatalogService | `YukiGamingStore_Catalog` |
+| OrderService | `YukiGamingStore_Order` |
+
+Sau bước 1 (đã có `YukiGamingStore`), chạy:
+
+```powershell
+# Xem trạng thái 6 database, không thay đổi gì
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases -CheckOnly
+# Dựng/cập nhật (hỏi xác nhận trước khi ghi)
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases
+```
+
+Script làm theo thứ tự:
+1. Chưa có `YukiGamingStore_Thu` thì sao chép từ `YukiGamingStore` (BACKUP COPY_ONLY rồi RESTORE). `YukiGamingStore` không bị đổi.
+2. Chạy schema `03..24` trên `YukiGamingStore_Thu` **trước khi tách**: các file 04, 15, 18, 19 sửa bảng `tai_khoans`... mà sau khi tách
+   không còn nằm ở database này.
+3. Chạy `db\25_tach_database_cart.sql` .. `db\30_bo_synonym_webmvc.sql`: tạo 5 database của service, chép bảng,
+   xóa bảng đã chuyển khỏi `YukiGamingStore_Thu` (30 xóa synonym do bản cũ của 29 tạo). Mỗi bước kiểm tra bảng/database đã có nên chạy lại vẫn an toàn.
+4. Kiểm tra mỗi bảng chính nằm đúng database của service sở hữu.
+
+Lưu ý tránh lệch schema:
+- Đừng chạy `Update-DatabaseSchema.ps1` (không có `-SplitDatabases`) vào `YukiGamingStore_Thu` đã tách: script dừng và báo lỗi.
+- Chỉ dựng `YukiGamingStore` mà không chạy `-SplitDatabases` thì 5 service sẽ báo lỗi không mở được database riêng.
+- Làm mới dữ liệu demo theo 2 database: `.\scripts\Refresh-DemoData.ps1` (đơn hàng ở `YukiGamingStore_Order`,
+  mã giảm giá ở `YukiGamingStore_Cart`); kiến trúc cũ thì thêm `-Database YukiGamingStore`.
 
 > Nếu tên server SQL trên máy mới khác `localhost`, không sửa cấu hình dùng chung.
 > Hãy ghi đè connection string trong `appsettings.Development.local.json` (file này
@@ -111,3 +181,4 @@ Chạy lại app là nút hoạt động. Tài khoản mới tạo qua Google/Fa
 - ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
 - ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
 - ✅ WebMvc có fallback về database/session khi một service tạm ngừng.
+- ✅ 261 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.

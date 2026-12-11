@@ -81,7 +81,11 @@
 .chat-widget__header h6 { margin: 0; font-family: var(--font-h); font-weight: 700; font-size: .95rem; }
 .chat-widget__close {
     background: none; border: none; color: #fff; opacity: .85; font-size: 1.1rem; cursor: pointer; line-height: 1;
+    /* vùng bấm 32x32 (trước đây chỉ ~13x19px, khó bấm trên điện thoại) */
+    width: 32px; height: 32px; margin: -6px -6px -6px 0; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
 }
+.chat-widget__close:hover { background: rgba(255,255,255,.12); }
 .chat-widget__close:hover { opacity: 1; }
 
 .chat-widget__body {
@@ -192,5 +196,30 @@
     .chat-widget { right: 16px; bottom: 138px; }
     .chat-widget__fab { width: 50px; height: 50px; font-size: 1.3rem; }
     .chat-widget__panel { width: calc(100vw - 32px); height: 70vh; max-height: 70vh; }
+    /* iOS Safari tự phóng to trang khi ô nhập có chữ < 16px */
+    .chat-widget__input { font-size: 16px; }
+}
+
+/* Điện thoại: khi khách đang nhập form trong trang (thanh toán, địa chỉ, liên hệ...), tạm ẩn các nút nổi
+   (chatbot, đổi giao diện, lên đầu trang) vì chúng che mất phần bên phải của ô nhập. Hiện lại khi rời ô nhập. */
+@media (max-width: 576px) {
+    body:has(main :is(input, textarea, select):focus) .chat-widget:not(.is-open),
+    body:has(main :is(input, textarea, select):focus) .theme-fab,
+    body:has(main :is(input, textarea, select):focus) .back-to-top {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+}
+
+/* Máy tính bảng, laptop nhỏ (577-1459px): nội dung chạy sát mép phải nên 3 nút nổi (chatbot, đổi giao diện,
+   lên đầu trang) đè lên cột tạm tính / phí ship ở trang giỏ hàng và thanh toán (báo cáo kiểm thử 24/11/2026, L8).
+   Thu gọn cụm nút sát góc và chừa một dải bên phải cho khung tổng tiền. Điện thoại giữ quy tắc ở trên. */
+@media (min-width: 577px) and (max-width: 1459.98px) {
+    .chat-widget { right: 14px; bottom: 116px; }
+    .chat-widget__fab { width: 48px; height: 48px; font-size: 1.25rem; }
+    .theme-fab { right: 17px; bottom: 68px; width: 42px; height: 42px; font-size: 1.05rem; }
+    .back-to-top { right: 17px; bottom: 20px; width: 42px; height: 42px; }
+    .co-summary, .cart-page__summary { margin-right: 52px; }
 }
 /* #endregion */

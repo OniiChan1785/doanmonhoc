@@ -26,6 +26,9 @@
         ("3 - 5 triệu", (long?)3000000, (long?)5000000),
         ("Trên 5 triệu", (long?)5000000, (long?)null),
     };
+    // Số bộ lọc đang bật, hiện trên nút "Bộ lọc" ở mobile (bộ lọc thu gọn để danh sách sản phẩm lên đầu).
+    var activeFilterCount = (string.IsNullOrEmpty(f.Category) ? 0 : 1) + (string.IsNullOrEmpty(f.Brand) ? 0 : 1)
+        + (f.PriceMin.HasValue || f.PriceMax.HasValue ? 1 : 0);
 }
 
 <nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
@@ -43,7 +46,13 @@
 
     <div class="row g-4">
         <aside class="col-lg-3" data-aos="fade-right">
-            <div class="shop-filter">
+            @* Mobile/tablet: bộ lọc thu gọn sau nút này; desktop (lg) luôn mở, nút ẩn. *@
+            <button type="button" class="shop-filter-toggle d-lg-none" data-bs-toggle="collapse" data-bs-target="#shopFilterPanel"
+                    aria-expanded="false" aria-controls="shopFilterPanel">
+                <span><i class="fa-solid fa-sliders"></i> Bộ lọc @(activeFilterCount > 0 ? $"({activeFilterCount})" : "")</span>
+                <i class="fa-solid fa-chevron-down shop-filter-toggle__caret"></i>
+            </button>
+            <div class="shop-filter collapse d-lg-block" id="shopFilterPanel">
                 <h5 class="shop-filter__title"><i class="fa-solid fa-filter"></i> Danh mục</h5>
                 <ul class="shop-filter__cats list-unstyled">
                     <li>
@@ -61,6 +70,24 @@
                         </li>
                     }
                 </ul>
+
+                @if (Model.Brands.Count > 0)
+                {
+                    <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-copyright"></i> Thương hiệu</h5>
+                    <ul class="shop-filter__cats shop-filter__cats--brands list-unstyled">
+                        <li>
+                            <a class="shop-cat @(string.IsNullOrEmpty(f.Brand) ? "is-active" : "")" href="@BuildUrl(("brand", null))">Tất cả thương hiệu</a>
+                        </li>
+                        @foreach (var b in Model.Brands)
+                        {
+                            <li>
+                                <a class="shop-cat @(f.Brand == b.Slug ? "is-active" : "")" href="@BuildUrl(("brand", b.Slug))">
+                                    @b.Ten <span>@b.Count</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
 
                 <h5 class="shop-filter__title mt-4"><i class="fa-solid fa-tags"></i> Khoảng giá</h5>
                 <ul class="shop-filter__cats list-unstyled">
@@ -165,7 +192,8 @@
 
 @section Scripts {
     <script>
-        AOS.init({ duration: 700, once: true });
+        // AOS tải từ CDN: thiếu mạng thì bỏ qua, để đoạn thanh trượt giá bên dưới vẫn chạy.
+        if (typeof AOS !== 'undefined') AOS.init({ duration: 700, once: true });
         (function () {
             var wrap = document.getElementById('priceSlider');
             if (!wrap) return;

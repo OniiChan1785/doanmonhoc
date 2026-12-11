@@ -35,6 +35,7 @@
             <label class="admin-field__label">Vai trò</label>
             <select class="admin-field__select" name="role" @(Model.Role == "admin" ? "disabled" : "")>
                 <option value="customer" selected="@(Model.Role == "customer")">Khách hàng</option>
+                <option value="staff" selected="@(Model.Role == "staff")">Nhân viên (đơn hàng, kho)</option>
                 <option value="admin" selected="@(Model.Role == "admin")">Quản trị viên</option>
             </select>
             @if (Model.Role == "admin")

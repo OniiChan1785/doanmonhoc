@@ -25,6 +25,7 @@
     {
         <a class="admin-btn admin-btn--sm @(curStatus == s.Value ? "admin-btn--primary" : "admin-btn--ghost")" href="/admin/don-hang?status=@s.Value">@s.Label</a>
     }
+    <a class="admin-btn admin-btn--sm admin-btn--ghost ms-auto" href="/admin/don-hang/xuat-excel@(curStatus == "" ? "" : "?status=" + curStatus)" title="Tải danh sách đơn đang lọc ra file Excel"><i class="fa-solid fa-file-excel"></i> Xuất Excel</a>
 </div>
 @if (Model.Count == 0)
 {
@@ -70,12 +71,18 @@
                 </td>
                 <td>@d.CreatedAt?.ToString("dd/MM/yyyy")</td>
                 <td class="admin-table__price">@Vnd(d.TongTien)</td>
-                <td>@d.PhuongThucThanhToan</td>
+                <td>
+                    @* Phương thức + trạng thái thanh toán của đơn (Helpers/ViewHelpers.cs) *@
+                    <div class="admin-table__muted small">@PaymentMethodShortText(d.PhuongThucThanhToan)</div>
+                    <span class="admin-badge @PaymentBadgeCss(d.PhuongThucThanhToan, d.TrangThaiThanhToan)">@PaymentStatus(d.PhuongThucThanhToan, d.TrangThaiThanhToan).Text</span>
+                </td>
                 <td>
                     <form method="post" action="/admin/don-hang/@d.Id/trang-thai" class="inline-status-form">
                         <input type="hidden" name="returnUrl" value="" />
                         <select class="admin-field__select admin-field__select--sm" name="trangThai" onchange="this.form.querySelector('[name=returnUrl]').value = window.location.pathname + window.location.search; this.form.submit();">
-                            @foreach (var s in statuses)
+                            @* Chỉ hiện trạng thái hiện tại + các bước được phép (OrderStock.NextStatuses) *@
+                            @{ var allowed = YukiGamingStore.Helpers.OrderStock.NextStatuses(d); }
+                            @foreach (var s in statuses.Where(s => s.Value == d.TrangThaiDonHang || allowed.Contains(s.Value)))
                             {
                                 <option value="@s.Value" selected="@(d.TrangThaiDonHang == s.Value)">@s.Label</option>
                             }

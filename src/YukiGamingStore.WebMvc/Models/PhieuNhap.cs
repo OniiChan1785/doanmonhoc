@@ -17,7 +17,7 @@ public class PhieuNhap
     public DateTime? HuyLuc { get; set; }
 
     public NhaPhanPhoi? NhaPhanPhoi { get; set; }
-    public TaiKhoan? TaiKhoan { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
     public ICollection<ChiTietPhieuNhap> ChiTiets { get; set; } = new List<ChiTietPhieuNhap>();
 }
 
@@ -28,6 +28,8 @@ public class ChiTietPhieuNhap
     public long PhieuNhapId { get; set; }
     public long SanPhamId { get; set; }
     public string TenSanPham { get; set; } = "";
+    // Màu được nhập (sản phẩm có từ 2 màu giữ tồn riêng từng màu); null với sản phẩm 0-1 màu. Cột thêm ở db/24.
+    public string? MauSac { get; set; }
     public int SoLuong { get; set; }
     public decimal DonGia { get; set; }
     public decimal ThanhTien { get; set; }

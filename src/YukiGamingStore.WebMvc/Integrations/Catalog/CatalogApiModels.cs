@@ -40,6 +40,9 @@ public sealed class ProductApiItem
     public bool IsHot { get; init; }
     public bool IsSale { get; init; }
     public string? MainImage { get; init; }
+    // Khoảng giá theo màu (Shared/VariantPriceRules). 0 khi CatalogService bản cũ chưa gửi trường này.
+    public decimal LowestPrice { get; init; }
+    public decimal HighestPrice { get; init; }
 }
 
 public sealed class ProductApiDetail
@@ -155,5 +158,14 @@ public sealed class CategoryApiItem
     public string Name { get; init; } = "";
     public string Slug { get; init; } = "";
     public string? Icon { get; init; }
+    public int ProductCount { get; init; }
+}
+
+public sealed class BrandApiItem
+{
+    public long Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Slug { get; init; } = "";
+    public string? Logo { get; init; }
     public int ProductCount { get; init; }
 }

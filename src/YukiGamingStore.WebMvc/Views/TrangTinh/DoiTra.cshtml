@@ -1,0 +1,44 @@
+@* Trang chính sách (TrangTinhController). Nội dung mô tả đúng cách website đang hoạt động; khi có thông tin
+   doanh nghiệp (tên, mã số thuế, địa chỉ, số điện thoại) thì bổ sung vào đây. *@
+@{ ViewData["Title"] = "Chính Sách Đổi Trả Và Hoàn Tiền - YUKI Gaming Store"; }
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Chính Sách Đổi Trả Và Hoàn Tiền</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 py-5">
+    <header class="mb-4" data-aos="fade-up">
+        <h1 class="fw-bold"><i class="fa-solid fa-rotate-left txt-red me-2"></i>Chính Sách Đổi Trả Và Hoàn Tiền</h1>
+        <p class="text-secondary">Cách gửi yêu cầu đổi trả, hoàn tiền và cách YUKI xử lý.</p>
+    </header>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-circle-check"></i> Điều Kiện</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Áp dụng cho đơn đã ở trạng thái <strong>"Đã giao"</strong>, trong vòng <strong>7 ngày</strong> kể từ khi đơn được ghi nhận đã giao.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Mỗi đơn hàng được gửi một yêu cầu đổi trả.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Sản phẩm lỗi do nhà sản xuất được xử lý theo <a href="/chinh-sach-bao-hanh">Chính sách bảo hành</a>.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-list-ol"></i> Cách Gửi Yêu Cầu</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Bước 1 — Vào <a href="/don-hang">Đơn hàng của tôi</a>, mở đơn cần đổi trả.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bước 2 — Nhập lý do (tối đa 500 ký tự) và bấm gửi yêu cầu.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bước 3 — Quản trị viên duyệt hoặc từ chối (có ghi lý do). Kết quả hiện trong trang đơn hàng và trong thông báo tài khoản.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-money-bill-transfer"></i> Khi Yêu Cầu Được Duyệt</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Đơn chuyển sang "Đã hoàn tiền", số tiền hoàn bằng tổng tiền của đơn; sản phẩm được nhập lại kho.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Hủy đơn chưa giao: tự hủy trong trang đơn hàng. Nếu đơn đã thanh toán bằng chuyển khoản, đơn được ghi nhận hoàn tiền.</p></div>
+        </div>
+    </section>
+    <p class="text-secondary small">Cập nhật lần cuối: 06/12/2026. Thời gian và cách chuyển trả tiền thực tế sẽ được thông báo khi cửa hàng có tài khoản nhận tiền chính thức. Thắc mắc vui lòng gửi qua trang <a href="/lien-he">Liên hệ</a>.</p>
+</main>

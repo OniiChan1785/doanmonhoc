@@ -32,6 +32,12 @@
     transition: .22s ease; z-index: 1300; overflow: hidden;
 }
 .notif-menu.is-open .notif-menu__panel { opacity: 1; visibility: visible; transform: translateY(0); }
+/* Điện thoại: chuông nằm giữa hàng nút trên header nên panel rộng 340px canh theo chuông bị tràn mép trái.
+   Neo panel theo cả thanh navbar (position: sticky) và trải gần hết chiều ngang. */
+@media (max-width: 576px) {
+    .notif-menu { position: static; }
+    .notif-menu__panel { top: 100%; left: 1rem; right: 1rem; width: auto; }
+}
 .notif-menu__head {
     padding: 14px 16px; font-weight: 700; color: #fff; font-size: .95rem;
     border-bottom: 1px solid rgba(255,255,255,.08);
@@ -140,6 +146,10 @@ body.light-mode .contact-info__value {
 }
 body.light-mode .btn-main { color: var(--red); }
 body.light-mode .btn-main:hover { color: #fff; }
+/* Nút trên ảnh hero (nền ảnh tối kể cả light mode): giữ chữ trắng như dark mode */
+body.light-mode .hero-slider .btn-main { color: #fff; }
+/* Tab hồ sơ đang chọn: xanh #1a7f37 trên nền xanh nhạt chỉ 4.49:1 -> đậm hơn */
+body.light-mode a.admin-badge.admin-badge--done { color: #146c2e; }
 body.light-mode .co-field input,
 body.light-mode .co-field select,
 body.light-mode .co-textarea {
@@ -150,6 +160,143 @@ body.light-mode .co-textarea {
 body.light-mode .co-field input::placeholder,
 body.light-mode .co-textarea::placeholder { color: #8a93a6; }
 body.light-mode .co-option { background: rgba(0,0,0,.03); }
+body.light-mode .co-coupon input { background: #fff; color: #14171f; border-color: rgba(0,0,0,.12); }
+body.light-mode .co-coupon input::placeholder { color: #8a93a6; }
+
+/* ===== Dark mode — độ tương phản & cỡ chữ (review giao diện 19/11/2026) ===== */
+/* Chữ phụ (thương hiệu, giá cũ, nhãn "Tổng tiền"...): #4a5568 chỉ 2.4-2.6:1 trên nền tối -> #7a8296 (4.6-5.1:1) */
+body.dark-theme:not(.light-mode) { --text-dim: #7a8296; }
+
+/* Link không có class riêng đang lấy xanh mặc định của Bootstrap (#0d6efd: lệch màu site, 3.4:1 trong bảng tối).
+   Đổi màu link mặc định sang đỏ của site. Bootstrap 5.3 dùng rgba(var(--bs-link-color-rgb)) nên đặt cả biến -rgb. */
+body.dark-theme:not(.light-mode) {
+    --bs-link-color: #ff4d6d; --bs-link-color-rgb: 255, 77, 109;
+    --bs-link-hover-color: #ff8099; --bs-link-hover-color-rgb: 255, 128, 153;
+}
+body.light-mode {
+    --bs-link-color: #d10032; --bs-link-color-rgb: 209, 0, 50;
+    --bs-link-hover-color: #a80028; --bs-link-hover-color-rgb: 168, 0, 40;
+}
+/* Dòng phụ trên thẻ 2ND nằm trong thẻ <a> nên trước đây cũng bị tô màu link */
+body .p-card__meta { color: var(--text-muted); }
+/* Bảng .table-dark (vd. tab Đơn hàng ở hồ sơ) luôn nền tối kể cả light mode: link dùng đỏ sáng (4.8:1) */
+body .table-dark a { color: #ff4d6d; }
+body .table-dark a:hover { color: #ff8099; }
+/* "Phụ kiện · 4.7 sao" dùng #64748b viết cứng (4.1:1) */
+body .p-card__feature { color: var(--text-muted); }
+/* Chữ phụ Bootstrap #6c757d trên nền tối: 4.2:1 */
+body.dark-theme:not(.light-mode) .text-secondary { color: #9aa1b2 !important; }
+
+/* Chữ trắng nhỏ trên nền đỏ #ff003c chỉ 3.95:1 -> nền đỏ đậm #d10032 (5.6:1) cho nhãn và nút nhỏ */
+body .announcement-bar,
+body .p-card__tag--sale,
+body .deal-card__badge,
+body .detail-gallery__badge,
+body .second-hand-card__tag,
+body .order-history__filter.is-active,
+body .co-coupon button,
+body .cart-page__coupon button,
+body .cart-page__checkout,
+body .deal-card__sale-stamp { background: #d10032; }
+
+/* Chữ dưới 12px (thương hiệu 9.3px, nhãn giảm giá 9.3px, mô tả 11.5px...) -> tối thiểu 12px */
+body .p-card__brand,
+body .ad-block__tag,
+body .p-card__tag,
+body .deal-card__badge,
+body .detail-gallery__badge,
+body .second-hand-card__tag,
+body .detail-info__brand,
+body .cart-page__brand,
+body .p-card__feature,
+body .p-card__desc,
+body .ad-block__sub,
+body .order-card__label,
+body .checkout-head__eyebrow,
+body .cart-page__eyebrow,
+body .order-history__eyebrow,
+body .p-card__old,
+body .feature-chip,
+body .detail-btn,
+body .detail-info__save,
+body .checkout-step,
+body .co-label,
+body .co-coupon button,
+body .shop-cat span,
+body .about-hero__tag,
+body .team-card__role,
+body .contact-head__tag,
+body .contact-info__label,
+body .contact-info__map-btn,
+body .contact-form__label,
+body .contact-form__note,
+body .second-hand-card__body > span,
+body .second-related-card > span,
+body .co-trust span,
+body .success-page__eyebrow,
+body .tenz-modal__badge { font-size: .75rem; }
+@media (max-width: 576px) {
+    body .detail-btn { font-size: .82rem; }   /* "Thêm vào giỏ", "Mua tiếp" chỉ 11.5px trên điện thoại */
+}
+
+/* Light mode — độ tương phản chữ (WCAG: chữ thường >= 4.5:1, chữ lớn >= 3:1).
+   Màu neon (cyan #00ffff, xanh lá #39ff14), chữ trắng và xám nhạt viết cứng cho nền tối
+   gần như vô hình trên nền sáng (đo được 1.0 - 2.6:1). Đổi biến dùng chung trước, rồi tới các selector còn viết cứng. */
+body.light-mode {
+    --red: #d10032;                    /* đỏ đậm hơn: 5.6:1 trên nền trắng (#ff003c chỉ 3.9:1) */
+    --red-dim: rgba(209,0,50,.16);
+    --red-glow: rgba(209,0,50,.3);
+    --red-subtle: rgba(209,0,50,.06);
+    --text-dim: #5c6474;               /* thương hiệu, giá cũ, ghi chú: #9aa1b2 chỉ 2.3:1 */
+    --cyber-cyan: #006b76;             /* cyan đậm cho tiêu đề phụ/nhãn: 6.0:1 */
+    --cyber-cyan-glow: rgba(0,107,118,.25);
+}
+/* Giỏ hàng trượt luôn nền tối kể cả ở light mode (#0f1116 viết cứng): giữ đỏ gốc (đỏ đậm trên nền tối chỉ ~3:1).
+   Khung chat KHÔNG thuộc nhóm này: nền của nó là var(--bg-panel) nên đổi sang trắng ở light mode. */
+body.light-mode .cart-drawer {
+    --red: #ff003c;
+    --red-dim: rgba(255,0,60,0.18);
+    --red-glow: rgba(255,0,60,0.4);
+    --red-subtle: rgba(255,0,60,0.06);
+}
+body.light-mode .site-footer__desc,
+body.light-mode .site-footer__links a { color: #4a5263; }
+body.light-mode .site-footer__links a:hover { color: var(--red); }
+body.light-mode .site-footer__copyright { color: #5a6273; }
+body.light-mode .price-slider__values { color: #3a4150; }
+body.light-mode .txt-green,
+body.light-mode .admin-badge--done { color: #1a7f37; }
+body.light-mode .detail-info__stock,
+body.light-mode .detail-info__save { color: #00785e; }
+body.light-mode .detail-swatch { color: #3a4150; background: rgba(0,0,0,.03); border-color: rgba(0,0,0,.14); }
+body.light-mode .detail-swatch.is-active,
+body.light-mode .detail-info__variant-current { color: #14171f; }
+body.light-mode .review-card__author,
+body.light-mode .review-form__title,
+body.light-mode .second-hand-card__body h3,
+body.light-mode .about-section-title,
+body.light-mode .team-card__name,
+body.light-mode .setups-head h1 { color: #14171f; }
+body.light-mode .setups-head p { color: #3a4150; }
+body.light-mode .team-card--gold .team-card__role { color: #8a6100; }
+/* Hộp xác nhận xóa có nền tối viết cứng (#14161d) nhưng chữ dùng biến -> đổi cả hộp sang sáng */
+body.light-mode .confirm-modal__box { background: #fff; border-color: rgba(0,0,0,.08); }
+body.light-mode .confirm-modal__title { color: #14171f; }
+body.light-mode .confirm-modal__btn--cancel { background: rgba(0,0,0,.05); color: #14171f; border-color: rgba(0,0,0,.12); }
+/* Bootstrap: chữ phụ #6c757d chỉ ~4.1:1 trên nền sáng của site (màu link xử lý chung ở khối dark mode phía trên) */
+body.light-mode .text-secondary { color: #5a6273 !important; }
+/* Trang "Đặt hàng thành công": tiêu đề/tổng tiền/nút viền chữ trắng viết cứng (1.0 - 1.9:1 trên nền sáng).
+   Popup "Order Confirmed" (.tenz-modal) có ảnh nền + lớp phủ tối nên giữ chữ trắng. */
+body.light-mode .success-page__title { color: #14171f; text-shadow: none; }
+body.light-mode .success-page__desc { color: #3a4150; }
+body.light-mode .success-card__row { border-color: rgba(0,0,0,.08); }
+body.light-mode .success-card__row strong,
+body.light-mode .success-card__row--total span { color: #14171f; }
+body.light-mode .error-btn--ghost { color: #14171f; border-color: rgba(0,0,0,.2); }
+/* Nhãn trạng thái đơn (/don-hang): vàng/tím/xanh neon -> sắc đậm cùng tông */
+body.light-mode .order-status--pending  { color: #8a5a00; }
+body.light-mode .order-status--shipping { color: #3d3dbf; }
+body.light-mode .order-status--done     { color: #1a7f37; }
 
 /* Nút FAB bật/tắt dark mode — góc phải bên dưới */
 .theme-fab {
@@ -165,3 +312,128 @@ body.light-mode .co-option { background: rgba(0,0,0,.03); }
     .theme-fab { right: 16px; bottom: 78px; width: 46px; height: 46px; }
     .back-to-top { right: 16px; bottom: 18px; }
 }
+
+/* ===== Trang mô phỏng thanh toán QR (Views/Checkout/QrPayment.cshtml) ===== */
+.qr-pay__badge { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; margin-right: .35rem; border-radius: 999px; background: rgba(165,0,100,.15); color: #ff4fb0; font-size: .78rem; font-weight: 700; letter-spacing: .02em; }
+body.light-mode .qr-pay__badge { color: #a3125f; background: rgba(174,32,112,.12); }
+/* Khung QR luôn nền trắng (QR cần tương phản tối/sáng) ở cả chế độ sáng và tối */
+.qr-pay__qr { display: inline-flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1rem 1rem .75rem; margin: 0 auto 1.8rem; background: #fff; border-radius: 16px; border: 3px solid #d10032; box-shadow: 0 10px 30px rgba(209,0,50,.22); }
+/* Hiệu ứng AOS trượt từ phải không được đẩy trang rộng hơn màn hình điện thoại */
+main, .about-mv, .about-team { overflow-x: clip; }
+.qr-pay__code { width: 240px; min-height: 60px; color: #555; font-size: .85rem; }
+.qr-pay__code svg { width: 100%; height: auto; display: block; }
+.qr-pay__code.is-expired { opacity: .12; }
+.qr-pay__timer { margin: -0.8rem 0 1.4rem; color: var(--text-muted, #8a93a6); font-size: .95rem; }
+.qr-pay__timer strong { color: #ffb020; font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+.qr-pay__timer a { font-weight: 700; }
+body.light-mode .qr-pay__timer strong { color: #9a5b00; }
+.qr-pay__qr-note { color: #555; font-size: .8rem; font-weight: 600; }
+.qr-pay__actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .8rem; margin-bottom: 1rem; }
+.qr-pay__actions .error-btn:disabled { opacity: .6; cursor: wait; transform: none; }
+.qr-pay__later { color: var(--text-muted, #8a93a6); font-size: .85rem; max-width: 460px; margin: 0 auto; }
+@media (max-width: 576px) {
+    .qr-pay__code { width: 200px; }
+    .qr-pay__actions .btn, .qr-pay__actions .error-btn { width: 100%; justify-content: center; }
+}
+.success-card__row .qr-pay__status { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,176,32,.14); color: #ffb020; font-size: .82rem; }
+body.light-mode .success-card__row .qr-pay__status { color: #9a5b00; background: rgba(255,176,32,.18); }
+.qr-pay__actions .error-btn--ghost { text-decoration: none; }
+
+/* ===== Logo mặt nạ Kitsune (navbar, footer) — ảnh đã có viền tối nên không chìm trên nền sáng ===== */
+.navbar__logo, .site-footer__logo { display: inline-flex; align-items: center; gap: 10px; }
+.yuki-logo-icon { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; }
+@media (max-width: 992px) {
+    .navbar__logo, .site-footer__logo { gap: 7px; }
+    .navbar__logo .yuki-logo-icon, .site-footer__logo .yuki-logo-icon { width: 26px; height: 26px; }
+}
+@media (max-width: 576px) {
+    .navbar__logo, .site-footer__logo { gap: 5px; }
+    .navbar__logo .yuki-logo-icon, .site-footer__logo .yuki-logo-icon { width: 24px; height: 24px; }
+}
+/* Điện thoại hẹp: chừa chỗ cho hàng nút tìm kiếm / giỏ hàng / menu */
+@media (max-width: 400px) {
+    .navbar__logo { gap: 4px; font-size: .95rem; letter-spacing: .3px; }
+}
+@media (max-width: 350px) {
+    .navbar__logo { font-size: 0; }
+    .navbar__logo-yuki { font-size: .95rem; }
+}
+
+/* Tồn kho theo màu (trang chi tiết): màu đã hết mờ đi, nút thêm giỏ khóa khi màu đang chọn hết hàng. */
+.detail-swatch.is-soldout { opacity: .45; text-decoration: line-through; }
+.detail-btn--cart:disabled, .detail-btn--cart.is-disabled { opacity: .5; cursor: not-allowed; }
+.order-detail__invoice { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--accent, #a78bfa); text-decoration: none; }
+.order-detail__invoice:hover { text-decoration: underline; }
+.detail-info__stock .is-out { color: #ef4444; }
+
+/* ===== Light mode — rà soát giao diện 09/12/2026: các khối còn nền/chữ tối viết cứng ===== */
+/* Giỏ hàng: khung danh sách nền tối trong suốt (ra màu xám), chữ "Giỏ hàng đang trống" trắng */
+body.light-mode .cart-page__list { background: #ffffff; border-color: rgba(0,0,0,.08); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .cart-page__head { color: #14171f; border-bottom-color: rgba(0,0,0,.08); }
+body.light-mode .cart-page__empty strong { color: #14171f; }
+/* Trang 404: tiêu đề trắng, mô tả xám nhạt */
+body.light-mode .error-page__title { color: #14171f; text-shadow: none; }
+body.light-mode .error-page__desc { color: #4a5263; }
+/* Giới thiệu: tâm gradient tối #16181f, tiêu đề trắng, thẻ đội ngũ nền tối trong suốt */
+body.light-mode .about-hero { background: radial-gradient(circle at 50% 0%, #ffffff 0%, var(--bg-dark) 70%); }
+body.light-mode .about-hero__title { color: #14171f; text-shadow: none; }
+body.light-mode .about-hero__tag { border-color: rgba(0,107,118,.35); text-shadow: none; }
+body.light-mode .about-hero__sub { color: #4a5263; }
+body.light-mode .team-card { background: #ffffff; border-color: rgba(0,0,0,.08); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .team-card__desc { color: #4a5263; }
+/* Liên hệ: ô nhập nền tối, chữ trắng */
+body.light-mode .contact-field__input,
+body.light-mode .contact-form__textarea { background: #ffffff; color: #14171f; border-color: rgba(0,0,0,.14); }
+body.light-mode .contact-field__input::placeholder,
+body.light-mode .contact-form__textarea::placeholder { color: #8a93a6; }
+body.light-mode .contact-field i { color: #6b7385; }
+body.light-mode .contact-field__input option { background: #ffffff; color: #14171f; }
+/* Chi tiết đơn: link "Tải hóa đơn PDF" tím nhạt #a78bfa chỉ 2.4:1 */
+body.light-mode .order-detail__invoice { color: #6d28d9; }
+/* Tổng tiền giỏ hàng: dòng "Tổng" viết hoa làm "đ" thành "Đ" -> giữ nguyên chữ cho số tiền */
+.cart-page__total-row strong { text-transform: none; }
+
+/* ===== Rà soát UI/UX 10/12/2026 ===== */
+/* Giỏ hàng light mode: nút -/+, ô số lượng, ô mã giảm giá, ô ghi chú đang chữ trắng trên nền trắng */
+body.light-mode .cart-page__qty-box { background: #ffffff; border-color: rgba(0,0,0,.14); }
+body.light-mode .cart-page__qty-btn { color: #14171f; }
+body.light-mode .cart-page__qty-btn:hover { background: var(--red); color: #fff; }
+body.light-mode .cart-page__qty-input { background: #f4f5f8; color: #14171f; border-color: rgba(0,0,0,.1); }
+body.light-mode .cart-page__coupon input,
+body.light-mode .cart-page__note { background: #ffffff; color: #14171f; border-color: rgba(0,0,0,.14); }
+body.light-mode .cart-page__coupon input::placeholder,
+body.light-mode .cart-page__note::placeholder { color: #8a93a6; }
+/* Giới thiệu: banner CTA cuối trang luôn nền tối -> dòng phụ dùng xám sáng thay cho --text-muted của light mode */
+body.light-mode .about-cta__sub { color: #c2cad6; }
+
+/* Trang chi tiết: nút chính "Thêm vào giỏ" (bên 2ND: "Liên hệ mua") nền đỏ đặc,
+   nút phụ "Yêu thích" / "Mua tiếp" / "Quay lại kho 2ND" chuyển sang dạng viền */
+.detail-btn--cart {
+    background: linear-gradient(90deg, var(--red), #c9002b);
+    border: 1px solid transparent;
+    color: #fff;
+    box-shadow: 0 4px 14px var(--red-glow);
+    flex: 1;
+    min-width: 160px;
+}
+.detail-btn--cart:hover { color: #fff; transform: translateY(-2px); box-shadow: 0 6px 22px var(--red-glow); }
+.detail-btn--buy {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,.22);
+    color: var(--text-main);
+    box-shadow: none;
+    flex: 0 1 auto;
+    min-width: 120px;
+}
+.detail-btn--buy:hover { border-color: var(--red); color: var(--red); box-shadow: none; transform: none; }
+body.light-mode .detail-btn--buy { border-color: rgba(0,0,0,.18); }
+/* /products: danh sách thương hiệu dài (~20 hãng) -> cuộn trong khung, không đẩy khối Khoảng giá xuống quá xa */
+.shop-filter__cats--brands { max-height: 280px; overflow-y: auto; padding-right: 4px; }
+/* Thông báo mã giảm giá: #ff6b81 / #00d4a8 chỉ ~2.5:1 trên nền trắng */
+body.light-mode .cart-page__coupon-msg.is-err { color: #c8102e; }
+body.light-mode .cart-page__coupon-msg.is-ok { color: #1a7f37; }
+/* Trang chi tiết light mode: ô số lượng "- 1 +" chữ trắng trên nền trắng */
+body.light-mode .detail-qty { background: #ffffff; border-color: rgba(0,0,0,.14); }
+body.light-mode .detail-qty__btn { background: #f4f5f8; color: #14171f; }
+body.light-mode .detail-qty__btn:hover { background: var(--red); color: #fff; }
+body.light-mode .detail-qty__input { color: #14171f; }

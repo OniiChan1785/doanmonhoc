@@ -37,6 +37,7 @@ public class ProductListViewModel
 {
     public PagedList<SanPham> Products { get; set; } = new();
     public List<CatCount> Categories { get; set; } = new();
+    public List<CatCount> Brands { get; set; } = new();   // thương hiệu có sản phẩm đang bán (bộ lọc /products)
     public int TotalAllProducts { get; set; }
     public ProductFilters Filters { get; set; } = new();
 }
@@ -56,6 +57,7 @@ public class SecondHandProductListViewModel
 {
     public PagedList<SanPham2nd> Products { get; set; } = new();
     public List<CatCount> Categories { get; set; } = new();
+    public List<CatCount> Brands { get; set; } = new();   // thương hiệu có sản phẩm đang bán (bộ lọc /products)
     public int TotalAllProducts { get; set; }
     public ProductFilters Filters { get; set; } = new();
     public List<SanPham2nd> Featured { get; set; } = new();

@@ -13,6 +13,7 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbCo
     public DbSet<HinhAnhSanPham> HinhAnhSanPhams => Set<HinhAnhSanPham>();
     public DbSet<BienTheSanPham> BienTheSanPhams => Set<BienTheSanPham>();
     public DbSet<ThongSoSanPham> ThongSoSanPhams => Set<ThongSoSanPham>();
+    public DbSet<KhoTheoDon> KhoTheoDons => Set<KhoTheoDon>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

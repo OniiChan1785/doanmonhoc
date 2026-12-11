@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Catalog;
+using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
 using YukiGamingStore.Web.Models;
 
@@ -11,17 +12,23 @@ namespace YukiGamingStore.Controllers;
 
 public class ProductsController : Controller
 {
+    // Database per Service: sản phẩm, đánh giá tổng, lượt xem thuộc CatalogService; "đã mua" thuộc OrderService.
+    // Trang này chỉ gọi API; CatalogService không phản hồi thì báo 503 (trang "Dịch vụ tạm thời gián đoạn").
+    // Đánh giá và danh sách yêu thích là dữ liệu của WebMvc (database riêng).
     private readonly YukiDbContext _db;
     private readonly ICatalogApiClient _catalogApi;
+    private readonly IStorefrontApiClient _storefront;
     private readonly ILogger<ProductsController> _logger;
 
     public ProductsController(
         YukiDbContext db,
         ICatalogApiClient catalogApi,
+        IStorefrontApiClient storefront,
         ILogger<ProductsController> logger)
     {
         _db = db;
         _catalogApi = catalogApi;
+        _storefront = storefront;
         _logger = logger;
     }
 
@@ -47,6 +54,10 @@ public class ProductsController : Controller
                 ToCatalogQuery(filters, page), cancellationToken);
             var apiCategories = await _catalogApi.GetCategoriesAsync(cancellationToken);
             var categories = apiCategories.Select(item => item.ToModel()).ToList();
+            var brands = (await _catalogApi.GetBrandsAsync(cancellationToken))
+                .Where(item => item.ProductCount > 0)
+                .Select(item => new CatCount { Slug = item.Slug, Ten = item.Name, Count = item.ProductCount })
+                .ToList();
 
             Response.Headers["X-Catalog-Source"] = "ApiGateway";
             return View(new ProductListViewModel
@@ -60,75 +71,14 @@ public class ProductsController : Controller
                     TotalItems = apiProducts.TotalItems
                 },
                 Categories = categories,
+                Brands = brands,
                 TotalAllProducts = categories.Sum(item => item.Count)
             });
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Catalog API through Gateway is unavailable. Products/Index is using the database fallback.");
-            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+            return CatalogUnavailable(exception, "Products/Index");
         }
-
-        var query = _db.SanPhams
-            .Where(p => p.IsActive && p.DeletedAt == null)
-            .Include(p => p.HinhAnhs)
-            .Include(p => p.ThuongHieu)
-            .Include(p => p.DanhMuc)
-            .AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var k = q.Trim();
-            query = query.Where(p => p.Ten.Contains(k)
-                || (p.MoTaNgan != null && p.MoTaNgan.Contains(k))
-                || (p.ThuongHieu != null && p.ThuongHieu.Ten.Contains(k)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(category) && category != "all")
-            query = query.Where(p => p.DanhMuc != null && p.DanhMuc.Slug == category);
-        if (!string.IsNullOrWhiteSpace(brand) && brand != "all")
-            query = query.Where(p => p.ThuongHieu != null && p.ThuongHieu.Slug == brand);
-        if (price_min.HasValue) query = query.Where(p => p.GiaBan >= price_min.Value);
-        if (price_max.HasValue) query = query.Where(p => p.GiaBan <= price_max.Value);
-        if (tag == "sale") query = query.Where(p => p.IsSale);
-        else if (tag == "hot") query = query.Where(p => p.IsHot);
-
-        query = filters.Sort switch
-        {
-            "price-asc" => query.OrderBy(p => p.GiaBan),
-            "price-desc" => query.OrderByDescending(p => p.GiaBan),
-            "name" => query.OrderBy(p => p.Ten),
-            "newest" => query.OrderByDescending(p => p.NgayTao),
-            "rating" => query.OrderByDescending(p => p.DiemDanhGia).ThenByDescending(p => p.SoLuongDanhGia),
-            "best-seller" => query.OrderByDescending(p => p.LuotBan),
-            _ => query.OrderByDescending(p => p.IsHot).ThenByDescending(p => p.IsSale).ThenByDescending(p => p.NgayTao),
-        };
-
-        const int pageSize = 12;
-        if (page < 1) page = 1;
-        var total = await query.CountAsync();
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-
-        var vm = new ProductListViewModel
-        {
-            Filters = filters,
-            Products = new PagedList<SanPham> { Items = items, Page = page, PageSize = pageSize, TotalItems = total },
-            TotalAllProducts = await _db.SanPhams.CountAsync(p => p.IsActive && p.DeletedAt == null),
-            Categories = await _db.DanhMucs
-                .Where(d => d.IsActive)
-                .OrderBy(d => d.ThuTu)
-                .ThenBy(d => d.Ten)
-                .Select(d => new CatCount
-                {
-                    Slug = d.Slug,
-                    Ten = d.Ten,
-                    Icon = d.Icon,
-                    Count = d.SanPhams.Count(p => p.IsActive && p.DeletedAt == null)
-                }).ToListAsync(),
-        };
-
-        return View(vm);
     }
 
     [HttpGet("/products-2nd")]
@@ -176,71 +126,8 @@ public class ProductsController : Controller
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Catalog API through Gateway is unavailable. Products/SecondHandIndex is using the database fallback.");
-            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+            return CatalogUnavailable(exception, "Products/SecondHandIndex");
         }
-
-        await EnsureSecondHandProductsAsync();
-
-        var query = _db.SanPham2nds.Where(p => p.IsActive).AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var k = q.Trim();
-            query = query.Where(p => p.Ten.Contains(k)
-                || (p.MoTaNgan != null && p.MoTaNgan.Contains(k))
-                || (p.ThuongHieu != null && p.ThuongHieu.Contains(k)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(category) && category != "all")
-            query = query.Where(p => p.DanhMucSlug == category);
-        if (!string.IsNullOrWhiteSpace(brand) && brand != "all")
-            query = query.Where(p => p.ThuongHieu == brand);
-        if (price_min.HasValue) query = query.Where(p => p.GiaBan >= price_min.Value);
-        if (price_max.HasValue) query = query.Where(p => p.GiaBan <= price_max.Value);
-
-        query = filters.Sort switch
-        {
-            "price-asc" => query.OrderBy(p => p.GiaBan),
-            "price-desc" => query.OrderByDescending(p => p.GiaBan),
-            "name" => query.OrderBy(p => p.Ten),
-            "newest" => query.OrderByDescending(p => p.NgayTao),
-            "rating" => query.OrderByDescending(p => p.DiemDanhGia).ThenByDescending(p => p.SoLuongDanhGia),
-            _ => query.OrderByDescending(p => p.NgayTao),
-        };
-
-        const int pageSize = 12;
-        if (page < 1) page = 1;
-        var total = await query.CountAsync();
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var allActive = await _db.SanPham2nds.Where(p => p.IsActive).ToListAsync();
-
-        var vm = new SecondHandProductListViewModel
-        {
-            Filters = filters,
-            Products = new PagedList<SanPham2nd> { Items = items, Page = page, PageSize = pageSize, TotalItems = total },
-            TotalAllProducts = allActive.Count,
-            Categories = allActive
-                .GroupBy(p => new { p.DanhMucSlug, p.DanhMucTen })
-                .OrderBy(g => g.Key.DanhMucTen)
-                .Select(g => new CatCount
-                {
-                    Slug = g.Key.DanhMucSlug,
-                    Ten = g.Key.DanhMucTen,
-                    Icon = g.Key.DanhMucSlug switch
-                    {
-                        "keyboard2nd" => "fa-keyboard",
-                        "mice2nd" => "fa-computer-mouse",
-                        "mousepad2nd" => "fa-grip",
-                        _ => "fa-plug"
-                    },
-                    Count = g.Count()
-                }).ToList(),
-            Featured = allActive.OrderByDescending(p => p.NgayTao).Take(10).ToList()
-        };
-
-        return View("SecondHandIndex", vm);
     }
 
     [HttpGet("/products/{slug}")]
@@ -253,20 +140,15 @@ public class ProductsController : Controller
                 return NotFound();
 
             var product = apiProduct.ToModel();
-            var trackedProduct = await _db.SanPhams
-                .FirstOrDefaultAsync(item => item.Id == product.Id, cancellationToken);
-            if (trackedProduct is not null)
-            {
-                trackedProduct.LuotXem += 1;
-                product.LuotXem = trackedProduct.LuotXem;
-                await _db.SaveChangesAsync(cancellationToken);
-            }
+            // Lượt xem cộng ở CatalogService (1 câu UPDATE, xem cùng lúc không mất lượt).
+            product.LuotXem = await _storefront.AddViewAsync(product.Id, cancellationToken) ?? product.LuotXem;
 
             product.DanhGias = await _db.DanhGiaSanPhams
                 .AsNoTracking()
-                .Include(review => review.TaiKhoan)
                 .Where(review => review.SanPhamId == product.Id)
                 .ToListAsync(cancellationToken);
+            // Tên người đánh giá lấy từ UserService (database riêng); không phản hồi thì hiện "Khách hàng".
+            await UserLookup.FillAsync(HttpContext, product.DanhGias, review => review.TaiKhoanId, (review, user) => review.TaiKhoan = user);
 
             var relatedResponse = await _catalogApi.GetProductsAsync(new CatalogQuery
             {
@@ -306,48 +188,8 @@ public class ProductsController : Controller
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Catalog API through Gateway is unavailable. Products/Show is using the database fallback.");
-            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+            return CatalogUnavailable(exception, "Products/Show");
         }
-
-        var sp = await _db.SanPhams
-            .Include(p => p.HinhAnhs)
-            .Include(p => p.ThuongHieu)
-            .Include(p => p.DanhMuc)
-            .Include(p => p.BienThes)
-            .Include(p => p.ThongSos)
-            .Include(p => p.DanhGias).ThenInclude(d => d.TaiKhoan)
-            .FirstOrDefaultAsync(p => p.Slug == slug && p.IsActive && p.DeletedAt == null);
-        if (sp == null) return NotFound();
-
-        sp.LuotXem += 1;
-        await _db.SaveChangesAsync();
-
-        var related = await _db.SanPhams
-            .Include(p => p.HinhAnhs)
-            .Include(p => p.ThuongHieu)
-            .Include(p => p.DanhMuc)
-            .Where(p => p.IsActive && p.DeletedAt == null && p.Id != sp.Id && p.DanhMucId == sp.DanhMucId)
-            .OrderByDescending(p => p.IsHot)
-            .ThenByDescending(p => p.LuotBan)
-            .Take(8)
-            .ToListAsync();
-
-        var vm = new ProductDetailViewModel { Product = sp, Related = related };
-        if (User.Identity?.IsAuthenticated == true)
-        {
-            var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-            var wl = await _db.Wishlists.FirstOrDefaultAsync(w => w.TaiKhoanId == uid && w.SanPhamId == sp.Id);
-            vm.IsWishlisted = wl != null;
-            vm.WishlistId = wl?.Id ?? 0;
-            vm.MyReview = await _db.DanhGiaSanPhams.AsNoTracking()
-                .FirstOrDefaultAsync(d => d.TaiKhoanId == uid && d.SanPhamId == sp.Id);
-            vm.HasReviewed = vm.MyReview != null;
-            vm.HasPurchased = await HasPurchasedAsync(uid, sp.Id, CancellationToken.None);
-        }
-
-        return View(vm);
     }
 
     [HttpGet("/products-2nd/{slug}")]
@@ -362,15 +204,8 @@ public class ProductsController : Controller
                 return NotFound();
 
             var product = apiProduct.ToModel();
-            var trackedProduct = await _db.SanPham2nds
-                .FirstOrDefaultAsync(item => item.Id == product.Id, cancellationToken);
-            if (trackedProduct is not null)
-            {
-                trackedProduct.LuotXem += 1;
-                trackedProduct.NgayCapNhat = DateTime.Now;
-                product.LuotXem = trackedProduct.LuotXem;
-                await _db.SaveChangesAsync(cancellationToken);
-            }
+            // Chỉ tăng lượt xem, không đổi "ngày cập nhật" (danh sách sắp theo ngày cập nhật không bị đảo).
+            product.LuotXem = await _storefront.AddSecondHandViewAsync(product.Id, cancellationToken) ?? product.LuotXem;
 
             var relatedResponse = await _catalogApi.GetSecondHandProductsAsync(new CatalogQuery
             {
@@ -393,41 +228,44 @@ public class ProductsController : Controller
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Catalog API through Gateway is unavailable. Products/SecondHandShow is using the database fallback.");
-            Response.Headers["X-Catalog-Source"] = "DatabaseFallback";
+            return CatalogUnavailable(exception, "Products/SecondHandShow");
         }
-
-        await EnsureSecondHandProductsAsync();
-
-        var second = await _db.SanPham2nds.FirstOrDefaultAsync(p => p.Slug == slug && p.IsActive);
-        if (second == null) return NotFound();
-
-        second.LuotXem += 1;
-        second.NgayCapNhat = DateTime.Now;
-        await _db.SaveChangesAsync();
-
-        var related = await _db.SanPham2nds
-            .Where(p => p.IsActive && p.Id != second.Id && p.DanhMucSlug == second.DanhMucSlug)
-            .OrderByDescending(p => p.NgayTao)
-            .Take(8)
-            .ToListAsync();
-
-        return View("SecondHandShow", new SecondHandProductDetailViewModel { Product = second, Related = related });
     }
 
-    // Chỉ khách đã mua VÀ đã nhận hàng (trạng thái "đã giao") mới được đánh giá sản phẩm đó.
-    private async Task<bool> HasPurchasedAsync(long taiKhoanId, long sanPhamId, CancellationToken cancellationToken) =>
-        await _db.DonHangs.AnyAsync(d =>
-            d.TaiKhoanId == taiKhoanId && d.DeletedAt == null && d.TrangThaiDonHang == "da_giao" &&
-            d.ChiTiets.Any(c => c.SanPhamId == sanPhamId),
-            cancellationToken);
+    // Chỉ khách đã mua VÀ đã nhận hàng (trạng thái "đã giao") mới được đánh giá sản phẩm đó. Đơn hàng thuộc OrderService:
+    // hỏi qua API; OrderService không phản hồi thì coi như chưa xác nhận được (không cho đánh giá mới lúc đó).
+    private async Task<bool> HasPurchasedAsync(long taiKhoanId, long sanPhamId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _storefront.HasPurchasedAsync(taiKhoanId, sanPhamId, cancellationToken);
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "OrderService is unavailable; cannot check purchase of product {ProductId}.", sanPhamId);
+            return false;
+        }
+    }
+
+    // Sản phẩm theo slug qua CatalogService (null: không có hoặc ngừng bán). Ném lỗi nếu CatalogService không phản hồi.
+    private async Task<SanPham?> FindProductAsync(string slug, CancellationToken cancellationToken) =>
+        (await _catalogApi.GetProductAsync(slug, cancellationToken))?.ToModel();
 
     [HttpPost("/products/{slug}/reviews")]
     public async Task<IActionResult> ReviewStore(string slug, int so_sao, string? noi_dung)
     {
         if (User.Identity?.IsAuthenticated != true) return Redirect("/dang-nhap");
-        var sp = await _db.SanPhams.Include(p => p.HinhAnhs).FirstOrDefaultAsync(p => p.Slug == slug);
+        SanPham? sp;
+        try
+        {
+            sp = await FindProductAsync(slug, HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "CatalogService is unavailable; review for {Slug} was not saved.", slug);
+            TempData["ProductError"] = "Hệ thống sản phẩm tạm thời không phản hồi, vui lòng gửi đánh giá lại sau ít phút.";
+            return Redirect("/products/" + slug);
+        }
         if (sp == null) return NotFound();
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -445,14 +283,23 @@ public class ProductsController : Controller
             return Redirect("/products/" + slug);
         }
 
-        var soSao = (byte)Math.Clamp(so_sao, 1, 5);
+        // Giao diện chỉ gửi 1-5 sao; giá trị khác (form sửa tay) bị từ chối thay vì âm thầm đổi thành 1 hoặc 5.
+        if (so_sao is < 1 or > 5)
+        {
+            TempData["ProductError"] = "Vui lòng chọn từ 1 đến 5 sao.";
+            return Redirect("/products/" + slug);
+        }
+        var soSao = (byte)so_sao;
         if (existing != null)
         {
-            // Sửa lại đánh giá đã viết trước đó.
+            // Sửa lại đánh giá đã viết trước đó (chỉ đánh giá đang hiện mới nằm trong điểm tổng).
+            var oldStars = existing.SoSao;
+            var counted = existing.IsActive;
             existing.SoSao = soSao;
             existing.NoiDung = noi_dung;
             existing.NgayCapNhat = DateTime.Now;
             await _db.SaveChangesAsync();
+            if (counted) await ApplyReviewQuietlyAsync(sp, soSao, oldStars);
             TempData["ProductMsg"] = "Đã cập nhật đánh giá của bạn.";
         }
         else
@@ -468,6 +315,7 @@ public class ProductsController : Controller
                 NgayTao = DateTime.Now,
             });
             await _db.SaveChangesAsync();
+            await ApplyReviewQuietlyAsync(sp, soSao, null);
 
             _db.ThongBaos.Add(new ThongBao
             {
@@ -481,19 +329,37 @@ public class ProductsController : Controller
             TempData["ProductMsg"] = "Cảm ơn bạn đã đánh giá sản phẩm!";
         }
 
-        var all = await _db.DanhGiaSanPhams.Where(d => d.SanPhamId == sp.Id && d.IsActive).ToListAsync();
-        sp.SoLuongDanhGia = all.Count;
-        sp.DiemDanhGia = all.Count > 0 ? (decimal)all.Average(d => d.SoSao) : 0;
-        await _db.SaveChangesAsync();
-
         return Redirect("/products/" + slug);
+    }
+
+    // Điểm tổng trên sản phẩm (Shared/ReviewStats.cs) cộng dồn ở CatalogService, sau khi đánh giá đã lưu ở WebMvc.
+    // CatalogService không phản hồi đúng lúc đó: đánh giá vẫn lưu, điểm tổng chưa cộng và chỉ ghi log.
+    private async Task ApplyReviewQuietlyAsync(SanPham product, int newStars, int? oldStars)
+    {
+        try
+        {
+            if (!await _storefront.ApplyReviewAsync(product.Id, newStars, oldStars, CancellationToken.None))
+                _logger.LogWarning("CatalogService did not update the rating of product {ProductId}.", product.Id);
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, CancellationToken.None))
+        {
+            _logger.LogError(exception, "Review saved but CatalogService did not update the rating of product {ProductId}.", product.Id);
+        }
     }
 
     [HttpPost("/products/{slug}/wishlist")]
     public async Task<IActionResult> WishlistAdd(string slug)
     {
         if (User.Identity?.IsAuthenticated != true) return Redirect("/dang-nhap");
-        var sp = await _db.SanPhams.FirstOrDefaultAsync(p => p.Slug == slug);
+        SanPham? sp;
+        try
+        {
+            sp = await FindProductAsync(slug, HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (IsCatalogUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return CatalogUnavailable(exception, "Products/WishlistAdd");
+        }
         if (sp == null) return NotFound();
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         if (!await _db.Wishlists.AnyAsync(w => w.TaiKhoanId == uid && w.SanPhamId == sp.Id))
@@ -537,54 +403,10 @@ public class ProductsController : Controller
         || exception is JsonException
         || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
 
-    private async Task EnsureSecondHandProductsAsync()
+    private IActionResult CatalogUnavailable(Exception exception, string action)
     {
-        await _db.Database.ExecuteSqlRawAsync("""
-IF OBJECT_ID(N'[dbo].[san_pham_2nd]', N'U') IS NULL
-BEGIN
-    CREATE TABLE [dbo].[san_pham_2nd] (
-        [id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        [ten] NVARCHAR(255) NOT NULL,
-        [slug] NVARCHAR(255) NOT NULL UNIQUE,
-        [danh_muc_slug] NVARCHAR(80) NOT NULL,
-        [danh_muc_ten] NVARCHAR(120) NOT NULL,
-        [thuong_hieu] NVARCHAR(120) NULL,
-        [mo_ta_ngan] NVARCHAR(500) NULL,
-        [mo_ta_day_du] NVARCHAR(MAX) NULL,
-        [gia_ban] DECIMAL(18,2) NOT NULL,
-        [gia_goc] DECIMAL(18,2) NULL,
-        [so_luong_ton] INT NOT NULL DEFAULT 1,
-        [tinh_trang] NVARCHAR(120) NULL,
-        [tag] NVARCHAR(80) NULL,
-        [anh_chinh] NVARCHAR(500) NOT NULL,
-        [anh_phu] NVARCHAR(MAX) NULL,
-        [diem_danh_gia] DECIMAL(18,2) NOT NULL DEFAULT 5,
-        [so_luong_danh_gia] INT NOT NULL DEFAULT 0,
-        [luot_xem] INT NOT NULL DEFAULT 0,
-        [is_active] BIT NOT NULL DEFAULT 1,
-        [ngay_tao] DATETIME2 NULL,
-        [ngay_cap_nhat] DATETIME2 NULL
-    );
-END
-""");
-
-        if (await _db.SanPham2nds.AnyAsync()) return;
-
-        var now = DateTime.Now;
-        _db.SanPham2nds.AddRange(new[]
-        {
-            new SanPham2nd { Ten = "WLMouse Beast X Celadon 2ND", Slug = "beast-x-celadon-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "WLMouse", GiaBan = 2490000, GiaGoc = 3190000, SoLuongTon = 1, TinhTrang = "Like new 95%", Tag = "Like new", AnhChinh = "assets/images/products/2nd/mice2nd/beastxceladon/celadon1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/beastxceladon/celadon2.jpg|assets/images/products/2nd/mice2nd/beastxceladon/celadon3.jpg", MoTaNgan = "Chuột siêu nhẹ, ngoại hình đẹp, đã kiểm tra click và cảm biến.", MoTaDayDu = "Sản phẩm 2ND được kiểm tra ngoại hình, nút bấm, feet chuột và cảm biến trước khi đưa lên kệ. Phù hợp cho người muốn trải nghiệm gear cao cấp với chi phí mềm hơn hàng mới.", DiemDanhGia = 4.9m, SoLuongDanhGia = 12, NgayTao = now },
-            new SanPham2nd { Ten = "Arbiter Tenko Akitsu Medium 2ND", Slug = "akitsu-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Arbiter Studio", GiaBan = 2190000, GiaGoc = 3590000, SoLuongTon = 1, TinhTrang = "Fullbox", Tag = "Fullbox", AnhChinh = "assets/images/products/2nd/mice2nd/akitsu/ak1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/akitsu/ak2.jpg|assets/images/products/2nd/mice2nd/akitsu/ak3.jpg", MoTaNgan = "Bản 2ND còn hộp, vỏ carbon fiber composite chỉ khoảng 40g, size Medium, phù hợp FPS.", MoTaDayDu = "Chuột đã được test polling, click trái phải, side button và scroll. Ngoại hình theo tình trạng 2ND, ảnh thật tại shop.", DiemDanhGia = 4.8m, SoLuongDanhGia = 9, NgayTao = now.AddMinutes(-1) },
-            new SanPham2nd { Ten = "Fnatic x Lamzu Maya X 8K 2ND", Slug = "maya-x-fnatic-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Lamzu", GiaBan = 2090000, GiaGoc = 2690000, SoLuongTon = 1, TinhTrang = "Đã test", Tag = "Đã test", AnhChinh = "assets/images/products/2nd/mice2nd/mayaxfnatic/mxf1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/mayaxfnatic/mxf2.jpg|assets/images/products/2nd/mice2nd/mayaxfnatic/mxf3.jpg", MoTaNgan = "Maya X 8K phiên bản Fnatic màu cam, còn hộp, ảnh thật, hiệu năng ổn định.", MoTaDayDu = "Sản phẩm phù hợp game thủ cần chuột nhẹ, form thoải mái và mức giá dễ tiếp cận hơn hàng mới.", DiemDanhGia = 4.8m, SoLuongDanhGia = 7, NgayTao = now.AddMinutes(-2) },
-            new SanPham2nd { Ten = "Fnatic x Lamzu Thorn 4K Special Edition 2ND", Slug = "thorn-fnatic-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Lamzu", GiaBan = 1790000, GiaGoc = 2750000, SoLuongTon = 1, TinhTrang = "Đẹp", Tag = "Giá tốt", AnhChinh = "assets/images/products/2nd/mice2nd/thornfnatic/thorn1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/thornfnatic/thorn2.jpg|assets/images/products/2nd/mice2nd/thornfnatic/thorn3.jpg", MoTaNgan = "Chuột công thái học Thorn bản Fnatic 4K, form dễ cầm, giá tốt cho hàng 2ND.", MoTaDayDu = "Tình trạng đã qua sử dụng, shop đã kiểm tra ngoại hình và chức năng cơ bản.", DiemDanhGia = 4.7m, SoLuongDanhGia = 6, NgayTao = now.AddMinutes(-3) },
-            new SanPham2nd { Ten = "Razer Viper V4 Pro White Edition 2ND", Slug = "viper-v4-pro-white-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Razer", GiaBan = 2690000, GiaGoc = 3690000, SoLuongTon = 1, TinhTrang = "Hot", Tag = "Hot", AnhChinh = "assets/images/products/2nd/mice2nd/vv3p/vv3p1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/vv3p/vv3p2.jpg|assets/images/products/2nd/mice2nd/vv3p/vv3p3.jpg", MoTaNgan = "Viper V4 Pro bản White Edition hàng 2ND, polling 8.000Hz, phù hợp FPS thi đấu.", MoTaDayDu = "Ảnh thật sản phẩm, đã test click, scroll, feet và kết nối.", DiemDanhGia = 4.9m, SoLuongDanhGia = 14, NgayTao = now.AddMinutes(-4) },
-            new SanPham2nd { Ten = "Waizowl 2ND", Slug = "waizowl-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Waizowl", GiaBan = 1650000, GiaGoc = 2190000, SoLuongTon = 1, TinhTrang = "Đẹp", Tag = "Đẹp", AnhChinh = "assets/images/products/2nd/mice2nd/waizowl/wo1.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/waizowl/wo2.jpg|assets/images/products/2nd/mice2nd/waizowl/wo3.jpg", MoTaNgan = "Chuột 2ND form dễ làm quen, giá mềm.", MoTaDayDu = "Hàng 2ND được chọn lọc, tình trạng thực tế thể hiện trong ảnh sản phẩm.", DiemDanhGia = 4.6m, SoLuongDanhGia = 5, NgayTao = now.AddMinutes(-5) },
-            new SanPham2nd { Ten = "Pulsar TenZ 2ND", Slug = "pulsar-tenz-2nd", DanhMucSlug = "mice2nd", DanhMucTen = "Chuột gaming 2ND", ThuongHieu = "Pulsar", GiaBan = 3290000, GiaGoc = 3740000, SoLuongTon = 1, TinhTrang = "Collector", Tag = "Collector", AnhChinh = "assets/images/products/2nd/mice2nd/tenz/tenz2.jpg", AnhPhu = "assets/images/products/2nd/mice2nd/tenz/tenz 1.jpg|assets/images/products/2nd/mice2nd/tenz/tenz 3.jpg", MoTaNgan = "Chuột chữ ký tuyển thủ TenZ của Pulsar bản 2ND, còn hộp, dành cho người thích gear sưu tầm.", MoTaDayDu = "Sản phẩm số lượng ít, ảnh thật từ kho 2ND.", DiemDanhGia = 4.8m, SoLuongDanhGia = 8, NgayTao = now.AddMinutes(-6) },
-            new SanPham2nd { Ten = "ATK RS7 Air 2ND", Slug = "rs7-air-2nd", DanhMucSlug = "keyboard2nd", DanhMucTen = "Bàn phím 2ND", ThuongHieu = "ATK", GiaBan = 1890000, GiaGoc = 2490000, SoLuongTon = 1, TinhTrang = "Layout gọn", Tag = "Layout gọn", AnhChinh = "assets/images/products/2nd/keyboard2nd/rs7air/rs1.jpg", MoTaNgan = "Bàn phím Hall Effect 75% ATK RS7 Air bản 2ND, polling 8KHz, còn hộp.", MoTaDayDu = "Đã kiểm tra phím, case và kết nối trước khi đưa lên kệ.", DiemDanhGia = 4.7m, SoLuongDanhGia = 4, NgayTao = now.AddMinutes(-7) },
-            new SanPham2nd { Ten = "Yuki Aim Oni 2.0 Mousepad 2ND", Slug = "yuki-aim-oni-2nd", DanhMucSlug = "mousepad2nd", DanhMucTen = "Lót chuột 2ND", ThuongHieu = "Yuki Aim", GiaBan = 690000, GiaGoc = 1320000, SoLuongTon = 1, TinhTrang = "Sưu tầm", Tag = "Sưu tầm", AnhChinh = "assets/images/products/2nd/mousepad2nd/oni/o1.jpg", MoTaNgan = "Lót chuột control Yuki Aim Oni 2.0 bản 2ND, phù hợp người muốn sưu tầm pad Yuki Aim với giá dễ chịu.", MoTaDayDu = "Ảnh thật sản phẩm, phù hợp người muốn sưu tầm pad Yuki Aim với giá dễ chịu.", DiemDanhGia = 4.8m, SoLuongDanhGia = 3, NgayTao = now.AddMinutes(-8) },
-            new SanPham2nd { Ten = "ESPTiger Ya Sheng Mousepad 2ND", Slug = "yasheng-mousepad-2nd", DanhMucSlug = "mousepad2nd", DanhMucTen = "Lót chuột 2ND", ThuongHieu = "ESPTiger", GiaBan = 590000, GiaGoc = 842000, SoLuongTon = 1, TinhTrang = "Giá mềm", Tag = "Giá mềm", AnhChinh = "assets/images/products/2nd/mousepad2nd/yasheng/ys1.jpg", MoTaNgan = "Lót chuột speed ESPTiger Ya Sheng bản 2ND, giá mềm, ảnh thật tại kho.", MoTaDayDu = "Sản phẩm đã qua sử dụng, được vệ sinh và kiểm tra bề mặt trước khi đăng bán.", DiemDanhGia = 4.6m, SoLuongDanhGia = 2, NgayTao = now.AddMinutes(-9) },
-        });
-
-        await _db.SaveChangesAsync();
+        _logger.LogWarning(exception, "Catalog API through Gateway is unavailable ({Action}).", action);
+        Response.Headers["X-Catalog-Source"] = "Unavailable";
+        return StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 }

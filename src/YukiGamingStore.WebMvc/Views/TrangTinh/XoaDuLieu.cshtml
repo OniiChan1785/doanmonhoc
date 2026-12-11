@@ -1,0 +1,44 @@
+@* Trang chính sách (TrangTinhController). Nội dung mô tả đúng cách website đang hoạt động; khi có thông tin
+   doanh nghiệp (tên, mã số thuế, địa chỉ, số điện thoại) thì bổ sung vào đây. *@
+@{ ViewData["Title"] = "Hướng Dẫn Xóa Dữ Liệu - YUKI Gaming Store"; }
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Hướng Dẫn Xóa Dữ Liệu</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 py-5">
+    <header class="mb-4" data-aos="fade-up">
+        <h1 class="fw-bold"><i class="fa-solid fa-user-xmark txt-red me-2"></i>Hướng Dẫn Xóa Dữ Liệu</h1>
+        <p class="text-secondary">Cách yêu cầu xóa tài khoản và dữ liệu cá nhân, kể cả khi bạn đăng nhập bằng Google hoặc Facebook.</p>
+    </header>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-paper-plane"></i> Gửi Yêu Cầu</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Bước 1 — Vào trang <a href="/lien-he">Liên hệ</a>, chọn chủ đề <strong>"Yêu cầu xóa dữ liệu cá nhân"</strong>.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bước 2 — Nhập <strong>đúng email của tài khoản</strong> cần xóa và ghi rõ bạn muốn xóa tài khoản.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bước 3 — Quản trị viên xác minh và trả lời qua email đó khi đã xử lý xong.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-trash-can"></i> Dữ Liệu Được Xóa</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Tài khoản bị khóa và đánh dấu đã xóa: không còn đăng nhập được bằng email và mật khẩu, không còn hiện trong danh sách khách hàng.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Nếu sau này bạn đăng nhập lại bằng Google/Facebook với cùng email, hệ thống sẽ tạo một tài khoản mới, trống.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Thông tin trên các đơn hàng đã đặt được giữ lại để đối chiếu bảo hành và hoàn trả.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-plug-circle-xmark"></i> Gỡ Quyền Ứng Dụng</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Google: vào myaccount.google.com → Bảo mật → Ứng dụng và dịch vụ bên thứ ba → chọn YukiGamingStore → Xóa quyền truy cập.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Facebook: Cài đặt → Ứng dụng và trang web → chọn YukiGamingStore → Gỡ.</p></div>
+        </div>
+    </section>
+    <p class="text-secondary small">Cập nhật lần cuối: 06/12/2026. Mọi thắc mắc vui lòng gửi qua trang <a href="/lien-he">Liên hệ</a>.</p>
+</main>

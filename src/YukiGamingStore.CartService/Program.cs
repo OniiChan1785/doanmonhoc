@@ -14,6 +14,8 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<CartDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("CartDatabase")));
 builder.Services.AddScoped<ICartService, CartService>();
+builder.Services.AddScoped<ICartStoreService, CartStoreService>();
+builder.Services.AddScoped<ICouponService, CouponService>();
 
 builder.Services.AddHttpClient<ICatalogClient, CatalogClient>((services, client) =>
 {

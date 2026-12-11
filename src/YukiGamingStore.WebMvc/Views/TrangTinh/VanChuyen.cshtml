@@ -1,0 +1,42 @@
+@* Trang chính sách (TrangTinhController). Nội dung mô tả đúng cách website đang hoạt động; khi có thông tin
+   doanh nghiệp (tên, mã số thuế, địa chỉ, số điện thoại) thì bổ sung vào đây. *@
+@{ ViewData["Title"] = "Chính Sách Vận Chuyển - YUKI Gaming Store"; }
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Chính Sách Vận Chuyển</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 py-5">
+    <header class="mb-4" data-aos="fade-up">
+        <h1 class="fw-bold"><i class="fa-solid fa-truck-fast txt-red me-2"></i>Chính Sách Vận Chuyển</h1>
+        <p class="text-secondary">Phí và thời gian giao hàng áp dụng khi đặt hàng trên website.</p>
+    </header>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-truck"></i> Hình Thức Giao Hàng</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Giao hàng tiêu chuẩn</strong> — 2 - 4 ngày. Miễn phí cho đơn có tạm tính từ @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.FreeShippingThreshold); đơn nhỏ hơn phí @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.StandardShippingFeeAmount).</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Giao hàng hỏa tốc</strong> — trong 2 giờ, áp dụng nội thành, phí @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.ExpressShippingFee). Chọn ở bước thanh toán.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-location-dot"></i> Địa Chỉ Giao Hàng</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Địa chỉ dùng đơn vị hành chính 2 cấp mới (Tỉnh/Thành phố → Phường/Xã, từ 01/07/2025).</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Vui lòng ghi rõ số nhà, tên đường và số điện thoại người nhận để giao đúng.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-magnifying-glass-location"></i> Theo Dõi Đơn</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Trạng thái đơn (Chờ xác nhận → Đang chuẩn bị → Đang giao → Đã giao) hiện trong <a href="/don-hang">Đơn hàng của tôi</a>, và được gửi qua email khi có thay đổi.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Đơn chuyển khoản chỉ được giao sau khi đã thanh toán.</p></div>
+        </div>
+    </section>
+    <p class="text-secondary small">Cập nhật lần cuối: 06/12/2026. Mọi thắc mắc vui lòng gửi qua trang <a href="/lien-he">Liên hệ</a>.</p>
+</main>

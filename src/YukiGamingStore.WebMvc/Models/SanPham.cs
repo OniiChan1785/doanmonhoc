@@ -16,6 +16,10 @@ public class SanPham
     public string? MoTaDayDu { get; set; }
     public decimal GiaBan { get; set; }
     public decimal? GiaGoc { get; set; }
+    // Khoảng giá theo màu do CatalogService tính sẵn, chỉ để hiện "Từ X" trên thẻ sản phẩm; không có cột trong DB.
+    // Để trống thì ViewHelpers.PriceRange tự tính từ BienThes.
+    [NotMapped] public decimal? GiaTu { get; set; }
+    [NotMapped] public decimal? GiaDen { get; set; }
     public int SoLuongTon { get; set; }
     public int LuotXem { get; set; }
     public int LuotBan { get; set; }

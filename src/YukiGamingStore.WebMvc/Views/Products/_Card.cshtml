@@ -1,8 +1,9 @@
 @model SanPham
 @{
     var discount = Model.DiscountPercent();
+    var priceRange = Model.PriceRange();
 }
-<a href="/products/@Model.Slug" class="p-card store-link-card" data-cat="@(Model.DanhMuc?.Slug)" data-price="@((long)Model.GiaBan)" data-name="@Model.Ten">
+<a href="/products/@Model.Slug" class="p-card store-link-card" data-cat="@(Model.DanhMuc?.Slug)" data-price="@((long)priceRange.Low)" data-name="@Model.Ten">
     @if (discount != null)
     {
         <span class="p-card__tag p-card__tag--sale">-@discount%</span>
@@ -13,7 +14,9 @@
     }
     <div class="p-card__media">
         <img src="@Model.MainImagePath()" alt="@Model.Ten">
-        <span class="p-card__quick"><i class="fa-solid fa-eye"></i> Chi tiết</span>
+        @* Cả thẻ là link sang trang chi tiết (chọn màu/phiên bản ở đó), nên nhãn này chỉ để gợi ý, không phải nút
+           "Chọn nhanh" thêm giỏ như trang chủ (nút đó là <button data-product-id>, script giỏ hàng chỉ bắt selector này). *@
+        <span class="p-card__quick p-card__quick--detail" title="Xem chi tiết sản phẩm" aria-hidden="true"><i class="fa-solid fa-eye"></i> Xem chi tiết</span>
     </div>
     <div class="p-card__body">
         <span class="p-card__brand">@(Model.ThuongHieu?.Ten ?? "SKT")</span>
@@ -24,7 +27,7 @@
         </span>
         <div class="p-card__bottom">
             <div class="p-card__prices">
-                <span class="p-card__price">@Model.FormattedPrice()</span>
+                <span class="p-card__price">@Model.CardPrice()</span>
                 @if (Model.FormattedOldPrice() != null)
                 {
                     <del class="p-card__old">@Model.FormattedOldPrice()</del>

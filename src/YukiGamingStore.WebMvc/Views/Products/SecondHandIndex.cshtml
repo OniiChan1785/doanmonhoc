@@ -146,7 +146,7 @@
                             }
                             <div class="p-card__img">
                                 <img src="@p.MainImagePath()" alt="@p.Ten">
-                                <span class="p-card__quick"><i class="fa-solid fa-eye"></i> Chi tiết</span>
+                                <span class="p-card__quick p-card__quick--detail" title="Xem chi tiết sản phẩm" aria-hidden="true"><i class="fa-solid fa-eye"></i> Xem chi tiết</span>
                             </div>
                             <div class="p-card__body">
                                 <span class="p-card__brand">@(p.ThuongHieu ?? "YUKI 2ND")</span>
@@ -208,5 +208,5 @@
 }
 
 @section Scripts {
-    <script>AOS.init({ duration: 700, once: true });</script>
+    <script>if (typeof AOS !== 'undefined') AOS.init({ duration: 700, once: true });</script>
 }

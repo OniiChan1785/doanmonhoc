@@ -1,0 +1,74 @@
+@* Trang chính sách (TrangTinhController). Nội dung mô tả đúng cách website đang hoạt động; khi có thông tin
+   doanh nghiệp (tên, mã số thuế, địa chỉ, số điện thoại) thì bổ sung vào đây. *@
+@{ ViewData["Title"] = "Chính Sách Bảo Mật - YUKI Gaming Store"; }
+
+<nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
+    <ol class="breadcrumb-bar__list">
+        <li><a href="/"><i class="fa-solid fa-house"></i> Trang chủ</a></li>
+        <li class="breadcrumb-bar__active">Chính Sách Bảo Mật</li>
+    </ol>
+</nav>
+
+<main class="container-fluid px-4 px-xl-5 py-5">
+    <header class="mb-4" data-aos="fade-up">
+        <h1 class="fw-bold"><i class="fa-solid fa-user-shield txt-red me-2"></i>Chính Sách Bảo Mật</h1>
+        <p class="text-secondary">Trang này giải thích YUKI Gaming Store thu thập những thông tin nào, dùng để làm gì và bạn có những quyền gì với dữ liệu của mình.</p>
+    </header>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-database"></i> Thông Tin Chúng Tôi Thu Thập</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Tài khoản:</strong> họ tên, email, mật khẩu (chỉ lưu dạng đã mã hóa một chiều, không ai đọc được mật khẩu gốc), số điện thoại, ngày sinh, giới tính và ảnh đại diện nếu bạn tự điền.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Đăng nhập bằng Google/Facebook:</strong> chỉ nhận tên, email và ảnh đại diện từ tài khoản đó. Website không nhận và không lưu mật khẩu Google/Facebook của bạn.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Mua hàng:</strong> tên người nhận, số điện thoại, email, địa chỉ giao hàng, sản phẩm đã đặt, giỏ hàng, danh sách yêu thích và đánh giá bạn viết.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Liên hệ và chatbot:</strong> nội dung bạn gửi qua trang Liên hệ, câu hỏi bạn gõ vào khung chat tư vấn.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Thanh toán:</strong> website không thu thập số thẻ hay thông tin tài khoản ngân hàng của bạn. Với chuyển khoản VietQR, website chỉ nhận mã giao dịch và số tiền để xác nhận đơn.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-bullseye"></i> Mục Đích Sử Dụng</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Tạo và quản lý tài khoản, xử lý đơn hàng, giao hàng, bảo hành và hoàn trả.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Gửi email cần thiết: mã OTP đặt lại mật khẩu, thông báo đơn hàng, trả lời yêu cầu liên hệ.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bảo vệ tài khoản: phát hiện đăng nhập sai nhiều lần và tạm khóa để chống dò mật khẩu.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-share-nodes"></i> Chia Sẻ Với Bên Thứ Ba</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Chúng tôi <strong>không bán</strong> dữ liệu cá nhân của bạn.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Website chạy trên máy chủ Microsoft Azure (khu vực Nhật Bản); dữ liệu được lưu tại đó.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Email được gửi qua dịch vụ Gmail của Google.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Khung chat tư vấn gửi câu hỏi của bạn và danh sách sản phẩm tới Google Gemini để soạn câu trả lời; không gửi kèm thông tin tài khoản.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Danh sách tỉnh thành ở trang thanh toán do trình duyệt tải từ provinces.open-api.vn; không gửi thông tin cá nhân.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-cookie-bite"></i> Cookie Và Lưu Trữ Trên Trình Duyệt</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Cookie đăng nhập, cookie phiên (lưu giỏ hàng) và cookie chống giả mạo yêu cầu. Đây là cookie cần thiết để website hoạt động.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bộ nhớ trình duyệt chỉ lưu lựa chọn giao diện sáng/tối.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Website không dùng cookie quảng cáo hay theo dõi.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-lock"></i> Bảo Vệ Dữ Liệu</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Kết nối được mã hóa bằng HTTPS; mật khẩu được mã hóa một chiều; trang quản trị chỉ dành cho tài khoản quản trị.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Không có hệ thống nào an toàn tuyệt đối. Nếu phát hiện sự cố liên quan tới dữ liệu của bạn, chúng tôi sẽ thông báo qua email.</p></div>
+        </div>
+    </section>
+
+    <section class="review-section mb-4" data-aos="fade-up">
+        <h3 class="review-section__title"><i class="fa-solid fa-user-check"></i> Quyền Của Bạn</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0">Xem và sửa thông tin cá nhân, đổi mật khẩu, quản lý sổ địa chỉ trong trang <a href="/nguoi-dung">Tài khoản</a>.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Yêu cầu xóa tài khoản và dữ liệu cá nhân: xem hướng dẫn ở trang <a href="/xoa-du-lieu">Xóa dữ liệu</a>.</p></div>
+        </div>
+    </section>
+    <p class="text-secondary small">Cập nhật lần cuối: 06/12/2026. Mọi thắc mắc vui lòng gửi qua trang <a href="/lien-he">Liên hệ</a>.</p>
+</main>

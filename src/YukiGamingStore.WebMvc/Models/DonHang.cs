@@ -8,6 +8,8 @@ namespace YukiGamingStore.Models;
 public class DonHang
 {
     public long Id { get; set; }
+    // Khớp db/22_don_hang_ma_unique.sql: nvarchar(50) + unique index.
+    [MaxLength(50)]
     public string MaDonHang { get; set; } = "";
     public long? TaiKhoanId { get; set; }
     public long? MaGiamGiaId { get; set; }
@@ -22,16 +24,20 @@ public class DonHang
     public decimal PhiShip { get; set; }
     public decimal GiamGia { get; set; }
     public decimal TongTien { get; set; }
-    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|momo|vnpay
+    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|qr (momo, vnpay: đơn cũ)
     public string TrangThaiThanhToan { get; set; } = "chua_thanh_toan";
     public string TrangThaiDonHang { get; set; } = "cho_xac_nhan";
     public string? GhiChu { get; set; }
+    // Hãng vận chuyển + mã vận đơn (db/23_don_hang_van_don.sql), admin/nhân viên nhập khi giao hàng.
+    public string? DonViVanChuyen { get; set; }
+    public string? MaVanDon { get; set; }
     public DateTime? DeletedAt { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
-    public TaiKhoan? TaiKhoan { get; set; }
-    public MaGiamGia? MaGiamGia { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
     public ICollection<ChiTietDonHang> ChiTiets { get; set; } = new List<ChiTietDonHang>();
-    public ThanhToan? ThanhToan { get; set; }
+    // Bản ghi giao dịch nằm ở database riêng của PaymentService, không phải bảng của YukiDbContext:
+    // trang admin tự lấy qua API (IPaymentApiClient) rồi gán vào đây để hiển thị.
+    [NotMapped] public ThanhToan? ThanhToan { get; set; }
 }

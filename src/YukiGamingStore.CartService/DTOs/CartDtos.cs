@@ -51,7 +51,19 @@ public sealed record CartStateDto(
     string? CouponCode,
     decimal CouponDiscount);
 
+// Notices: các thay đổi khi đồng bộ giỏ với catalog (giá đổi, hết hàng, ngừng bán...) để WebMvc báo cho khách.
 public sealed record CartOperationResult(
     bool Success,
     string? Message,
-    CartStateDto? Data);
+    CartStateDto? Data,
+    IReadOnlyList<string>? Notices = null);
+
+// Giỏ lưu ở CartService (api/cart/store/{cartKey}/...): WebMvc chỉ gửi thao tác, không gửi cả giỏ.
+public sealed record StoredAddItemRequest(long ProductId, int Quantity = 1, string? Color = null);
+
+public sealed record StoredQuantityRequest(int Quantity = 1);
+
+public sealed record StoredCouponRequest(string? Code);
+
+// Gộp giỏ khách (FromKey = g-...) vào giỏ tài khoản khi khách đăng nhập.
+public sealed record MergeCartRequest(string FromKey);

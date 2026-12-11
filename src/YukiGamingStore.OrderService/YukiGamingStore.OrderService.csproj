@@ -14,6 +14,9 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\InternalApiKey.cs" Link="Shared\InternalApiKey.cs" />
+    <Compile Include="..\Shared\ColorStockRules.cs" Link="Shared\ColorStockRules.cs" />
+    <Compile Include="..\Shared\PaymentMethods.cs" Link="Shared\PaymentMethods.cs" />
+    <Compile Include="..\Shared\ShippingRules.cs" Link="Shared\ShippingRules.cs" />
   </ItemGroup>
 
 </Project>

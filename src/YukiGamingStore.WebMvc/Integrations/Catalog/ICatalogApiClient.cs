@@ -21,4 +21,6 @@ public interface ICatalogApiClient
         CancellationToken cancellationToken);
 
     Task<IReadOnlyList<CategoryApiItem>> GetCategoriesAsync(CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<BrandApiItem>> GetBrandsAsync(CancellationToken cancellationToken);
 }

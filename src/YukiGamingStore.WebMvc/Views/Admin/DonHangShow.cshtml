@@ -4,10 +4,15 @@
     ViewData["Title"] = "Đơn hàng " + Model.MaDonHang;
 }
 <h1 class="admin-page-title">Đơn hàng @Model.MaDonHang</h1>
-<p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @Model.DiaChiGiaoHang</p>
+<p class="admin-page-sub">@Model.TenNguoiNhan - @Model.SdtNguoiNhan - @FullAddress(Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh)</p>
+<p class="mb-3"><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/don-hang/@Model.Id/hoa-don" target="_blank" rel="noopener"><i class="fa-solid fa-file-pdf"></i> In hóa đơn (PDF)</a></p>
 @if (TempData["AdminError"] != null)
 {
     <div class="alert alert-danger">@TempData["AdminError"]</div>
+}
+@if (TempData["AdminMsg"] != null)
+{
+    <div class="alert alert-success">@TempData["AdminMsg"]</div>
 }
 <div class="admin-grid-2">
     <section class="admin-table-wrap">
@@ -21,18 +26,72 @@
     </section>
     <section class="admin-panel">
         <h2 class="admin-panel__title mb-3">Cập nhật trạng thái</h2>
-        <form method="post" action="/admin/don-hang/@Model.Id/trang-thai">
-            <div class="admin-field"><label class="admin-field__label">Trạng thái</label><select class="admin-field__select" name="trangThai">
-                <option value="cho_xac_nhan" selected="@(Model.TrangThaiDonHang == "cho_xac_nhan")">Chờ xác nhận</option>
-                <option value="dang_chuan_bi" selected="@(Model.TrangThaiDonHang == "dang_chuan_bi")">Đang chuẩn bị</option>
-                <option value="dang_giao" selected="@(Model.TrangThaiDonHang == "dang_giao")">Đang giao</option>
-                <option value="da_giao" selected="@(Model.TrangThaiDonHang == "da_giao")">Đã giao</option>
-                <option value="da_huy" selected="@(Model.TrangThaiDonHang == "da_huy")">Đã hủy</option>
-                <option value="da_hoan_tien" selected="@(Model.TrangThaiDonHang == "da_hoan_tien")">Đã hoàn tiền</option>
-            </select></div>
-            <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
-        </form>
+        @{ var nextStatuses = YukiGamingStore.Helpers.OrderStock.NextStatuses(Model); }
+        @if (YukiGamingStore.Helpers.OrderStock.AwaitingOnlinePayment(Model) && Model.TrangThaiDonHang is "cho_xac_nhan" or "dang_chuan_bi")
+        {
+            <p class="alert alert-warning py-2 small"><i class="fa-solid fa-hourglass-half me-1"></i>Đơn thanh toán online, khách chưa thanh toán: chỉ có thể chuẩn bị hoặc hủy, chưa thể giao.</p>
+        }
+        @if (nextStatuses.Count == 0)
+        {
+            @* Đã hủy / đã hoàn tiền là trạng thái cuối (xem OrderStock.NextStatuses) *@
+            <p class="mb-0">Trạng thái hiện tại: <strong>@ViewHelpers.StatusText(Model.TrangThaiDonHang)</strong>. Đơn đã kết thúc, không thể đổi trạng thái.</p>
+        }
+        else
+        {
+            <form method="post" action="/admin/don-hang/@Model.Id/trang-thai">
+                <div class="admin-field"><label class="admin-field__label">Trạng thái</label><select class="admin-field__select" name="trangThai">
+                    <option value="@Model.TrangThaiDonHang" selected>@ViewHelpers.StatusText(Model.TrangThaiDonHang) (hiện tại)</option>
+                    @foreach (var s in nextStatuses)
+                    {
+                        <option value="@s">@ViewHelpers.StatusText(s)</option>
+                    }
+                </select></div>
+                <button class="admin-btn admin-btn--primary">Lưu trạng thái</button>
+            </form>
+        }
         <div class="mt-4"><div>Tạm tính: <strong>@Vnd(Model.TamTinh)</strong></div><div>Giảm giá: <strong>@Vnd(Model.GiamGia)</strong></div><div>Tổng tiền: <strong class="admin-table__price">@Vnd(Model.TongTien)</strong></div></div>
+
+        @* Vận chuyển: hãng + mã vận đơn (AdminController.UpdateVanDon) *@
+        <h2 class="admin-panel__title mt-4 mb-2">Vận chuyển</h2>
+        @if (Model.TrangThaiDonHang is "da_huy" or "da_hoan_tien")
+        {
+            <div>Hãng: <strong>@(Model.DonViVanChuyen ?? "—")</strong> · Mã vận đơn: <strong>@(Model.MaVanDon ?? "—")</strong></div>
+        }
+        else
+        {
+            <form method="post" action="/admin/don-hang/@Model.Id/van-don">
+                <div class="admin-field"><label class="admin-field__label">Hãng vận chuyển</label>
+                    <select class="admin-field__select" name="donViVanChuyen" required>
+                        <option value="">-- Chọn hãng --</option>
+                        @foreach (var c in YukiGamingStore.Helpers.OrderStock.Carriers)
+                        {
+                            <option value="@c" selected="@(Model.DonViVanChuyen == c)">@c</option>
+                        }
+                    </select></div>
+                <div class="admin-field"><label class="admin-field__label">Mã vận đơn (bỏ trống nếu shop tự giao)</label>
+                    <input class="admin-field__input" name="maVanDon" value="@Model.MaVanDon" maxlength="50" pattern="[A-Za-z0-9_\-]*" title="Chữ, số, dấu - hoặc _" /></div>
+                <button class="admin-btn admin-btn--ghost">Lưu vận chuyển</button>
+            </form>
+        }
+
+        @* Thanh toán: trạng thái trên đơn (don_hangs) + bản ghi giao dịch (thanh_toans) *@
+        <h2 class="admin-panel__title mt-4 mb-2">Thanh toán</h2>
+        <div>Phương thức: <strong>@PaymentMethodText(Model.PhuongThucThanhToan)</strong></div>
+        <div>Trạng thái: <span class="admin-badge @PaymentBadgeCss(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan)">@PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan).Text</span></div>
+        @if (Model.ThanhToan != null)
+        {
+            <div>Giao dịch: <strong>@PaymentRecordText(Model.ThanhToan.TrangThai)</strong> · @Vnd(Model.ThanhToan.SoTien)</div>
+            <div>Mã giao dịch: <strong>@(Model.ThanhToan.MaGiaoDich ?? "—")</strong></div>
+            <div>Thời điểm thanh toán: <strong>@(Model.ThanhToan.ThoiGianThanhToan?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div>
+        }
+        else if (ViewBag.PaymentUnavailable == true)
+        {
+            <div class="admin-table__muted">Chưa xem được bản ghi giao dịch: dịch vụ thanh toán (PaymentService) đang không phản hồi.</div>
+        }
+        else
+        {
+            <div class="admin-table__muted">Chưa có bản ghi giao dịch.</div>
+        }
     </section>
 </div>
 

@@ -6,7 +6,8 @@
     long giamGia = ViewBag.GiamGia;
     long tongTien = ViewBag.TongTien;
     string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
-    double progress = Math.Min(100, (double)tamTinh / 500000 * 100);
+    long freeShip = YukiGamingStore.Helpers.CartHelper.FreeShippingThreshold;
+    double progress = Math.Min(100, (double)tamTinh / freeShip * 100);
 }
 
 <nav class="breadcrumb-bar container-fluid px-4 px-xl-5">
@@ -23,17 +24,27 @@
             <i class="fa-solid fa-triangle-exclamation me-1"></i>@ViewBag.CouponNotice
         </div>
     }
+    @* Giỏ vừa được đồng bộ với giá/tồn kho hiện tại (Helpers/CartSync.cs): báo khách những gì đã thay đổi *@
+    @if (ViewBag.CartNotices is List<string> cartNotices && cartNotices.Count > 0)
+    {
+        <div class="alert alert-warning my-3 py-2 small" role="status">
+            <i class="fa-solid fa-circle-info me-1"></i>Giỏ hàng đã được cập nhật theo thông tin sản phẩm mới nhất:
+            <ul class="mb-0 mt-1 ps-4">
+                @foreach (var notice in cartNotices) { <li>@notice</li> }
+            </ul>
+        </div>
+    }
     <section class="cart-page__hero" data-aos="fade-up">
-        <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Checkout Lab</span>
+        <span class="cart-page__eyebrow"><i class="fa-solid fa-cart-shopping"></i> YUKI Gaming Checkout</span>
         <h1 class="cart-page__title">Giỏ hàng</h1>
         <p class="cart-page__subtitle" id="cartPageProgressNote">
-            @if (tamTinh >= 500000)
+            @if (tamTinh >= freeShip)
             {
                 <text>Bạn được giao hàng miễn phí!</text>
             }
             else
             {
-                <text>Mua thêm @F(500000 - tamTinh)đ để được miễn phí ship</text>
+                <text>Mua thêm @F(freeShip - tamTinh)đ để được miễn phí ship</text>
             }
         </p>
         <div class="cart-page__progress">
@@ -72,7 +83,7 @@
                 </article>
             }
 
-            <div class="cart-page__empty" id="cartPageEmpty" @(Model.Count > 0 ? "style=display:none" : "")>
+            <div class="cart-page__empty @(Model.Count == 0 ? "is-show" : "")" id="cartPageEmpty">
                 <i class="fa-solid fa-box-open"></i>
                 <strong>Giỏ hàng đang trống</strong>
                 <span>Quay lại cửa hàng và chọn vũ khí mới cho setup của bạn.</span>
@@ -96,8 +107,8 @@
                     }
                 </strong>
             </div>
-            <div class="cart-page__summary-row"><span>Ưu đãi</span><strong class="txt-red" id="cartPageDiscount">-@F(giamGia)đ</strong></div>
-            <div class="cart-page__total-row"><span>Tổng</span><strong id="cartPageTotal">@F(tongTien) VND</strong></div>
+            <div class="cart-page__summary-row"><span>Ưu đãi</span><strong class="txt-red" id="cartPageDiscount">@(giamGia > 0 ? "-" : "")@F(giamGia)đ</strong></div>
+            <div class="cart-page__total-row"><span>Tổng</span><strong id="cartPageTotal">@F(tongTien)đ</strong></div>
             <p class="cart-page__tax">Đã bao gồm thuế. Phí ship sẽ được tính khi thanh toán nếu đơn không đạt mốc miễn phí.</p>
 
             <label class="cart-page__label" for="cartNote">Ghi chú đơn hàng</label>
@@ -133,9 +144,20 @@ document.addEventListener('DOMContentLoaded', function () {
     function formatVnd(n) { return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
     function updateTotals(tong) {
         document.getElementById('cartPageSubtotal').textContent = formatVnd(tong.tam_tinh) + 'đ';
-        document.getElementById('cartPageDiscount').textContent = '-' + formatVnd(tong.giam_gia) + 'đ';
-        document.getElementById('cartPageTotal').textContent = formatVnd(tong.tong_tien) + ' VND';
+        document.getElementById('cartPageDiscount').textContent = (tong.giam_gia > 0 ? '-' : '') + formatVnd(tong.giam_gia) + 'đ';
+        document.getElementById('cartPageTotal').textContent = formatVnd(tong.tong_tien) + 'đ';
         document.getElementById('cartPageShip').innerHTML = tong.phi_ship === 0 ? '<span class="txt-green">Miễn phí</span>' : formatVnd(tong.phi_ship) + 'đ';
+        updateFreeShip(tong.tam_tinh);
+    }
+    // Dòng "miễn phí vận chuyển" + thanh tiến độ: cập nhật theo tạm tính server trả về sau mỗi thao tác.
+    const FREE_SHIP = @freeShip;
+    function updateFreeShip(tamTinh) {
+        const note = document.getElementById('cartPageProgressNote');
+        const fill = document.getElementById('cartPageProgressFill');
+        if (fill) fill.style.width = Math.min(100, tamTinh / FREE_SHIP * 100) + '%';
+        if (note) note.textContent = tamTinh >= FREE_SHIP
+            ? 'Bạn được giao hàng miễn phí!'
+            : 'Mua thêm ' + formatVnd(FREE_SHIP - tamTinh) + 'đ để được miễn phí ship';
     }
     function updateBadge(c) { document.querySelectorAll('#cartBadge, #cartCount').forEach(b => b.textContent = c); }
 
@@ -145,6 +167,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ajaxCart('/gio-hang/' + id, 'PATCH', { so_luong: q }, function (res) {
             if (res.success) { input.value = q; const row = input.closest('[data-cart-row]'); const p = parseInt(row.dataset.price);
                 row.querySelector('.cart-page__line-total').textContent = formatVnd(p * q) + 'đ'; updateTotals(res.data.tong); updateBadge(res.data.cart_count); }
+            else alert(res.message || 'Không cập nhật được số lượng.'); // vd. "Chỉ còn 3 sản phẩm trong kho"
         });
     }));
     document.querySelectorAll('[data-cart-minus]').forEach(btn => btn.addEventListener('click', function () {
@@ -153,6 +176,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ajaxCart('/gio-hang/' + id, 'PATCH', { so_luong: q }, function (res) {
             if (res.success) { input.value = q; const row = input.closest('[data-cart-row]'); const p = parseInt(row.dataset.price);
                 row.querySelector('.cart-page__line-total').textContent = formatVnd(p * q) + 'đ'; updateTotals(res.data.tong); updateBadge(res.data.cart_count); }
+            else alert(res.message || 'Không cập nhật được số lượng.');
         });
     }));
     document.querySelectorAll('[data-xoa-item]').forEach(btn => btn.addEventListener('click', async function () {
@@ -162,14 +186,14 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!ok) return;
         ajaxCart('/gio-hang/' + id, 'DELETE', null, function (res) {
             if (res.success) { if (row) row.remove(); updateTotals(res.data.tong); updateBadge(res.data.cart_count);
-                if (res.data.cart_count === 0) document.getElementById('cartPageEmpty').style.display = ''; }
+                if (res.data.cart_count === 0) document.getElementById('cartPageEmpty').classList.add('is-show'); }
         });
     }));
     document.getElementById('cartCouponBtn').addEventListener('click', function () {
         const code = document.getElementById('cartCoupon').value.trim(); if (!code) return;
         ajaxCart('/gio-hang/coupon', 'POST', { ma_code: code }, function (res) {
             const msg = document.getElementById('cartCouponMsg');
-            msg.textContent = res.message; msg.className = 'cart-page__coupon-msg ' + (res.success ? 'txt-green' : 'txt-red');
+            msg.textContent = res.message; msg.className = 'cart-page__coupon-msg ' + (res.success ? 'is-ok txt-green' : 'is-err txt-red'); // is-ok/is-err mới hiện (CSS mặc định display:none)
             if (res.success && res.data) updateTotals(res.data);
         });
     });

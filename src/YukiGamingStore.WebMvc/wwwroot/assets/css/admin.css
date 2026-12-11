@@ -303,9 +303,16 @@ body.admin-body[data-theme="light"] {
     --input-bg: #ffffff;
     --text-main: #16181d;
     --text-muted: #5b6072;
-    --text-dim: #9599a6;
+    --text-dim: #6b7080;            /* tiêu đề cột, nhãn nhóm menu: #9599a6 chỉ 2.8:1 trên nền trắng */
     --admin-line: rgba(0,0,0,.08);
+    /* Màu neon cho nền tối gần như vô hình trên nền sáng (xanh lá #39ff14 chỉ 1.3:1) -> bản đậm */
+    --admin-green: #15803d;
+    --admin-amber: #a15c00;
+    --cyber-cyan: #0e7490;
 }
+body.admin-body[data-theme="light"] .admin-badge--shipping { color: #4f46e5; }
+/* Dark: tiêu đề cột/nhãn nhóm menu #4a5568 chỉ 2.3:1 trên nền tối -> #7a8296 (giống trang khách) */
+body.admin-body:not([data-theme="light"]) { --text-dim: #7a8296; }
 body.admin-body[data-theme="light"] .admin-table__row:hover { background: rgba(0,0,0,.03); }
 /* Mục menu đang chọn dùng chữ trắng cho nền tối; nền sidebar sáng là trắng nên phải đổi màu chữ. */
 body.admin-body[data-theme="light"] .admin-sidebar__link.is-active { color: var(--red); }
@@ -1365,3 +1372,13 @@ body.admin-body[data-theme="light"] .dash-todo__item:hover { border-color: rgba(
     .dash-live__dot, .admin-table__row.is-new { animation: none; }
 }
 /* #endregion */
+
+/* Badge trạng thái thanh toán trong bảng đơn hàng: không xuống dòng giữa chữ */
+.admin-table td .admin-badge { white-space: nowrap; }
+
+/* ===== Logo mặt nạ Kitsune ===== */
+.admin-sidebar__brand { display: inline-flex; align-items: center; gap: 10px; }
+.admin-sidebar__brand .yuki-logo-icon { width: 26px; height: 26px; object-fit: contain; flex-shrink: 0; }
+@media (max-width: 992px) {
+    .admin-sidebar__brand .yuki-logo-icon { width: 24px; height: 24px; }
+}

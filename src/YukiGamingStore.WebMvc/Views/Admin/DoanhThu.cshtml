@@ -11,7 +11,8 @@
 <form class="admin-panel mb-4" method="get">
     <div class="admin-field__row">
         <div class="admin-field mb-0"><label class="admin-field__label">Năm</label><input class="admin-field__input" name="year" type="number" value="@ViewBag.Year" /></div>
-        <div class="d-flex align-items-end"><button class="admin-btn admin-btn--primary" type="submit">Lọc báo cáo</button></div>
+        <div class="d-flex align-items-end gap-2"><button class="admin-btn admin-btn--primary" type="submit">Lọc báo cáo</button>
+            <a class="admin-btn admin-btn--ghost" href="/admin/doanh-thu/xuat-excel?year=@ViewBag.Year"><i class="fa-solid fa-file-excel"></i> Xuất Excel</a></div>
     </div>
 </form>
 

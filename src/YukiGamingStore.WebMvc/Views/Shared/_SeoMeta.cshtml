@@ -1,0 +1,20 @@
+@* Mô tả trang và thẻ chia sẻ (Facebook, Zalo, Google). Trang nào muốn riêng thì đặt
+   ViewData["Description"] và ViewData["OgImage"] (đường dẫn ảnh trong wwwroot hoặc URL https). *@
+@{
+    var seoBase = $"{Context.Request.Scheme}://{Context.Request.Host}";
+    var seoTitle = (ViewData["Title"] as string) ?? "YUKI Gaming Store - Đỉnh Cao Trải Nghiệm";
+    var seoDesc = (ViewData["Description"] as string) ?? "YUKI Gaming Store: chuột, bàn phím cơ, lót chuột và phụ kiện gaming chính hãng, sản phẩm 2ND đã kiểm định. Thanh toán COD hoặc chuyển khoản VietQR.";
+    seoDesc = seoDesc.Length > 160 ? seoDesc[..157] + "..." : seoDesc;
+    var seoImage = Asset((ViewData["OgImage"] as string) ?? "assets/images/logo-yuki-icon.png");
+    if (!seoImage.StartsWith("http", StringComparison.OrdinalIgnoreCase)) seoImage = seoBase + seoImage;
+    var seoUrl = seoBase + Context.Request.Path;
+}
+<meta name="description" content="@seoDesc" />
+<link rel="canonical" href="@seoUrl" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="YUKI Gaming Store" />
+<meta property="og:title" content="@seoTitle" />
+<meta property="og:description" content="@seoDesc" />
+<meta property="og:image" content="@seoImage" />
+<meta property="og:url" content="@seoUrl" />
+<meta name="twitter:card" content="summary_large_image" />

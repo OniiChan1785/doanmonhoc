@@ -20,7 +20,10 @@ public class ChatController : Controller
     private const int MaxHistoryTurns = 8;
     private const int MaxProductsShown = 3;
     private const int CatalogSize = 50;
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(20);
+    // Đo thực tế: 18/11/2026 model trả lời bình thường mất 4-13 giây, 24/11/2026 mất khoảng 4-7 giây;
+    // model quá tải có thể treo 40 giây. Trước đây chờ 12 giây mới đổi model: lần model chính treo, khách chờ 21,7 giây.
+    // 8 giây vẫn đủ cho phần lớn câu trả lời bình thường mà đổi sang model dự phòng sớm hơn.
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(8);
     // Tổng thời gian tối đa cho một câu hỏi: hết thì thôi thử model dự phòng, tránh khách chờ vài phút.
     private static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(40);
 
@@ -43,20 +46,17 @@ public class ChatController : Controller
         {"reply": "<câu trả lời cho khách>", "productIds": [<tối đa 3 id sản phẩm nên hiển thị kèm, theo thứ tự ưu tiên; [] nếu không cần>]}
         """;
 
-    private readonly YukiDbContext _db;
     private readonly ICatalogApiClient _catalogApi;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<ChatController> _logger;
 
     public ChatController(
-        YukiDbContext db,
         ICatalogApiClient catalogApi,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
         ILogger<ChatController> logger)
     {
-        _db = db;
         _catalogApi = catalogApi;
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
@@ -87,30 +87,36 @@ public class ChatController : Controller
         var input = BuildInput(catalog, request!.History, message);
 
         var result = await CallGeminiAsync(apiKey, endpoint, models, input, cancellationToken);
+        var byId = catalog.ToDictionary(p => p.Id);
         if (result.Text is null)
         {
-            var error = result.KeyRejected
-                ? "Trợ lý AI tạm thời không hoạt động. Bạn xem sản phẩm tại /products hoặc liên hệ shop nhé!"
-                : "Trợ lý AI đang quá tải, bạn thử lại sau ít phút hoặc xem sản phẩm tại /products nhé!";
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error });
+            if (catalog.Count == 0)
+            {
+                var error = result.KeyRejected
+                    ? "Trợ lý AI tạm thời không hoạt động. Bạn xem sản phẩm tại /products hoặc liên hệ shop nhé!"
+                    : "Trợ lý AI đang quá tải, bạn thử lại sau ít phút hoặc xem sản phẩm tại /products nhé!";
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error });
+            }
+
+            // Không gọi được AI: vẫn gợi ý sản phẩm thật theo từ khóa/ngân sách trong câu hỏi (ChatFallback),
+            // thay vì chỉ trả câu "đang quá tải" như trước.
+            _logger.LogWarning("Chat/Ask is answering with keyword suggestions because no Gemini model responded.");
+            var suggested = ChatFallback.Suggest(message, catalog.Select(p => new ChatCandidate(
+                p.Id, p.Name, p.Category, p.Brand, p.LowPrice, p.Rating, p.Stock)), MaxProductsShown);
+            return Json(new ChatAskResponse
+            {
+                Advice = (result.KeyRejected ? "Trợ lý AI tạm thời không hoạt động" : "Trợ lý AI đang quá tải")
+                    + " nên mình gợi ý nhanh vài sản phẩm theo câu hỏi của bạn. Bạn thử hỏi lại sau ít phút để được tư vấn chi tiết hơn nhé!",
+                Products = suggested.Select(id => ToProductDto(byId[id])).ToList()
+            });
         }
 
         var (reply, productIds) = ParseAnswer(result.Text);
-        var byId = catalog.ToDictionary(p => p.Id);
         var products = productIds
             .Distinct()
             .Where(byId.ContainsKey)
             .Take(MaxProductsShown)
-            .Select(id => byId[id])
-            .Select(p => new ChatProductDto
-            {
-                Id = p.Id,
-                Name = p.Name,
-                Slug = p.Slug,
-                Price = p.Price,
-                PriceFormatted = ViewHelpers.Vnd(p.Price),
-                MainImage = p.MainImage
-            })
+            .Select(id => ToProductDto(byId[id]))
             .ToList();
 
         return Json(new ChatAskResponse { Advice = reply, Products = products });
@@ -129,11 +135,26 @@ public class ChatController : Controller
         return models;
     }
 
+    // LowPrice/HighPrice: khoảng giá khách mua được theo màu (Shared/VariantPriceRules), giống thẻ "Từ X" ở trang sản phẩm.
     private sealed record CatalogEntry(
         long Id, string Name, string Slug, string Category, string? Brand,
-        decimal Price, decimal Rating, int Stock, string? ShortDescription, string MainImage);
+        decimal LowPrice, decimal HighPrice, decimal Rating, int Stock, string? ShortDescription, string MainImage);
 
-    // Lấy danh sách sản phẩm thật từ CatalogService (qua Gateway), dự phòng đọc thẳng DB.
+    private static string PriceText(CatalogEntry p) =>
+        p.LowPrice == p.HighPrice ? ViewHelpers.Vnd(p.LowPrice) : $"{ViewHelpers.Vnd(p.LowPrice)} - {ViewHelpers.Vnd(p.HighPrice)} tùy màu";
+
+    private static ChatProductDto ToProductDto(CatalogEntry p) => new()
+    {
+        Id = p.Id,
+        Name = p.Name,
+        Slug = p.Slug,
+        Price = p.LowPrice,
+        PriceFormatted = p.LowPrice == p.HighPrice ? ViewHelpers.Vnd(p.LowPrice) : "Từ " + ViewHelpers.Vnd(p.LowPrice),
+        MainImage = p.MainImage
+    };
+
+    // Lấy danh sách sản phẩm thật từ CatalogService (qua Gateway). CatalogService không phản hồi: danh sách rỗng,
+    // trợ lý vẫn trả lời chung chung (Database per Service: WebMvc không đọc thẳng bảng sản phẩm).
     private async Task<List<CatalogEntry>> LoadCatalogAsync(CancellationToken cancellationToken)
     {
         try
@@ -141,23 +162,16 @@ public class ChatController : Controller
             var result = await _catalogApi.GetProductsAsync(
                 new CatalogQuery { Sort = "rating", Page = 1, PageSize = CatalogSize }, cancellationToken);
             return result.Items.Select(item => new CatalogEntry(
-                item.Id, item.Name, item.Slug, item.CategoryName, item.BrandName, item.Price, item.Rating,
-                item.Stock, item.ShortDescription, ViewHelpers.Asset(item.MainImage))).ToList();
+                item.Id, item.Name, item.Slug, item.CategoryName, item.BrandName,
+                item.LowestPrice > 0 ? item.LowestPrice : item.Price,
+                item.HighestPrice > 0 ? item.HighestPrice : item.Price,
+                item.Rating, item.Stock, item.ShortDescription, ViewHelpers.Asset(item.MainImage))).ToList();
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception, "Catalog API through Gateway is unavailable. Chat/Ask is using the database fallback.");
+            _logger.LogWarning(exception, "Catalog API through Gateway is unavailable. Chat/Ask continues without the product list.");
+            return new List<CatalogEntry>();
         }
-
-        var items = await _db.SanPhams.AsNoTracking()
-            .Where(p => p.IsActive && p.DeletedAt == null)
-            .Include(p => p.HinhAnhs).Include(p => p.DanhMuc).Include(p => p.ThuongHieu)
-            .OrderByDescending(p => p.DiemDanhGia).ThenByDescending(p => p.SoLuongDanhGia)
-            .Take(CatalogSize)
-            .ToListAsync(cancellationToken);
-        return items.Select(p => new CatalogEntry(
-            p.Id, p.Ten, p.Slug, p.DanhMuc?.Ten ?? "", p.ThuongHieu?.Ten, p.GiaBan, p.DiemDanhGia,
-            p.SoLuongTon, p.MoTaNgan, p.MainImagePath())).ToList();
     }
 
     private static string BuildInput(List<CatalogEntry> catalog, List<ChatTurn>? history, string message)
@@ -169,7 +183,7 @@ public class ChatController : Controller
             var description = OneLine(p.ShortDescription, 160);
             var stock = p.Stock > 0 ? $"còn {p.Stock}" : "hết hàng";
             sb.Append(p.Id).Append(" | ").Append(OneLine(p.Name, 120)).Append(" | ").Append(p.Category)
-              .Append(" | ").Append(p.Brand ?? "-").Append(" | ").Append(ViewHelpers.Vnd(p.Price))
+              .Append(" | ").Append(p.Brand ?? "-").Append(" | ").Append(PriceText(p))
               .Append(" | ").Append(p.Rating.ToString("0.0", CultureInfo.InvariantCulture)).Append(" sao | ")
               .Append(stock).Append(" | ").AppendLine(description);
         }

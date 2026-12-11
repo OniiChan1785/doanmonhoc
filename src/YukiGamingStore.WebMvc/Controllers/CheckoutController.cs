@@ -4,8 +4,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Cart;
+using YukiGamingStore.Integrations.Coupons;
 using YukiGamingStore.Integrations.Orders;
+using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Controllers;
 
@@ -14,15 +18,24 @@ public class CheckoutController : Controller
 {
     private readonly YukiDbContext _db;
     private readonly IOrderApiClient _orderApi;
+    private readonly ICartApiClient _cartApi;
+    private readonly ICouponApiClient _coupons;
+    private readonly IStorefrontApiClient _catalog;
     private readonly ILogger<CheckoutController> _logger;
 
     public CheckoutController(
         YukiDbContext db,
         IOrderApiClient orderApi,
+        ICartApiClient cartApi,
+        ICouponApiClient coupons,
+        IStorefrontApiClient catalog,
         ILogger<CheckoutController> logger)
     {
         _db = db;
         _orderApi = orderApi;
+        _cartApi = cartApi;
+        _coupons = coupons;
+        _catalog = catalog;
         _logger = logger;
     }
 
@@ -30,11 +43,23 @@ public class CheckoutController : Controller
     [HttpGet("/thanh-toan")]
     public async Task<IActionResult> Index()
     {
-        var items = CartHelper.GetCart(HttpContext.Session);
-        if (items.Count == 0) return Redirect("/gio-hang");
+        // Giỏ lưu ở CartService: mở trên máy khác/vừa đăng nhập thì lấy về trước (Helpers/CartStore.cs).
+        if ((await CartStore.LoadAsync(HttpContext, _cartApi, _logger, HttpContext.RequestAborted)).Count == 0)
+            return Redirect("/gio-hang");
+
+        // Đồng bộ giá/tồn kho trước khi khách xem tổng tiền (xem Helpers/CartSync.cs); số tiền ở đây là số sẽ bị tính.
+        var sync = await CartSync.RefreshAsync(HttpContext, _cartApi, _catalog, _logger, HttpContext.RequestAborted);
+        var items = sync.Items;
+        ViewBag.CartNotices = sync.Notices;
+        if (items.Count == 0)
+        {
+            // Mọi sản phẩm đều ngừng bán/hết hàng: quay về giỏ và mang theo lý do để khách biết.
+            if (sync.Notices.Count > 0) TempData["CartNotices"] = string.Join('\n', sync.Notices);
+            return Redirect("/gio-hang");
+        }
 
         ViewBag.CouponNotice = await CouponHelper.RevalidateSessionCouponAsync(
-            _db, HttpContext.Session, items.Sum(i => i.ThanhTien), HttpContext.RequestAborted);
+            _coupons, HttpContext.Session, items.Sum(i => i.ThanhTien), HttpContext.RequestAborted);
         dynamic t = CartHelper.Totals(HttpContext.Session, items);
         ViewBag.TamTinh = (long)t.tam_tinh;
         ViewBag.PhiShip = (long)t.phi_ship;
@@ -44,6 +69,7 @@ public class CheckoutController : Controller
         ViewBag.Email = User.FindFirstValue(ClaimTypes.Email) ?? "";
 
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        ViewBag.MaDonHang = await IssueCheckoutCodeAsync(HttpContext.RequestAborted);
         ViewBag.SavedAddresses = await _db.DiaChis
             .Where(x => x.TaiKhoanId == uid && x.DeletedAt == null)
             .OrderByDescending(x => x.IsMacDinh)
@@ -55,21 +81,55 @@ public class CheckoutController : Controller
     // POST /thanh-toan — tạo đơn hàng
     [HttpPost("/thanh-toan")]
     public async Task<IActionResult> Place(string ten_nguoi_nhan, string sdt_nguoi_nhan, string? email,
-        string tinh_thanh, string quan_huyen, string? phuong_xa, string dia_chi_giao_hang, string? ghi_chu,
-        long phi_ship, string phuong_thuc_thanh_toan,
+        string tinh_thanh, string? quan_huyen, string phuong_xa, string dia_chi_giao_hang, string? ghi_chu,
+        long phi_ship, string phuong_thuc_thanh_toan, string? ma_don_hang,
         CancellationToken cancellationToken)
     {
-        var items = CartHelper.GetCart(HttpContext.Session);
+        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+        // Chống đặt trùng phía server: mã đơn được cấp lúc mở trang thanh toán (IssueCheckoutCodeAsync) và gửi kèm form.
+        // Lần gửi thứ hai cùng mã (bấm 2 lần, trình duyệt gửi lại) không tạo đơn mới mà mở lại đúng đơn đã tạo.
+        // Request song song cùng mã thì chỉ mục duy nhất UX_don_hangs_ma_don_hang chặn ở database của OrderService.
+        // Đơn hàng thuộc OrderService: hỏi qua API (OrderService tắt thì bỏ qua bước này, lúc tạo đơn sẽ báo lỗi).
+        ma_don_hang = ma_don_hang?.Trim();
+        if (!string.IsNullOrEmpty(ma_don_hang) && await FindOwnOrderAsync(ma_don_hang, uid, cancellationToken) is { } placed)
+        {
+            await ClearCheckoutSessionAsync(cancellationToken);
+            return AfterOrderPlaced(ma_don_hang, placed.PaymentMethod);
+        }
+        if (string.IsNullOrEmpty(ma_don_hang) || ma_don_hang != HttpContext.Session.GetString(CheckoutCodeKey))
+        {
+            TempData["CheckoutError"] = "Trang thanh toán đã hết hạn hoặc được mở lại ở tab khác. Vui lòng kiểm tra lại đơn hàng rồi bấm Đặt hàng.";
+            return Redirect("/thanh-toan");
+        }
+
+        // Kiểm tra thông tin giao hàng ở máy chủ: ô "required" trên trang chỉ chặn được trình duyệt bình thường.
+        if (CheckoutInput.Validate(ten_nguoi_nhan, sdt_nguoi_nhan, email, tinh_thanh, quan_huyen, phuong_xa,
+                dia_chi_giao_hang, ghi_chu, out var address) is { } addressError)
+        {
+            TempData["CheckoutError"] = addressError;
+            return Redirect("/thanh-toan");
+        }
+        (ten_nguoi_nhan, sdt_nguoi_nhan, email, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, ghi_chu) =
+            (address!.Name, address.Phone, address.Email, address.Province, address.District, address.Ward, address.Address, address.Note);
+
+        // Lấy giỏ đang lưu ở CartService (có thể vừa đổi ở máy khác); CartService tắt thì dùng bản sao trong session.
+        var items = await CartStore.LoadAsync(HttpContext, _cartApi, _logger, cancellationToken, fresh: true);
         if (items.Count == 0) return Redirect("/gio-hang");
 
-        var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // Không tin giá trị radio gửi lên: form có thể bị sửa thành phương thức không tồn tại.
+        if (!PaymentMethods.TryNormalize(phuong_thuc_thanh_toan, out var phuongThuc))
+        {
+            TempData["CheckoutError"] = PaymentMethods.InvalidMessage;
+            return Redirect("/thanh-toan");
+        }
+        phuong_thuc_thanh_toan = phuongThuc;
+
         decimal tamTinh = items.Sum(i => i.ThanhTien);
 
         // Phí ship do server quyết định theo lựa chọn giao hàng, không tin số tiền gửi lên từ form
         // (sửa form gửi phi_ship âm sẽ kéo tổng tiền đơn hàng về 0).
-        phi_ship = phi_ship == CartHelper.ExpressShippingFee
-            ? CartHelper.ExpressShippingFee
-            : CartHelper.StandardShippingFee(tamTinh);
+        phi_ship = YukiGamingStore.Shared.ShippingRules.Resolve(phi_ship, tamTinh);
 
         // Kiểm tra lại mã giảm giá ngay tại thời điểm đặt hàng (không tin số liệu cũ trong session):
         // tránh trường hợp mã hết hạn/hết lượt/đơn không còn đủ tối thiểu giữa lúc xem trang và lúc bấm đặt hàng.
@@ -77,14 +137,21 @@ public class CheckoutController : Controller
         decimal giamGia = 0;
         if (!string.IsNullOrWhiteSpace(maGiamGiaCode))
         {
-            var couponCheck = await CouponHelper.ValidateAsync(_db, maGiamGiaCode, tamTinh, cancellationToken);
+            var couponCheck = await CouponHelper.ValidateAsync(_coupons, maGiamGiaCode, tamTinh, cancellationToken);
             if (couponCheck.Success)
             {
                 giamGia = couponCheck.Discount;
             }
+            else if (couponCheck.Unavailable)
+            {
+                // CartService tạm không phản hồi: chưa biết mã đúng hay sai nên giữ mã, báo khách thử lại hoặc bỏ mã.
+                TempData["CheckoutError"] = couponCheck.Message + " Bạn cũng có thể bỏ mã giảm giá để đặt hàng ngay.";
+                return Redirect("/thanh-toan");
+            }
             else
             {
                 CartHelper.ClearCoupon(HttpContext.Session);
+                CartStore.MarkDirty(HttpContext);
                 maGiamGiaCode = null;
                 TempData["CheckoutError"] = $"Mã giảm giá không còn áp dụng được ({couponCheck.Message}). Vui lòng kiểm tra lại đơn hàng.";
                 return Redirect("/thanh-toan");
@@ -92,7 +159,7 @@ public class CheckoutController : Controller
         }
         decimal tongTien = tamTinh + phi_ship - giamGia;
 
-        var ma = "SKT" + DateTime.Now.ToString("yyMMddHHmmssfff");
+        var ma = ma_don_hang;
 
         try
         {
@@ -126,118 +193,100 @@ public class CheckoutController : Controller
             Response.Headers["X-Order-Source"] = "ApiGateway";
             if (!result.Success || result.Order is null)
             {
+                // OrderService đã trả lời rõ "không tạo đơn" (và đã trả kho/lượt mã nếu lỡ giữ): lần đặt sau dùng mã mới,
+                // vì CatalogService từ chối giữ kho lại cho mã đã được bù trừ.
+                HttpContext.Session.Remove(CheckoutCodeKey);
                 TempData["CheckoutError"] = result.Message ?? "Không tạo được đơn hàng.";
                 return Redirect("/thanh-toan");
             }
 
             await SaveRecentAddressAsync(uid, ten_nguoi_nhan, sdt_nguoi_nhan, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, cancellationToken);
+            // OrderService đã tạo thông báo "Đơn hàng mới" cho admin khi tạo đơn, ở đây chỉ báo cho khách.
             await NotifyOrderPlacedAsync(uid, ma, ten_nguoi_nhan, tongTien, items, cancellationToken);
 
-            CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
-            CartHelper.ClearCoupon(HttpContext.Session);
-            return Redirect("/don-hang/thanh-cong/" + result.Order.OrderCode);
+            await ClearCheckoutSessionAsync(cancellationToken);
+            return AfterOrderPlaced(result.Order.OrderCode, phuong_thuc_thanh_toan);
+        }
+        catch (HttpRequestException exception) when (ServiceErrors.IsRejected(exception))
+        {
+            // OrderService vẫn chạy và từ chối dữ liệu (4xx): báo cho khách.
+            _logger.LogWarning(exception, "OrderService rejected Checkout/Place ({StatusCode}).", exception.StatusCode);
+            TempData["CheckoutError"] = "Thông tin đặt hàng chưa hợp lệ nên chưa tạo được đơn. Vui lòng kiểm tra lại rồi bấm Đặt hàng.";
+            return Redirect("/thanh-toan");
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Order API through Gateway is unavailable. Checkout/Place is using the database fallback.");
-            Response.Headers["X-Order-Source"] = "DatabaseFallback";
-        }
+            // Database per Service: chỉ OrderService ghi đơn hàng. Không còn nhánh WebMvc tự ghi thẳng bảng đơn
+            // khi OrderService tắt; khách giữ nguyên giỏ và mã đơn để đặt lại sau.
+            _logger.LogWarning(exception, "Order API through Gateway is unavailable. Checkout/Place did not create an order.");
+            Response.Headers["X-Order-Source"] = "Unavailable";
 
-        await using var fallbackTransaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-
-        // Trừ kho nguyên tử ngay tại DB: điều kiện SoLuongTon đủ hàng nằm trong WHERE
-        // của UPDATE nên SQL Server tự khóa dòng trong transaction này. Nếu thiếu hàng
-        // thì rollback toàn bộ, không tạo đơn/thanh toán trên phần trừ kho dở dang.
-        foreach (var it in items)
-        {
-            var rowsUpdated = await _db.SanPhams
-                .Where(sp => sp.Id == it.SanPhamId && sp.SoLuongTon >= it.SoLuong)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(sp => sp.SoLuongTon, sp => sp.SoLuongTon - it.SoLuong)
-                    .SetProperty(sp => sp.LuotBan, sp => sp.LuotBan + it.SoLuong));
-            if (rowsUpdated == 0)
+            // Lỗi khi gọi OrderService KHÔNG có nghĩa là đơn chưa được tạo: hết thời gian chờ (OrderService chậm
+            // lúc mới khởi động) hoặc lỗi sau khi đã ghi đơn thì đơn vẫn có thể đã được tạo.
+            var timedOut = exception is TaskCanceledException;
+            if (await OrderExistsAsync(ma, uid, waitForInFlight: timedOut, cancellationToken))
             {
-                await fallbackTransaction.RollbackAsync(cancellationToken);
-                TempData["CheckoutError"] = $"Sản phẩm \"{it.Ten}\" không đủ hàng trong kho.";
-                return Redirect("/thanh-toan");
+                Response.Headers["X-Order-Source"] = "ApiGateway";
+                await SaveRecentAddressAsync(uid, ten_nguoi_nhan, sdt_nguoi_nhan, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, cancellationToken);
+                await NotifyOrderPlacedAsync(uid, ma, ten_nguoi_nhan, tongTien, items, cancellationToken);
+                await ClearCheckoutSessionAsync(cancellationToken);
+                return AfterOrderPlaced(ma, phuong_thuc_thanh_toan);
+            }
+            // Giỏ hàng luôn được giữ. Mã đơn:
+            // - hết thời gian chờ: GIỮ mã cũ (đơn có thể vẫn đang được tạo); bấm đặt lại cùng mã chỉ mở lại đơn đó;
+            // - lỗi khác (OrderService tắt, hoặc trả lỗi 5xx sau khi đã bù trừ kho/lượt mã cho mã này) và đơn chắc chắn
+            //   chưa có: cấp mã mới cho lần sau, vì CatalogService từ chối giữ kho lại cho mã đã được bù trừ.
+            if (!timedOut) HttpContext.Session.Remove(CheckoutCodeKey);
+            TempData["CheckoutError"] = timedOut
+                ? "Hệ thống xử lý đơn hàng đang phản hồi chậm nên chưa xác nhận được đơn của bạn. " +
+                  "Vui lòng kiểm tra mục Đơn hàng của tôi sau ít phút trước khi đặt lại."
+                : "Hệ thống xử lý đơn hàng tạm thời không phản hồi nên chưa tạo được đơn. Giỏ hàng vẫn được giữ, vui lòng đặt lại sau ít phút.";
+            return Redirect("/thanh-toan");
+        }
+    }
+
+    private const string CheckoutCodeKey = "CheckoutOrderCode";
+
+    // Cấp mã đơn cho trang thanh toán. Giữ mã cũ trong session nếu mã đó chưa thành đơn: tải lại trang
+    // hoặc mở nhiều tab vẫn dùng chung một mã, nên bấm đặt ở đâu cũng chỉ ra một đơn.
+    // Hỏi OrderService mã đã thành đơn chưa; OrderService tắt thì giữ mã cũ (tạo đơn lúc đó cũng không được).
+    private async Task<string> IssueCheckoutCodeAsync(CancellationToken cancellationToken)
+    {
+        var current = HttpContext.Session.GetString(CheckoutCodeKey);
+        if (!string.IsNullOrEmpty(current))
+        {
+            try
+            {
+                if (await _orderApi.GetPublicOrderAsync(current, cancellationToken) is null)
+                    return current;
+            }
+            catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
+            {
+                _logger.LogWarning(exception, "OrderService is unavailable; keeping checkout code {Code}.", current);
+                return current;
             }
         }
 
-        var don = new DonHang
-        {
-            MaDonHang = ma,
-            TaiKhoanId = uid,
-            TenNguoiNhan = ten_nguoi_nhan,
-            SdtNguoiNhan = sdt_nguoi_nhan,
-            EmailNguoiNhan = email ?? User.FindFirstValue(ClaimTypes.Email),
-            DiaChiGiaoHang = dia_chi_giao_hang,
-            TinhThanh = tinh_thanh,
-            QuanHuyen = quan_huyen,
-            PhuongXa = phuong_xa,
-            TamTinh = tamTinh,
-            PhiShip = phi_ship,
-            GiamGia = giamGia,
-            TongTien = tongTien,
-            PhuongThucThanhToan = phuong_thuc_thanh_toan ?? "cod",
-            TrangThaiThanhToan = "chua_thanh_toan",
-            TrangThaiDonHang = "cho_xac_nhan",
-            GhiChu = ghi_chu,
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now,
-        };
-        _db.DonHangs.Add(don);
-        await _db.SaveChangesAsync();
+        var code = OrderCode.New(DateTime.Now);
+        HttpContext.Session.SetString(CheckoutCodeKey, code);
+        return code;
+    }
 
-        foreach (var it in items)
-        {
-            _db.ChiTietDonHangs.Add(new ChiTietDonHang
-            {
-                DonHangId = don.Id, SanPhamId = it.SanPhamId, TenSanPham = it.Ten,
-                AnhSanPham = it.Anh, MauSac = it.MauSac, SoLuong = it.SoLuong,
-                DonGia = it.Gia, ThanhTien = it.ThanhTien,
-                CreatedAt = DateTime.Now, UpdatedAt = DateTime.Now,
-            });
-        }
-
-        // Lưu thanh toán
-        _db.ThanhToans.Add(new ThanhToan
-        {
-            DonHangId = don.Id, CongThanhToan = don.PhuongThucThanhToan, SoTien = tongTien,
-            TrangThai = "pending", CreatedAt = DateTime.Now, UpdatedAt = DateTime.Now,
-        });
-
-        if (giamGia > 0 && !string.IsNullOrWhiteSpace(maGiamGiaCode))
-        {
-            var coupon = await _db.MaGiamGias.FirstOrDefaultAsync(m => m.MaCode == maGiamGiaCode.Trim());
-            if (coupon != null)
-            {
-                coupon.SoLanDaDung += 1;
-                coupon.UpdatedAt = DateTime.Now;
-            }
-        }
-
-        await _db.SaveChangesAsync();
-        await fallbackTransaction.CommitAsync(cancellationToken);
-
-        await SaveRecentAddressAsync(uid, ten_nguoi_nhan, sdt_nguoi_nhan, tinh_thanh, quan_huyen, phuong_xa, dia_chi_giao_hang, cancellationToken);
-        await NotifyOrderPlacedAsync(uid, ma, ten_nguoi_nhan, tongTien, items, cancellationToken);
-
-        // Xóa giỏ + coupon
-        CartHelper.SaveCart(HttpContext.Session, new List<CartItem>());
-        CartHelper.ClearCoupon(HttpContext.Session);
-
-        return Redirect("/don-hang/thanh-cong/" + ma);
+    // Đặt xong: xóa giỏ (ở CartService và bản sao trong session), mã giảm giá và mã đơn đã dùng.
+    private async Task ClearCheckoutSessionAsync(CancellationToken cancellationToken)
+    {
+        HttpContext.Session.Remove(CheckoutCodeKey);
+        await CartStore.ClearAsync(HttpContext, _cartApi, _logger, cancellationToken);
     }
 
     // Lưu/ cập nhật địa chỉ gần nhất của khách để lần thanh toán sau có thể chọn lại.
     private async Task SaveRecentAddressAsync(
-        long uid, string tenNguoiNhan, string sdt, string tinhThanh, string quanHuyen, string? phuongXa, string diaChiCuThe,
+        long uid, string tenNguoiNhan, string sdt, string tinhThanh, string? quanHuyen, string? phuongXa, string diaChiCuThe,
         CancellationToken cancellationToken)
     {
         var existing = await _db.DiaChis.FirstOrDefaultAsync(x =>
             x.TaiKhoanId == uid && x.DeletedAt == null &&
-            x.DiaChiCuThe == diaChiCuThe && x.TinhThanh == tinhThanh && x.QuanHuyen == quanHuyen,
+            x.DiaChiCuThe == diaChiCuThe && x.TinhThanh == tinhThanh && x.QuanHuyen == (quanHuyen ?? "") && x.PhuongXa == phuongXa,
             cancellationToken);
 
         if (existing != null)
@@ -256,7 +305,7 @@ public class CheckoutController : Controller
                 TenNguoiNhan = tenNguoiNhan,
                 SoDienThoai = sdt,
                 TinhThanh = tinhThanh,
-                QuanHuyen = quanHuyen,
+                QuanHuyen = quanHuyen ?? "",
                 PhuongXa = phuongXa,
                 DiaChiCuThe = diaChiCuThe,
                 IsMacDinh = !hasAny,
@@ -267,11 +316,12 @@ public class CheckoutController : Controller
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    // Báo đơn mới cho admin + báo đặt hàng thành công cho chính khách hàng (kèm ảnh sản phẩm đầu tiên).
+    // Báo đặt hàng thành công cho chính khách hàng (kèm ảnh sản phẩm đầu tiên).
+    // Thông báo "Đơn hàng mới" cho admin do OrderService tạo khi tạo đơn.
     private async Task NotifyOrderPlacedAsync(
-        long uid, string ma, string tenNguoiNhan, decimal tongTien, List<CartItem> items,
-        CancellationToken cancellationToken)
+        long uid, string ma, string tenNguoiNhan, decimal tongTien, List<CartItem> items, CancellationToken cancellationToken)
     {
+        HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(ma, OrderMailKind.Placed);
         var firstImage = items.Select(i => i.Anh).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
         var itemSummary = items.Count == 1
             ? items[0].Ten
@@ -279,16 +329,9 @@ public class CheckoutController : Controller
 
         _db.ThongBaos.Add(new ThongBao
         {
-            DoiTuong = "admin", Loai = "don_hang", TieuDe = "Đơn hàng mới " + ma,
-            NoiDung = $"Khách {tenNguoiNhan} vừa đặt đơn {ma} trị giá {tongTien:#,##0}đ.",
-            Link = "/admin/don-hang", DaDoc = false, CreatedAt = DateTime.Now,
-        });
-
-        _db.ThongBaos.Add(new ThongBao
-        {
             TaiKhoanId = uid, DoiTuong = "customer", Loai = "don_hang",
             TieuDe = "Đặt hàng thành công " + ma,
-            NoiDung = $"Bạn đã đặt {itemSummary}, tổng {tongTien:#,##0}đ. YUKI sẽ xử lý đơn sớm nhất.",
+            NoiDung = $"Bạn đã đặt {itemSummary}, tổng {ViewHelpers.Vnd(tongTien)}. YUKI sẽ xử lý đơn sớm nhất.",
             HinhAnh = firstImage,
             Link = "/don-hang/" + ma, DaDoc = false, CreatedAt = DateTime.Now,
         });
@@ -296,8 +339,39 @@ public class CheckoutController : Controller
         await _db.SaveChangesAsync(cancellationToken);
     }
 
+    // Đơn QR/MoMo chuyển sang trang thanh toán QR mô phỏng (ThanhToanQrController), đơn COD tới trang đặt hàng thành công.
+    private IActionResult AfterOrderPlaced(string orderCode, string? paymentMethod) =>
+        Redirect(ViewHelpers.UsesQrPayment(paymentMethod) ? "/thanh-toan/qr/" + orderCode : "/don-hang/thanh-cong/" + orderCode);
+
+    // Đơn với mã này đã được OrderService tạo chưa. waitForInFlight: OrderService có thể còn đang chạy transaction
+    // tạo đơn (WebMvc hết thời gian chờ trước), nên hỏi lại vài lần trong khoảng 10 giây.
+    // So cả chủ đơn (API lọc theo userId): mã trùng với đơn của khách khác KHÔNG được coi là đơn của khách này.
+    private async Task<bool> OrderExistsAsync(string orderCode, long uid, bool waitForInFlight, CancellationToken cancellationToken)
+    {
+        var attempts = waitForInFlight ? 10 : 1;
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            if (await FindOwnOrderAsync(orderCode, uid, cancellationToken) is not null)
+                return true;
+        }
+        return false;
+    }
+
+    // Đơn của chính khách theo mã, qua OrderService. Không phản hồi thì coi như chưa biết (null).
+    private async Task<OrderApiModel?> FindOwnOrderAsync(string orderCode, long uid, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _orderApi.GetOrderAsync(orderCode, uid, cancellationToken);
+        }
+        catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "OrderService is unavailable while looking up order {OrderCode}.", orderCode);
+            return null;
+        }
+    }
+
     private static bool IsOrderUnavailable(Exception exception, CancellationToken cancellationToken) =>
-        exception is HttpRequestException
-        || exception is JsonException
-        || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
+        ServiceErrors.IsUnavailable(exception, cancellationToken);
 }

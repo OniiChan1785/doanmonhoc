@@ -20,23 +20,6 @@ public class CartSnapshotApiRequest
     public decimal CouponDiscount { get; init; }
 }
 
-public sealed class AddCartItemApiRequest : CartSnapshotApiRequest
-{
-    public long ProductId { get; init; }
-    public int Quantity { get; init; }
-    public string? Color { get; init; }
-}
-
-public sealed class UpdateCartItemApiRequest : CartSnapshotApiRequest
-{
-    public int Quantity { get; init; }
-}
-
-public sealed class ApplyCouponApiRequest : CartSnapshotApiRequest
-{
-    public string? Code { get; init; }
-}
-
 public sealed class CartTotalsApiModel
 {
     public decimal Subtotal { get; init; }
@@ -59,4 +42,5 @@ public sealed class CartApiResult
     public bool Success { get; init; }
     public string? Message { get; init; }
     public CartStateApiModel? Data { get; init; }
+    public List<string>? Notices { get; init; }
 }

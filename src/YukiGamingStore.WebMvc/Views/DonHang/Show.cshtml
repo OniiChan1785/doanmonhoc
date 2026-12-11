@@ -19,7 +19,9 @@
     var hoanTra = (YeuCauHoanTra?)ViewBag.HoanTra;
     bool coTheHoanTra = Model.TrangThaiDonHang == "da_giao" && hoanTra == null &&
         Model.UpdatedAt.HasValue && Model.UpdatedAt.Value >= DateTime.Now.AddDays(-7);
-    string PtLabel(string p) => p switch { "cod" => "COD - Thanh toán khi nhận hàng", "momo" => "Ví MoMo", "vnpay" => "VNPAY", _ => p.ToUpper() };
+    // Tên phương thức / trạng thái thanh toán: Helpers/ViewHelpers.cs (dùng chung với trang thành công, trang QR, admin)
+    var (PayText, PayClass) = PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan);
+    bool choThanhToanQr = UsesQrPayment(Model.PhuongThucThanhToan) && coTheHuy && Model.TrangThaiThanhToan != "da_thanh_toan";
 }
 
 <main class="order-detail container-fluid px-4 px-xl-5">
@@ -36,6 +38,7 @@
         <div>
             <h1 class="order-detail__code">Đơn hàng @Model.MaDonHang</h1>
             <p class="order-detail__date"><i class="fa-regular fa-calendar"></i> Đặt ngày @(Model.CreatedAt?.ToString("dd/MM/yyyy HH:mm"))</p>
+            <a class="order-detail__invoice" href="/don-hang/@Model.MaDonHang/hoa-don"><i class="fa-solid fa-file-pdf"></i> Tải hóa đơn PDF</a>
         </div>
         <span class="order-status @s.Item2"><i class="fa-solid @s.Item3"></i> @s.Item1</span>
     </header>
@@ -78,7 +81,11 @@
                 <h3 class="order-detail__panel-title"><i class="fa-solid fa-truck-fast"></i> Thông tin giao hàng</h3>
                 <div class="order-detail__info-row"><i class="fa-regular fa-user"></i><span class="order-detail__info-label">Người nhận</span><span class="order-detail__info-value">@Model.TenNguoiNhan</span></div>
                 <div class="order-detail__info-row"><i class="fa-solid fa-phone"></i><span class="order-detail__info-label">Số điện thoại</span><span class="order-detail__info-value">@Model.SdtNguoiNhan</span></div>
-                <div class="order-detail__info-row"><i class="fa-solid fa-location-dot"></i><span class="order-detail__info-label">Địa chỉ</span><span class="order-detail__info-value">@string.Join(", ", new[] { Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh }.Where(x => !string.IsNullOrEmpty(x)))</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-location-dot"></i><span class="order-detail__info-label">Địa chỉ</span><span class="order-detail__info-value">@FullAddress(Model.DiaChiGiaoHang, Model.PhuongXa, Model.QuanHuyen, Model.TinhThanh)</span></div>
+                @if (!string.IsNullOrEmpty(Model.DonViVanChuyen))
+                {
+                    <div class="order-detail__info-row"><i class="fa-solid fa-truck"></i><span class="order-detail__info-label">Vận chuyển</span><span class="order-detail__info-value">@Model.DonViVanChuyen@(Model.MaVanDon == null ? "" : " · Mã vận đơn: ")<strong>@Model.MaVanDon</strong></span></div>
+                }
                 @if (!string.IsNullOrEmpty(Model.GhiChu))
                 {
                     <div class="order-detail__info-row"><i class="fa-solid fa-note-sticky"></i><span class="order-detail__info-label">Ghi chú</span><span class="order-detail__info-value">@Model.GhiChu</span></div>
@@ -100,7 +107,13 @@
 
             <section class="order-detail__panel">
                 <h3 class="order-detail__panel-title"><i class="fa-solid fa-credit-card"></i> Phương thức</h3>
-                <div class="order-detail__info-row"><i class="fa-solid fa-money-bill-wave"></i><span class="order-detail__info-value">@PtLabel(Model.PhuongThucThanhToan)</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-money-bill-wave"></i><span class="order-detail__info-value">@PaymentMethodText(Model.PhuongThucThanhToan)</span></div>
+                <div class="order-detail__info-row"><i class="fa-solid fa-circle-info"></i><span class="order-detail__info-label">Thanh toán</span><span class="order-detail__info-value @(PayClass)">@PayText</span></div>
+                @if (choThanhToanQr)
+                {
+                    @* Trang thanh toán VietQR (ThanhToanQrController) *@
+                    <a href="/thanh-toan/qr/@Model.MaDonHang" class="error-btn error-btn--primary w-100 justify-content-center mt-2"><i class="fa-solid fa-qrcode"></i> Thanh toán ngay</a>
+                }
                 @if (coTheHuy)
                 {
                     <form action="/don-hang/@Model.MaDonHang/huy" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn hàng này?')">
@@ -130,7 +143,7 @@
                 {
                     <p class="order-detail__info-value mb-2">Không hài lòng với đơn này? Gửi yêu cầu hoàn tiền/hoàn hàng trong vòng 7 ngày kể từ khi nhận hàng.</p>
                     <form action="/don-hang/@Model.MaDonHang/hoan-tra" method="POST">
-                        <textarea class="admin-field__input mb-2" name="lyDo" rows="3" placeholder="Lý do hoàn tiền/hoàn hàng (bắt buộc)" required style="width:100%"></textarea>
+                        <textarea class="admin-field__input mb-2" name="lyDo" rows="3" maxlength="500" placeholder="Lý do hoàn tiền/hoàn hàng (bắt buộc)" required style="width:100%"></textarea>
                         <button type="submit" class="order-detail__cancel-btn"><i class="fa-solid fa-rotate-left"></i> Gửi yêu cầu hoàn tiền/hoàn hàng</button>
                     </form>
                 }

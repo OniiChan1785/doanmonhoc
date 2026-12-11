@@ -105,7 +105,7 @@
             <h3 class="admin-panel__title mb-3">Giá & Kho</h3>
             <div class="admin-field">
                 <label class="admin-field__label">Giá bán (đ)</label>
-                <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="0" required />
+                <input class="admin-field__input" type="number" name="GiaBan" value="@Model.GiaBan.ToString("0")" min="1" required />
             </div>
             <div class="admin-field">
                 <label class="admin-field__label">Giá gốc - gạch ngang (đ)</label>
@@ -113,7 +113,8 @@
             </div>
             <div class="admin-field">
                 <label class="admin-field__label">Số lượng tồn</label>
-                <input class="admin-field__input" type="number" name="SoLuongTon" value="@Model.SoLuongTon" min="0" required />
+                <input class="admin-field__input" type="number" name="SoLuongTon" id="productStock" value="@Model.SoLuongTon" min="0" required />
+                <small class="admin-table__muted" id="productStockHint" hidden>Sản phẩm có từ 2 màu đang bán: tồn kho = tổng tồn các màu bên dưới.</small>
             </div>
             <div class="admin-field__row">
                 <div class="admin-field">
@@ -129,7 +130,7 @@
 
         <div class="admin-panel mb-3">
             <h3 class="admin-panel__title mb-2">Biến thể màu sắc</h3>
-            <p class="admin-table__muted small mb-3">Dùng cho sản phẩm nhiều màu. Khách sẽ chọn màu khi đặt hàng.</p>
+            <p class="admin-table__muted small mb-3">Dùng cho sản phẩm nhiều màu. Khách sẽ chọn màu khi đặt hàng. Có từ 2 màu đang bán thì mỗi màu giữ tồn kho riêng (cột Tồn), tồn của sản phẩm tự bằng tổng các màu; nhập hàng phải chọn màu. Chỉ 1 màu thì dùng ô Số lượng tồn phía trên.</p>
 
             <div class="variant-list__head">
                 <span style="flex:0 0 38px">Màu</span>
@@ -149,16 +150,18 @@
                         <input type="hidden" name="variants[@i].Id" value="@bt.Id" />
                         <input type="color" name="variants[@i].MaHex" value="@(string.IsNullOrWhiteSpace(bt.MaHex) ? "#1a1a1a" : bt.MaHex)" class="variant-row__color" />
                         <input type="text" name="variants[@i].TenBienThe" value="@bt.TenBienThe" placeholder="VD: Đen, Trắng, Bạc..." class="admin-field__input variant-row__name" />
-                        <select name="variants[@i].HinhAnhId" class="admin-field__select variant-row__img">
-                            <option value="">- Ảnh -</option>
-                            @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
-                            {
-                                <option value="@images[imgIndex].Id" selected="@(bt.HinhAnhId == images[imgIndex].Id)">Ảnh @(imgIndex + 1)</option>
-                            }
-                        </select>
-                        <input type="number" name="variants[@i].GiaChenhLech" value="@bt.GiaChenhLech.ToString("0")" class="admin-field__input variant-row__price" />
-                        <input type="number" name="variants[@i].SoLuongTon" value="@bt.SoLuongTon" min="0" class="admin-field__input variant-row__stock" />
-                        <label class="variant-row__active"><input type="checkbox" name="variants[@i].IsActive" value="true" checked="@bt.IsActive" /></label>
+                        <label class="variant-row__field variant-row__field--img"><span>Ảnh</span>
+                            <select name="variants[@i].HinhAnhId" class="admin-field__select variant-row__img">
+                                <option value="">- Ảnh -</option>
+                                @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
+                                {
+                                    <option value="@images[imgIndex].Id" selected="@(bt.HinhAnhId == images[imgIndex].Id)">Ảnh @(imgIndex + 1)</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="variant-row__field variant-row__field--price"><span>Chênh giá</span><input type="number" name="variants[@i].GiaChenhLech" value="@bt.GiaChenhLech.ToString("0")" class="admin-field__input variant-row__price" /></label>
+                        <label class="variant-row__field variant-row__field--stock"><span>Tồn</span><input type="number" name="variants[@i].SoLuongTon" value="@bt.SoLuongTon" min="0" class="admin-field__input variant-row__stock" title="Tồn kho của màu này" /></label>
+                        <label class="variant-row__active"><input type="checkbox" name="variants[@i].IsActive" value="true" checked="@bt.IsActive" /><span>Đang bán</span></label>
                         <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
                     </div>
                 }
@@ -171,16 +174,18 @@
                     <input type="hidden" name="variants[__IDX__].Id" value="" />
                     <input type="color" name="variants[__IDX__].MaHex" value="#1a1a1a" class="variant-row__color" />
                     <input type="text" name="variants[__IDX__].TenBienThe" value="" placeholder="VD: Đen, Trắng, Bạc..." class="admin-field__input variant-row__name" />
-                    <select name="variants[__IDX__].HinhAnhId" class="admin-field__select variant-row__img">
-                        <option value="">- Ảnh -</option>
-                        @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
-                        {
-                            <option value="@images[imgIndex].Id">Ảnh @(imgIndex + 1)</option>
-                        }
-                    </select>
-                    <input type="number" name="variants[__IDX__].GiaChenhLech" value="0" class="admin-field__input variant-row__price" />
-                    <input type="number" name="variants[__IDX__].SoLuongTon" value="0" min="0" class="admin-field__input variant-row__stock" />
-                    <label class="variant-row__active"><input type="checkbox" name="variants[__IDX__].IsActive" value="true" checked /></label>
+                    <label class="variant-row__field variant-row__field--img"><span>Ảnh</span>
+                        <select name="variants[__IDX__].HinhAnhId" class="admin-field__select variant-row__img">
+                            <option value="">- Ảnh -</option>
+                            @for (var imgIndex = 0; imgIndex < images.Count; imgIndex++)
+                            {
+                                <option value="@images[imgIndex].Id">Ảnh @(imgIndex + 1)</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="variant-row__field variant-row__field--price"><span>Chênh giá</span><input type="number" name="variants[__IDX__].GiaChenhLech" value="0" class="admin-field__input variant-row__price" /></label>
+                    <label class="variant-row__field variant-row__field--stock"><span>Tồn</span><input type="number" name="variants[__IDX__].SoLuongTon" value="0" min="0" class="admin-field__input variant-row__stock" title="Tồn kho của màu này" /></label>
+                    <label class="variant-row__active"><input type="checkbox" name="variants[__IDX__].IsActive" value="true" checked /><span>Đang bán</span></label>
                     <button type="button" class="variant-row__rm" data-rm-variant title="Xóa màu này">&times;</button>
                 </div>
             </template>
@@ -246,24 +251,21 @@
         .img-dropzone span { font-size: .78rem; opacity: .7; }
         .img-preview { margin-top: 10px; }
         .img-preview__rm { width: 20px; height: 20px; border: 0; cursor: pointer; line-height: 18px; font-size: 14px; padding: 0; }
-        .variant-list__head { display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; font-size: .72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
-        .variant-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-        .variant-row__color { flex: 0 0 38px; width: 38px; height: 38px; padding: 2px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: transparent; cursor: pointer; }
-        .variant-row__name { flex: 1; margin: 0; }
-        .variant-row__img { flex: 0 0 90px; margin: 0; padding: 6px; }
-        .variant-row__price { flex: 0 0 90px; margin: 0; }
-        .variant-row__stock { flex: 0 0 64px; margin: 0; }
-        .variant-row__active { flex: 0 0 44px; display: flex; justify-content: center; align-items: center; margin: 0; }
-        .variant-row__rm { flex: 0 0 30px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: rgba(255,0,60,.14); color: var(--red); cursor: pointer; font-size: 20px; line-height: 1; transition: .15s; }
+        .variant-list__head { display: none; }
+        /* Mỗi màu một thẻ: (ô màu, tên, nút xóa) rồi lưới 2 cột (ảnh, chênh giá / tồn, hiện) — cột phải của form chỉ rộng ~310px. */
+        .variant-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr) 30px; grid-template-areas: "color name name rm" ". img price ." ". stock active ."; gap: 6px 8px; align-items: end; padding: 10px; margin-bottom: 8px; border: 1px solid var(--admin-line, rgba(255,255,255,.08)); border-radius: 8px; }
+        .variant-row__color { grid-area: color; width: 38px; height: 38px; padding: 2px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: transparent; cursor: pointer; }
+        .variant-row__name { grid-area: name; margin: 0; min-width: 0; }
+        .variant-row__field { display: flex; flex-direction: column; gap: 3px; margin: 0; min-width: 0; }
+        .variant-row__field > span, .variant-row__active > span { font-size: .68rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+        .variant-row__field--img { grid-area: img; } .variant-row__field--price { grid-area: price; } .variant-row__field--stock { grid-area: stock; }
+        .variant-row__field .admin-field__input, .variant-row__field .admin-field__select { margin: 0; width: 100%; min-width: 0; }
+        .variant-row__img { padding: 6px; }
+        .variant-row__active { grid-area: active; display: flex; align-items: center; gap: 6px; margin: 0; padding-bottom: 10px; }
+        .variant-row__rm { grid-area: rm; align-self: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: rgba(255,0,60,.14); color: var(--red); cursor: pointer; font-size: 20px; line-height: 1; transition: .15s; }
         .variant-row__rm:hover { background: var(--red); color: #fff; }
         .product-status-grid { grid-template-columns: 1fr; gap: 10px; }
         .product-form__actions { justify-content: flex-end; }
-        @@media (max-width: 900px) {
-            .variant-list__head { display: none; }
-            .variant-row { flex-wrap: wrap; padding: 10px; border: 1px solid var(--admin-line); border-radius: 8px; }
-            .variant-row__name { flex: 1 1 170px; }
-            .variant-row__img, .variant-row__price, .variant-row__stock { flex: 1 1 120px; }
-        }
     </style>
 }
 
@@ -333,6 +335,36 @@
             rows.addEventListener('click', function (e) {
                 var rm = e.target.closest('[data-rm-variant]');
                 if (rm) rm.closest('[data-variant-row]')?.remove();
+                syncStock();
+            });
+
+            // Từ 2 màu đang bán (có tên): ô tồn kho chung = tổng tồn các màu, chỉ đọc (server cũng tính lại khi lưu).
+            var stock = document.getElementById('productStock');
+            var hint = document.getElementById('productStockHint');
+            function activeRows() {
+                return Array.from(rows.querySelectorAll('[data-variant-row]')).filter(function (row) {
+                    return row.querySelector('.variant-row__name').value.trim() !== '' && row.querySelector('.variant-row__active input').checked;
+                });
+            }
+            function syncStock() {
+                var active = activeRows();
+                var tracked = active.length >= 2;
+                stock.readOnly = tracked;
+                hint.hidden = !tracked;
+                if (tracked) stock.value = active.reduce(function (sum, row) { return sum + (parseInt(row.querySelector('.variant-row__stock').value, 10) || 0); }, 0);
+            }
+            rows.addEventListener('input', syncStock);
+            rows.addEventListener('change', syncStock);
+            syncStock();
+
+            // Đánh lại số thứ tự variants[0..n] trước khi gửi: xóa một dòng ở giữa làm thứ tự bị hổng,
+            // và ASP.NET chỉ đọc danh sách tới chỗ hổng đầu tiên (các màu phía sau sẽ bị coi là đã xóa).
+            rows.closest('form').addEventListener('submit', function () {
+                Array.from(rows.querySelectorAll('[data-variant-row]')).forEach(function (row, index) {
+                    row.querySelectorAll('[name^="variants["]').forEach(function (input) {
+                        input.name = input.name.replace(/^variants\[\d+\]/,'variants[' + index + ']');
+                    });
+                });
             });
         })();
     </script>

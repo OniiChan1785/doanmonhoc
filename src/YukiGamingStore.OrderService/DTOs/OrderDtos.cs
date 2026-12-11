@@ -58,6 +58,8 @@ public sealed record OrderDto(
     string PaymentStatus,
     string OrderStatus,
     string? Note,
+    string? Carrier,
+    string? TrackingCode,
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
     IReadOnlyList<OrderItemDto> Items);

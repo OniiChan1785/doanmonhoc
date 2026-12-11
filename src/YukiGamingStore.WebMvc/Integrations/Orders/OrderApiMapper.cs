@@ -23,6 +23,8 @@ public static class OrderApiMapper
         PhuongThucThanhToan = order.PaymentMethod,
         TrangThaiThanhToan = order.PaymentStatus,
         TrangThaiDonHang = order.OrderStatus,
+        DonViVanChuyen = order.Carrier,
+        MaVanDon = order.TrackingCode,
         GhiChu = order.Note,
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,

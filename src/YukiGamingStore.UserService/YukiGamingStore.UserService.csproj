@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\InternalApiKey.cs" Link="Shared\InternalApiKey.cs" />
+    <Compile Include="..\Shared\AccountRules.cs" Link="Shared\AccountRules.cs" />
   </ItemGroup>
 
 </Project>

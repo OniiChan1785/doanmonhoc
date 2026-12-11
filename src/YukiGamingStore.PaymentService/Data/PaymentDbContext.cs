@@ -7,7 +7,6 @@ namespace YukiGamingStore.PaymentService.Data;
 public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbContext(options)
 {
     public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
-    public DbSet<DonHang> DonHangs => Set<DonHang>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

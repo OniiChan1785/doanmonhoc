@@ -4,6 +4,8 @@
     ViewData["Title"] = p.Ten + " - YUKI Gaming Store";
     var images = p.GalleryImages();
     if (!images.Any()) images.Add("assets/images/library/logo.png");
+    ViewData["Description"] = string.IsNullOrWhiteSpace(p.MoTaNgan) ? p.Ten + " (2ND, đã kiểm định) tại YUKI Gaming Store, giá " + Vnd(p.GiaBan) + "." : p.MoTaNgan;
+    ViewData["OgImage"] = images[0];
 }
 
 <nav class="breadcrumb-bar container-fluid px-4 px-xl-5">

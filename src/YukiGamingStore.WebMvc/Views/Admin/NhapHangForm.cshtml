@@ -32,6 +32,8 @@
         <div class="admin-field"><label class="admin-field__label">Ghi chú</label><input class="admin-field__input" name="ghiChu" value="@Model.GhiChu" maxlength="500" placeholder="Số hóa đơn, điều kiện giao hàng..." /></div>
     </div>
 
+    @* Bọc admin-table-wrap như các bảng admin khác: màn hình hẹp cuộn ngang thay vì cắt mất cột *@
+    <div class="admin-table-wrap">
     <table class="admin-table receipt-lines">
         <thead><tr><th>Sản phẩm</th><th style="width:110px">Tồn hiện tại</th><th style="width:120px">Số lượng</th><th style="width:170px">Giá nhập / cái</th><th style="width:150px">Thành tiền</th><th style="width:48px"></th></tr></thead>
         <tbody id="receiptLines">
@@ -43,9 +45,11 @@
                         <option value="">— Chọn sản phẩm —</option>
                         @foreach (var p in Model.Products)
                         {
-                            <option value="@p.Id" data-stock="@p.Ton" data-price="@Num(p.GiaNhapGanNhat)" data-sell="@Num(p.GiaBan)" selected="@(line.SanPhamId == p.Id)">@p.Ten</option>
+                            <option value="@p.Id" data-stock="@p.Ton" data-price="@Num(p.GiaNhapGanNhat)" data-sell="@Num(p.GiaBan)" data-colors="@System.Text.Json.JsonSerializer.Serialize(p.Mau.Select(m => new { n = m.Ten, s = m.Ton }))" selected="@(line.SanPhamId == p.Id)">@p.Ten</option>
                         }
                     </select>
+                    @* Sản phẩm có từ 2 màu giữ tồn riêng từng màu: phải chọn nhập màu nào (Helpers/ColorStock.cs). *@
+                    <select class="admin-field__select mt-1" data-name="MauSac" data-selected="@line.MauSac" hidden></select>
                     <small class="admin-table__muted" data-hint></small>
                 </td>
                 <td data-stock-cell>—</td>
@@ -57,6 +61,7 @@
         }
         </tbody>
     </table>
+    </div>
 
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
         <button type="button" class="admin-btn admin-btn--ghost" id="addLine"><i class="fa-solid fa-plus"></i> Thêm dòng</button>
@@ -90,7 +95,10 @@
                 var opt = row.querySelector('[data-name=SanPhamId]').selectedOptions[0];
                 var q = parseInt(row.querySelector('[data-name=SoLuong]').value, 10) || 0;
                 var p = parseFloat(row.querySelector('[data-name=DonGia]').value) || 0;
-                row.querySelector('[data-stock-cell]').textContent = opt && opt.value ? opt.dataset.stock : '—';
+                var colorSelect = row.querySelector('[data-name=MauSac]');
+                var colorOpt = colorSelect.hidden ? null : colorSelect.selectedOptions[0];
+                row.querySelector('[data-stock-cell]').textContent = !opt || !opt.value ? '—'
+                    : colorOpt && colorOpt.value ? 'Màu: ' + colorOpt.dataset.stock + ' · Tổng: ' + opt.dataset.stock : opt.dataset.stock;
                 row.querySelector('[data-hint]').textContent = opt && opt.value && opt.dataset.sell ? 'Giá bán: ' + vnd(+opt.dataset.sell) : '';
                 row.querySelector('[data-line-total]').textContent = vnd(q * p);
                 if (opt && opt.value) { qty += q; total += q * p; }
@@ -99,7 +107,35 @@
             document.getElementById('receiptTotal').textContent = vnd(total);
         }
 
+        // Đổ danh sách màu của sản phẩm đang chọn vào ô màu; sản phẩm 0-1 màu thì ẩn ô và không gửi màu.
+        function fillColors(row) {
+            var opt = row.querySelector('[data-name=SanPhamId]').selectedOptions[0];
+            var select = row.querySelector('[data-name=MauSac]');
+            var colors = [];
+            try { colors = opt && opt.value ? JSON.parse(opt.dataset.colors || '[]') : []; } catch (err) { colors = []; }
+            var keep = select.value || select.dataset.selected || '';
+            select.innerHTML = '';
+            select.hidden = colors.length === 0;
+            select.disabled = colors.length === 0;
+            select.required = colors.length > 0;
+            if (colors.length === 0) return;
+            var first = document.createElement('option');
+            first.value = ''; first.textContent = '— Chọn màu —';
+            select.appendChild(first);
+            colors.forEach(function (c) {
+                var o = document.createElement('option');
+                o.value = c.n; o.textContent = c.n + ' (tồn ' + c.s + ')'; o.dataset.stock = c.s;
+                if (c.n === keep) o.selected = true;
+                select.appendChild(o);
+            });
+        }
+
         body.addEventListener('change', function (e) {
+            if (e.target.matches('[data-name=SanPhamId]')) {
+                var sel = e.target.closest('.receipt-line').querySelector('[data-name=MauSac]');
+                sel.value = ''; sel.dataset.selected = '';
+                fillColors(e.target.closest('.receipt-line'));
+            }
             // Chọn sản phẩm mà ô giá còn trống thì điền giá nhập gần nhất (nếu đã từng nhập).
             if (e.target.matches('[data-name=SanPhamId]')) {
                 var price = e.target.closest('.receipt-line').querySelector('[data-name=DonGia]');
@@ -120,6 +156,8 @@
             row.querySelector('[data-name=SanPhamId]').value = '';
             row.querySelector('[data-name=SoLuong]').value = 1;
             row.querySelector('[data-name=DonGia]').value = '';
+            row.querySelector('[data-name=MauSac]').dataset.selected = '';
+            fillColors(row);
             body.appendChild(row);
             refresh();
         });
@@ -133,6 +171,7 @@
             });
         });
 
+        body.querySelectorAll('.receipt-line').forEach(fillColors);
         refresh();
     })();
     </script>

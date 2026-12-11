@@ -1,17 +1,23 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Cart;
+using YukiGamingStore.Integrations.Coupons;
 using YukiGamingStore.Integrations.Catalog;
 using YukiGamingStore.Integrations.Orders;
+using YukiGamingStore.Integrations.Payments;
 using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
 using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// QuestPDF (hóa đơn PDF, Helpers/InvoicePdf.cs): giấy phép Community miễn phí cho dự án học tập/doanh thu nhỏ.
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 // Không tiết lộ tên/phiên bản web server qua header "Server: Kestrel".
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
@@ -81,7 +87,52 @@ builder.Services.AddHttpClient<ICatalogApiClient, CatalogApiClient>((services, c
     ConnectTimeout = TimeSpan.FromSeconds(3)
 }).AddInternalApiKey();
 
+// Kho (database riêng của CatalogService): mọi thay đổi tồn kho từ WebMvc đi qua API này.
+builder.Services.AddHttpClient<IStockApiClient, StockApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
 builder.Services.AddHttpClient<ICartApiClient, CartApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
+// Trang admin: dữ liệu sản phẩm (CatalogService) và đơn hàng (OrderService) đọc/ghi qua API quản trị, không chạm database của 2 service.
+void ConfigureAdminClient(IServiceProvider services, HttpClient client)
+{
+    var baseUrl = services.GetRequiredService<IConfiguration>()["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
+}
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Admin.AdminCatalogApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Admin.AdminOrderApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+// Trang phía khách: sản phẩm/đơn hàng qua API của CatalogService/OrderService (Integrations/Storefront).
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Storefront.IStorefrontApiClient, YukiGamingStore.Integrations.Storefront.StorefrontApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+
+// Mã giảm giá: CartService là chủ sở hữu dữ liệu (database riêng), WebMvc chỉ gọi API qua ApiGateway.
+builder.Services.AddHttpClient<ICouponApiClient, CouponApiClient>((services, client) =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
@@ -99,7 +150,21 @@ builder.Services.AddHttpClient<IOrderApiClient, OrderApiClient>((services, clien
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
         ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
     client.BaseAddress = new Uri(baseUrl);
-    client.Timeout = TimeSpan.FromSeconds(8);
+    // Tạo đơn = nhiều thao tác DB + gọi PaymentService; lần đầu sau khi khởi động có thể quá 8 giây.
+    // Hết thời gian chờ không còn dẫn tới đơn dự phòng (xem CheckoutController.Place) mà báo khách kiểm tra lại.
+    client.Timeout = TimeSpan.FromSeconds(15);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
+builder.Services.AddHttpClient<IPaymentApiClient, PaymentApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
     ConnectTimeout = TimeSpan.FromSeconds(3)
@@ -111,7 +176,8 @@ builder.Services.AddHttpClient<IUserApiClient, UserApiClient>((services, client)
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
         ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
     client.BaseAddress = new Uri(baseUrl);
-    client.Timeout = TimeSpan.FromSeconds(8);
+    // Mức trần; thời gian chờ thật của từng lời gọi đặt trong UserApiClient (mặc định 8 giây, gửi email 40 giây).
+    client.Timeout = TimeSpan.FromSeconds(45);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
     ConnectTimeout = TimeSpan.FromSeconds(3)
@@ -123,6 +189,11 @@ builder.Services.AddHttpClient("Gemini", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(60);
 });
+
+// Thanh toán chuyển khoản VietQR (ThanhToanQrController)
+builder.Services.Configure<VietQrOptions>(builder.Configuration.GetSection("VietQr"));
+builder.Services.AddScoped<QrPaymentProcessor>();
+builder.Services.AddSingleton<OrderMailer>(); // email báo đơn hàng cho khách
 
 builder.Services.AddSingleton<DevMailbox>();
 builder.Services.AddSingleton<SmtpEmailSender>();
@@ -139,7 +210,7 @@ builder.Services.AddSession(o =>
     o.Cookie.IsEssential = true;
 });
 
-// Xác thực bằng cookie (theo bảng tai_khoans)
+// Xác thực bằng cookie (tài khoản ở UserService, đối chiếu qua API: AccountSession)
 builder.Services.AddMemoryCache();
 var authBuilder = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
@@ -166,6 +237,10 @@ if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(goo
         o.ClientSecret = googleClientSecret;
         o.CallbackPath = "/dang-nhap/google/callback";
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        // userinfo v3 của Google có "picture" và "email_verified"; SocialLogin dùng để lấy ảnh đại diện
+        // và chỉ nhận email Google đã xác minh.
+        o.ClaimActions.MapJsonKey(SocialLogin.PictureClaim, "picture");
+        o.ClaimActions.MapJsonKey(SocialLogin.EmailVerifiedClaim, "email_verified");
         o.Events.OnCreatingTicket = SocialLogin.LinkAccountAsync;
         o.Events.OnRemoteFailure = context => SocialLogin.RedirectOnFailure(context, "google");
     });
@@ -182,6 +257,14 @@ if (!string.IsNullOrWhiteSpace(facebookAppId) && !string.IsNullOrWhiteSpace(face
         o.CallbackPath = "/dang-nhap/facebook/callback";
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
         o.Fields.Add("email");
+        // Ảnh đại diện: Graph API trả {"picture":{"data":{"url":"https://..."}}}.
+        o.Fields.Add("picture.type(large)");
+        o.ClaimActions.MapCustomJson(SocialLogin.PictureClaim, user =>
+            user.TryGetProperty("picture", out var picture)
+            && picture.TryGetProperty("data", out var data)
+            && data.TryGetProperty("url", out var url)
+                ? url.GetString()
+                : null);
         o.Events.OnCreatingTicket = SocialLogin.LinkAccountAsync;
         o.Events.OnRemoteFailure = context => SocialLogin.RedirectOnFailure(context, "facebook");
     });
@@ -196,6 +279,10 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Phản hồi lỗi không có nội dung (NotFound(), BadRequest()...) hiện trang báo lỗi cùng giao diện cửa hàng
+// thay vì trang trắng (LoiController). Phản hồi đã có nội dung (JSON lỗi, trang 429) giữ nguyên.
+app.UseStatusCodePagesWithReExecute("/loi/{0}");
 
 // Header bảo mật cơ bản: không cho trang khác nhúng website vào iframe (chống lừa bấm),
 // trình duyệt không đoán sai kiểu file tải lên, không gửi đường dẫn đầy đủ sang trang ngoài.
@@ -221,6 +308,16 @@ app.Use(async (context, next) =>
     headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
     headers.ContentSecurityPolicy = contentSecurityPolicy;
     await next();
+});
+
+// Ảnh tải lên lúc web đang chạy (sản phẩm, banner, logo, ảnh đại diện): MapStaticAssets chỉ biết các file có sẵn
+// lúc publish nên ảnh mới sẽ 404, phải phục vụ riêng thư mục uploads.
+var uploadsPath = Path.Combine(app.Environment.WebRootPath, "uploads");
+Directory.CreateDirectory(uploadsPath);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsPath),
+    RequestPath = "/uploads",
 });
 
 app.UseRouting();

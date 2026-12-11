@@ -7,10 +7,15 @@ namespace YukiGamingStore.CartService.Data;
 public sealed class CartDbContext(DbContextOptions<CartDbContext> options) : DbContext(options)
 {
     public DbSet<MaGiamGia> MaGiamGias => Set<MaGiamGia>();
+    public DbSet<LuotDungMaGiamGia> LuotDungMaGiamGias => Set<LuotDungMaGiamGia>();
+    public DbSet<GioHang> GioHangs => Set<GioHang>();
+    public DbSet<GioHangItem> GioHangItems => Set<GioHangItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<GioHang>().HasMany(cart => cart.Items).WithOne()
+            .HasForeignKey(item => item.GioHangId).OnDelete(DeleteBehavior.Cascade);
 
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {

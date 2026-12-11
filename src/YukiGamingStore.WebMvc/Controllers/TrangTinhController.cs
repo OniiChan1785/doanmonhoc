@@ -1,7 +1,9 @@
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
@@ -10,10 +12,54 @@ namespace YukiGamingStore.Controllers;
 public class TrangTinhController : Controller
 {
     private readonly YukiDbContext _db;
-    public TrangTinhController(YukiDbContext db) => _db = db;
+    private readonly IStorefrontApiClient _storefront;
+    private readonly ILogger<TrangTinhController> _logger;
 
+    public TrangTinhController(YukiDbContext db, IStorefrontApiClient storefront, ILogger<TrangTinhController> logger)
+    {
+        _db = db;
+        _storefront = storefront;
+        _logger = logger;
+    }
+
+    // Số liệu trang Giới thiệu lấy thật từ database (trước đây ghi cứng "8 năm, 50.000 khách hàng" không có cơ sở).
     [HttpGet("/gioi-thieu")]
-    public IActionResult About() => View();
+    public async Task<IActionResult> About(CancellationToken cancellationToken)
+    {
+        // Số sản phẩm/danh mục/thương hiệu: CatalogService. Service không phản hồi thì hiện 0 thay vì báo lỗi cả trang.
+        try
+        {
+            var stats = await _storefront.StatsAsync(cancellationToken);
+            ViewBag.SoSanPham = stats.Products + stats.SecondHand;
+            ViewBag.SoDanhMuc = stats.Categories;
+            ViewBag.SoThuongHieu = stats.Brands;
+        }
+        catch (Exception exception) when (YukiGamingStore.Integrations.Admin.AdminApi.IsUnavailable(exception) && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "CatalogService is unavailable; the About page shows 0 products.");
+            ViewBag.SoSanPham = 0;
+            ViewBag.SoDanhMuc = 0;
+            ViewBag.SoThuongHieu = 0;
+        }
+        ViewBag.SoNhaPhanPhoi = await _db.NhaPhanPhois.CountAsync(x => x.DeletedAt == null && x.TrangThai == "active", cancellationToken);
+        return View();
+    }
+
+    // Các trang chính sách (bảo mật dữ liệu, điều khoản, đổi trả, vận chuyển, xóa dữ liệu).
+    [HttpGet("/chinh-sach-bao-mat")]
+    public IActionResult BaoMat() => View();
+
+    [HttpGet("/dieu-khoan-su-dung")]
+    public IActionResult DieuKhoan() => View();
+
+    [HttpGet("/chinh-sach-doi-tra")]
+    public IActionResult DoiTra() => View();
+
+    [HttpGet("/chinh-sach-van-chuyen")]
+    public IActionResult VanChuyen() => View();
+
+    [HttpGet("/xoa-du-lieu")]
+    public IActionResult XoaDuLieu() => View();
 
     [HttpGet("/chinh-sach-bao-hanh")]
     public IActionResult BaoHanh() => View();

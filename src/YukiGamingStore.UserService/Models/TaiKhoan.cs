@@ -22,4 +22,6 @@ public sealed class TaiKhoan
     public string? RememberToken { get; set; }
     public DateTime? NgayTao { get; set; }
     public DateTime? DeletedAt { get; set; }
+    public int SoLanDangNhapSai { get; set; }
+    public DateTime? KhoaDangNhapDen { get; set; }
 }

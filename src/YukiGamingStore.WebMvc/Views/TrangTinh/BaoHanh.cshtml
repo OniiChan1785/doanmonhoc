@@ -51,12 +51,21 @@
         </div>
     </section>
 
-    <section class="review-section" data-aos="fade-up">
+    <section class="review-section mb-4" data-aos="fade-up">
         <h3 class="review-section__title"><i class="fa-solid fa-headset"></i> Quy Trình Yêu Cầu Bảo Hành</h3>
         <div class="review-list">
-            <div class="review-card"><p class="review-card__text mb-0">Bước 1 — Liên hệ YUKI qua trang <a href="/lien-he">Liên hệ</a> hoặc hotline, kèm mã đơn hàng và mô tả lỗi.</p></div>
+            <div class="review-card"><p class="review-card__text mb-0">Bước 1 — Liên hệ YUKI qua trang <a href="/lien-he">Liên hệ</a>, kèm mã đơn hàng và mô tả lỗi.</p></div>
             <div class="review-card"><p class="review-card__text mb-0">Bước 2 — Gửi sản phẩm về trung tâm bảo hành theo hướng dẫn của nhân viên tư vấn.</p></div>
             <div class="review-card"><p class="review-card__text mb-0">Bước 3 — YUKI kiểm tra, sửa chữa hoặc đổi mới trong 3 - 7 ngày làm việc, cập nhật trạng thái qua thông báo tài khoản.</p></div>
+        </div>
+    </section>
+
+    @* Phí và thời gian lấy đúng theo CartHelper (StandardShippingFee, ExpressShippingFee) để không lệch với trang thanh toán. *@
+    <section id="giao-hang" class="review-section" data-aos="fade-up" style="scroll-margin-top:100px">
+        <h3 class="review-section__title"><i class="fa-solid fa-truck-fast"></i> Chính Sách Giao Hàng</h3>
+        <div class="review-list">
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Giao hàng tiêu chuẩn</strong> — 2 - 4 ngày. Miễn phí cho đơn từ @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.FreeShippingThreshold); đơn nhỏ hơn phí @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.StandardShippingFeeAmount).</p></div>
+            <div class="review-card"><p class="review-card__text mb-0"><strong>Giao hàng hỏa tốc</strong> — trong 2 giờ, áp dụng nội thành, phí @YukiGamingStore.Helpers.ViewHelpers.Vnd(YukiGamingStore.Helpers.CartHelper.ExpressShippingFee). Chọn "Giao hàng hỏa tốc" ở bước thanh toán.</p></div>
         </div>
     </section>
 </main>

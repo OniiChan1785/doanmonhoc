@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="MailKit" Version="4.18.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Facebook" Version="10.0.12" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.12" />
@@ -21,6 +22,12 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\InternalApiKey.cs" Link="Shared\InternalApiKey.cs" />
+    <Compile Include="..\Shared\ReviewStats.cs" Link="Shared\ReviewStats.cs" />
+    <Compile Include="..\Shared\ColorStockRules.cs" Link="Shared\ColorStockRules.cs" />
+    <Compile Include="..\Shared\PaymentMethods.cs" Link="Shared\PaymentMethods.cs" />
+    <Compile Include="..\Shared\AccountRules.cs" Link="Shared\AccountRules.cs" />
+    <Compile Include="..\Shared\ShippingRules.cs" Link="Shared\ShippingRules.cs" />
+    <Compile Include="..\Shared\VariantPriceRules.cs" Link="Shared\VariantPriceRules.cs" />
   </ItemGroup>
 
 </Project>

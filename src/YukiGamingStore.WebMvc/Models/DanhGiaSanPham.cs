@@ -19,5 +19,5 @@ public class DanhGiaSanPham
     public DateTime NgayTao { get; set; }
     public DateTime? NgayCapNhat { get; set; }
     public SanPham? SanPham { get; set; }
-    public TaiKhoan? TaiKhoan { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
 }

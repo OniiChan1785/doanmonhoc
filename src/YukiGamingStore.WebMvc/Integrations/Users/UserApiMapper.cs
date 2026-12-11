@@ -18,6 +18,8 @@ public static class UserApiMapper
         Role = user.Role,
         IsActive = user.IsActive,
         LanDangNhapCuoi = user.LastLoginAt,
-        NgayTao = user.CreatedAt
+        NgayTao = user.CreatedAt,
+        EmailVerifiedAt = user.EmailVerifiedAt,
+        DeletedAt = user.DeletedAt
     };
 }

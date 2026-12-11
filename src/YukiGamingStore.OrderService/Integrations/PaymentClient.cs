@@ -20,4 +20,10 @@ public sealed class PaymentClient(HttpClient httpClient) : IPaymentClient
         return await response.Content.ReadFromJsonAsync<PaymentCreateResult>(cancellationToken)
             ?? throw new HttpRequestException("PaymentService returned an empty response.");
     }
+
+    public async Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"api/payments/order/{orderId}/cancel", new { }, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
 }

@@ -8,10 +8,6 @@ public sealed class OrderDbContext(DbContextOptions<OrderDbContext> options) : D
 {
     public DbSet<DonHang> DonHangs => Set<DonHang>();
     public DbSet<ChiTietDonHang> ChiTietDonHangs => Set<ChiTietDonHang>();
-    public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
-    public DbSet<SanPham> SanPhams => Set<SanPham>();
-    public DbSet<ThongBao> ThongBaos => Set<ThongBao>();
-    public DbSet<MaGiamGia> MaGiamGias => Set<MaGiamGia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,11 +17,6 @@ public sealed class OrderDbContext(DbContextOptions<OrderDbContext> options) : D
             .HasMany(order => order.ChiTiets)
             .WithOne(detail => detail.DonHang)
             .HasForeignKey(detail => detail.DonHangId)
-            .OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<DonHang>()
-            .HasOne(order => order.ThanhToan)
-            .WithOne(payment => payment.DonHang)
-            .HasForeignKey<ThanhToan>(payment => payment.DonHangId)
             .OnDelete(DeleteBehavior.Restrict);
 
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
