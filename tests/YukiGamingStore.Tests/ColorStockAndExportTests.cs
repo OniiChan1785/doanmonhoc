@@ -50,8 +50,7 @@ public class ColorStockAndExportTests
     {
         var http = new DefaultHttpContext { Session = new TestSession() };
         CartHelper.SaveCart(http.Session, cart);
-        await using var db = database.CreateContext();
-        return await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), db, NullLogger.Instance, CancellationToken.None);
+        return await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), database.Storefront(), NullLogger.Instance, CancellationToken.None);
     }
 
     [Fact]
@@ -114,40 +113,7 @@ public class ColorStockAndExportTests
 
     // ---------- Trừ / hoàn tồn của màu ----------
 
-    [Fact]
-    public async Task DatHang_TruTonCuaMau_KhongDuThiTuChoi()
-    {
-        using var database = TestDatabase.InMemory();
-        var id = database.SeedProduct("Chuột", 500_000m, stock: 5, ("Đen", 0m), ("Trắng", 0m));
-        database.SetColorStock(id, "Đen", 2);
-        database.SetColorStock(id, "Trắng", 3);
-        await using var db = database.CreateContext();
-
-        Assert.True(await ColorStock.TryReserveAsync(db, id, "Đen", 2));
-        Assert.False(await ColorStock.TryReserveAsync(db, id, "Đen", 1));   // hết màu Đen
-        Assert.False(await ColorStock.TryReserveAsync(db, id, "Xanh", 1));  // màu không tồn tại
-        Assert.Equal(0, database.ColorStockOf(id, "Đen"));
-        Assert.Equal(3, database.ColorStockOf(id, "Trắng"));
-    }
-
-    [Fact]
-    public async Task HuyDon_HoanLaiCaTonSanPhamLanTonCuaMau()
-    {
-        using var database = TestDatabase.InMemory();
-        var id = database.SeedProduct("Chuột", 500_000m, stock: 3, ("Đen", 0m), ("Trắng", 0m));
-        database.SetColorStock(id, "Đen", 1);
-        database.SetColorStock(id, "Trắng", 2);
-        await using var db = database.CreateContext();
-
-        await OrderStock.ReleaseAsync(db, new[]
-        {
-            new ChiTietDonHang { SanPhamId = id, MauSac = "Đen", SoLuong = 2 },
-        });
-
-        Assert.Equal(3, database.ColorStockOf(id, "Đen"));
-        Assert.Equal(2, database.ColorStockOf(id, "Trắng"));
-        Assert.Equal(5, (await db.SanPhams.AsNoTracking().SingleAsync(p => p.Id == id)).SoLuongTon);
-    }
+    // Trừ/cộng tồn theo màu khi đặt/hủy đơn nay do CatalogService làm (kiểm thử chạy thật: dbps_order).
 
     // ---------- Excel và PDF ----------
 

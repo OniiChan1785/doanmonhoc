@@ -46,20 +46,17 @@ public class ChatController : Controller
         {"reply": "<câu trả lời cho khách>", "productIds": [<tối đa 3 id sản phẩm nên hiển thị kèm, theo thứ tự ưu tiên; [] nếu không cần>]}
         """;
 
-    private readonly YukiDbContext _db;
     private readonly ICatalogApiClient _catalogApi;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<ChatController> _logger;
 
     public ChatController(
-        YukiDbContext db,
         ICatalogApiClient catalogApi,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
         ILogger<ChatController> logger)
     {
-        _db = db;
         _catalogApi = catalogApi;
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
@@ -156,7 +153,8 @@ public class ChatController : Controller
         MainImage = p.MainImage
     };
 
-    // Lấy danh sách sản phẩm thật từ CatalogService (qua Gateway), dự phòng đọc thẳng DB.
+    // Lấy danh sách sản phẩm thật từ CatalogService (qua Gateway). CatalogService không phản hồi: danh sách rỗng,
+    // trợ lý vẫn trả lời chung chung (Database per Service: WebMvc không đọc thẳng bảng sản phẩm).
     private async Task<List<CatalogEntry>> LoadCatalogAsync(CancellationToken cancellationToken)
     {
         try
@@ -171,22 +169,9 @@ public class ChatController : Controller
         }
         catch (Exception exception) when (IsCatalogUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception, "Catalog API through Gateway is unavailable. Chat/Ask is using the database fallback.");
+            _logger.LogWarning(exception, "Catalog API through Gateway is unavailable. Chat/Ask continues without the product list.");
+            return new List<CatalogEntry>();
         }
-
-        var items = await _db.SanPhams.AsNoTracking()
-            .Where(p => p.IsActive && p.DeletedAt == null)
-            .Include(p => p.HinhAnhs).Include(p => p.DanhMuc).Include(p => p.ThuongHieu).Include(p => p.BienThes)
-            .OrderByDescending(p => p.DiemDanhGia).ThenByDescending(p => p.SoLuongDanhGia)
-            .Take(CatalogSize)
-            .ToListAsync(cancellationToken);
-        return items.Select(p =>
-        {
-            var (low, high) = YukiGamingStore.Shared.VariantPriceRules.Range(
-                p.GiaBan, p.BienThes.Where(v => v.IsActive).Select(v => v.GiaChenhLech));
-            return new CatalogEntry(p.Id, p.Ten, p.Slug, p.DanhMuc?.Ten ?? "", p.ThuongHieu?.Ten, low, high,
-                p.DiemDanhGia, p.SoLuongTon, p.MoTaNgan, p.MainImagePath());
-        }).ToList();
     }
 
     private static string BuildInput(List<CatalogEntry> catalog, List<ChatTurn>? history, string message)

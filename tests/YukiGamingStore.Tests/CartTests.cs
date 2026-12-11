@@ -143,14 +143,13 @@ public class CartTests
 
     // ---------- 3. Chặn vượt số lượng tồn kho ----------
     // Gọi CartSync.RefreshAsync thật của WebMvc. CartService giả lập bị tắt nên WebMvc dùng nhánh dự phòng
-    // đọc tồn kho từ database (SQLite tạm), đúng luật "không cho số lượng trong giỏ vượt tồn kho".
+    // hỏi tồn kho CatalogService (giả lập trên SQLite tạm), đúng luật "không cho số lượng trong giỏ vượt tồn kho".
 
     private static async Task<CartSync.Result> RefreshAsync(TestDatabase database, List<CartItem> cart)
     {
         var http = new DefaultHttpContext { Session = new TestSession() };
         CartHelper.SaveCart(http.Session, cart);
-        await using var db = database.CreateContext();
-        return await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), db, NullLogger.Instance, CancellationToken.None);
+        return await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), database.Storefront(), NullLogger.Instance, CancellationToken.None);
     }
 
     [Fact]
@@ -161,7 +160,7 @@ public class CartTests
 
         var result = await RefreshAsync(database, new List<CartItem> { Item(id, 500_000m, 5) });
 
-        Assert.Equal("DatabaseFallback", result.Source);
+        Assert.Equal(CartSync.SourceSessionFallback, result.Source);
         var line = Assert.Single(result.Items);
         Assert.Equal(3, line.SoLuong);
         Assert.Contains(result.Notices, n => n.Contains("chỉ còn 3"));
@@ -219,8 +218,7 @@ public class CartTests
         var http = new DefaultHttpContext { Session = new TestSession() };
         CartHelper.SaveCart(http.Session, new List<CartItem> { Item(id, 3_000_000m, 4) });
 
-        await using (var db = database.CreateContext())
-            await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), db, NullLogger.Instance, CancellationToken.None);
+        await CartSync.RefreshAsync(http, new UnavailableCartApiClient(), database.Storefront(), NullLogger.Instance, CancellationToken.None);
 
         Assert.Equal(1, CartHelper.Count(http.Session));
     }

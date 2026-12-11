@@ -10,6 +10,9 @@ namespace YukiGamingStore.OrderService.Services;
 public sealed class OrderService(
     OrderDbContext db,
     IPaymentClient paymentClient,
+    ICouponClient couponClient,
+    ICatalogClient catalogClient,
+    INotificationClient notifications,
     ILogger<OrderService> logger) : IOrderService
 {
     public async Task<OrderOperationResult> CreateAsync(
@@ -31,21 +34,23 @@ public sealed class OrderService(
         if (existing is not null)
             return await ExistingOrderResultAsync(existing, request.UserId, cancellationToken);
 
-        // Không tin giá/tên do bên gọi gửi lên: kiểm tra từng sản phẩm với database trước khi ghi bất cứ thứ gì.
+        // Không tin giá/tên do bên gọi gửi lên: kiểm tra từng sản phẩm với CatalogService (chủ dữ liệu sản phẩm)
+        // trước khi ghi bất cứ thứ gì.
         // Sản phẩm phải còn bán (is_active, chưa xóa mềm) và đơn giá phải đúng giá bán hiện tại;
         // lệch giá thì từ chối để khách xem lại tổng tiền mới thay vì âm thầm tính số khác.
         if (request.Items.Any(item => item.Quantity <= 0))
             return Failure("Số lượng sản phẩm không hợp lệ.");
         var productIds = request.Items.Select(item => item.ProductId).Distinct().ToList();
-        var products = await db.SanPhams.AsNoTracking()
-            .Where(product => productIds.Contains(product.Id) && product.IsActive && product.DeletedAt == null)
-            .ToDictionaryAsync(product => product.Id, cancellationToken);
-        var variantsByProduct = (await db.BienTheSanPhams.AsNoTracking()
-                .Where(variant => productIds.Contains(variant.SanPhamId) && variant.IsActive)
-                .OrderBy(variant => variant.Id)
-                .ToListAsync(cancellationToken))
-            .GroupBy(variant => variant.SanPhamId)
-            .ToDictionary(group => group.Key, group => group.ToList());
+        Dictionary<long, CatalogProduct> products;
+        try
+        {
+            products = (await catalogClient.GetProductsAsync(productIds, cancellationToken)).ToDictionary(product => product.Id);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning(exception, "CatalogService unavailable while checking products of order {OrderCode}.", request.OrderCode);
+            return Failure("Chưa kiểm tra được sản phẩm vì dịch vụ sản phẩm tạm thời không phản hồi. Vui lòng thử lại sau ít phút.");
+        }
         var resolvedColors = new string?[request.Items.Count];
         for (var i = 0; i < request.Items.Count; i++)
         {
@@ -54,225 +59,232 @@ public sealed class OrderService(
                 return Failure($"Sản phẩm \"{requestItem.ProductName}\" không tồn tại hoặc đã ngừng bán.");
 
             // Giá đúng = giá bán + chênh lệch theo màu (cùng quy tắc với CartService và WebMvc VariantPricing).
-            var variants = variantsByProduct.GetValueOrDefault(product.Id) ?? new List<BienTheSanPham>();
+            var variants = product.Variants ?? new List<CatalogVariant>(); // màu đang bán, theo thứ tự Id
             var colorName = string.IsNullOrWhiteSpace(requestItem.Color) ? null : requestItem.Color.Trim();
-            BienTheSanPham? variant = null;
+            CatalogVariant? variant = null;
             if (colorName is not null)
             {
                 variant = variants.FirstOrDefault(candidate =>
-                    string.Equals(candidate.TenBienThe.Trim(), colorName, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(candidate.Name.Trim(), colorName, StringComparison.OrdinalIgnoreCase));
                 if (variant is null)
-                    return Failure($"Màu \"{colorName}\" của \"{product.Ten}\" không còn bán.");
+                    return Failure($"Màu \"{colorName}\" của \"{product.Name}\" không còn bán.");
             }
             else if (variants.Count > 1)
             {
                 // Không chọn màu: màu đầu tiên còn hàng (Shared/ColorStockRules.DefaultIndex), cùng quy tắc CartService/WebMvc.
-                variant = variants[YukiGamingStore.Shared.ColorStockRules.DefaultIndex(variants.Select(candidate => candidate.SoLuongTon).ToList())];
+                variant = variants[YukiGamingStore.Shared.ColorStockRules.DefaultIndex(variants.Select(candidate => candidate.Stock).ToList())];
             }
 
-            var unitPrice = product.GiaBan + (variant?.GiaChenhLech ?? 0);
+            var unitPrice = product.Price + (variant?.PriceDiff ?? 0);
             if (unitPrice <= 0)
-                return Failure($"\"{product.Ten}\" đang có giá không hợp lệ nên tạm ngừng bán.");
+                return Failure($"\"{product.Name}\" đang có giá không hợp lệ nên tạm ngừng bán.");
             if (requestItem.UnitPrice != unitPrice)
-                return Failure($"Giá sản phẩm \"{product.Ten}\" đã thay đổi. Vui lòng tải lại giỏ hàng để xem giá mới.");
-            resolvedColors[i] = variant?.TenBienThe ?? colorName;
+                return Failure($"Giá sản phẩm \"{product.Name}\" đã thay đổi. Vui lòng tải lại giỏ hàng để xem giá mới.");
+            resolvedColors[i] = variant?.Name ?? colorName;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = DateTime.Now;
         var subtotal = request.Items.Sum(item => item.UnitPrice * Math.Max(item.Quantity, 1));
         // Không tin phí ship do bên gọi gửi (cùng nguyên tắc với giá và mã giảm giá ở trên): bên gọi chỉ
         // chọn giao thường hay giao nhanh, số tiền do Shared/ShippingRules quyết định theo tạm tính đã kiểm tra.
         var shippingFee = YukiGamingStore.Shared.ShippingRules.Resolve(request.ShippingFee, subtotal);
 
-        // Không tin thẳng request.Discount từ bên gọi (WebMvc chỉ là một trong các nơi có thể gọi API
-        // này) — service tự kiểm tra lại mã giảm giá với dữ liệu của chính mình trước khi áp dụng.
-        MaGiamGia? coupon = null;
+        // Không tin thẳng request.Discount từ bên gọi: mã giảm giá do CartService (chủ sở hữu dữ liệu mã) kiểm tra
+        // và giữ lượt. Đây là bước 1 của saga đặt hàng — giữ lượt ở CartService TRƯỚC, rồi mới tạo đơn trong database
+        // của OrderService. Mọi đường thất bại phía sau đều trả lượt lại (bước bù trừ, xem khối finally bên dưới).
+        CouponClaimResult? claim = null;
         var discount = 0m;
         if (!string.IsNullOrWhiteSpace(request.CouponCode))
         {
             var code = request.CouponCode.Trim();
-            coupon = await db.MaGiamGias.FirstOrDefaultAsync(
-                item => item.MaCode == code && item.TrangThai && item.DeletedAt == null,
-                cancellationToken);
-            var today = DateTime.Today;
-            var couponValid = coupon is not null
-                && (!coupon.NgayBatDau.HasValue || coupon.NgayBatDau.Value.Date <= today)
-                && (!coupon.NgayHetHan.HasValue || coupon.NgayHetHan.Value.Date >= today)
-                && subtotal >= coupon.GiaTriDonToiThieu
-                && (!coupon.SoLanSuDungToiDa.HasValue || coupon.SoLanDaDung < coupon.SoLanSuDungToiDa.Value);
-            if (couponValid)
+            try
             {
-                discount = coupon!.Loai == "phan_tram" ? subtotal * coupon.GiaTri / 100m : coupon.GiaTri;
-                // Trần giảm giá = tạm tính (không giảm vào phí ship), giống CartService và WebMvc CouponHelper.
-                discount = Math.Min(discount, subtotal);
+                claim = await couponClient.ClaimAsync(code, subtotal, request.OrderCode, cancellationToken);
             }
-            else
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+            {
+                logger.LogWarning(exception, "CartService unavailable while claiming coupon {Code} for order {OrderCode}.", code, request.OrderCode);
+                return Failure("Chưa kiểm tra được mã giảm giá vì dịch vụ mã giảm giá tạm thời không phản hồi. Vui lòng thử lại sau hoặc bỏ mã giảm giá.");
+            }
+            if (!claim.Success)
             {
                 // Mã hết hạn/hết lượt/đơn chưa đủ tối thiểu ngay lúc đặt (ví dụ người khác vừa dùng lượt cuối):
                 // từ chối để khách xem lại, thay vì âm thầm bỏ giảm giá và tạo đơn với tổng tiền cao hơn số khách đã thấy.
-                return Failure($"Mã giảm giá {code} không còn áp dụng được. Vui lòng tải lại trang thanh toán để xem tổng tiền mới.");
+                return Failure($"Mã giảm giá {code} không còn áp dụng được ({claim.Message}). Vui lòng tải lại trang thanh toán để xem tổng tiền mới.");
             }
+            // Trần giảm giá = tạm tính (không giảm vào phí ship), CartService đã áp dụng.
+            discount = Math.Min(claim.Discount, subtotal);
         }
-        var total = subtotal + shippingFee - discount;
 
-        var order = new DonHang
-        {
-            MaDonHang = request.OrderCode,
-            TaiKhoanId = request.UserId,
-            MaGiamGiaId = coupon?.Id,
-            TenNguoiNhan = request.RecipientName,
-            SdtNguoiNhan = request.RecipientPhone,
-            EmailNguoiNhan = request.RecipientEmail,
-            DiaChiGiaoHang = request.DeliveryAddress,
-            TinhThanh = request.Province,
-            QuanHuyen = request.District,
-            PhuongXa = request.Ward,
-            TamTinh = subtotal,
-            PhiShip = shippingFee,
-            GiamGia = discount,
-            TongTien = total,
-            PhuongThucThanhToan = paymentMethod,
-            TrangThaiThanhToan = "chua_thanh_toan",
-            TrangThaiDonHang = "cho_xac_nhan",
-            GhiChu = request.Note,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        db.DonHangs.Add(order);
+        // Bước 2 của saga: giữ kho ở CatalogService (database riêng của nó). Mọi đường thất bại phía sau
+        // đều trả kho lại (bước bù trừ trong khối finally, chỉ cộng lại nếu CatalogService đã ghi nhận lần giữ này).
+        var stockLines = request.Items
+            .Select((item, index) => new StockLine(item.ProductId, resolvedColors[index], Math.Max(item.Quantity, 1)))
+            .ToList();
+        var committed = false;
+        var keepClaim = false;
+        var stockMayBeHeld = false;
+        var keepStock = false;
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            // Hai request cùng mã đơn chạy song song (khách bấm đặt 2 lần, hoặc gửi lại sau khi hết thời gian chờ):
-            // cả hai qua được bước kiểm tra ở trên, request sau vướng chỉ mục duy nhất UX_don_hangs_ma_don_hang.
-            // Hủy phần đang làm và trả về đơn đã tạo, thay vì báo lỗi 500.
-            await transaction.RollbackAsync(cancellationToken);
-            db.ChangeTracker.Clear();
-            var placed = await db.DonHangs.AsNoTracking()
-                .Include(item => item.ChiTiets)
-                .FirstOrDefaultAsync(item => item.MaDonHang == request.OrderCode, cancellationToken);
-            if (placed is null)
-                throw;
-            return await ExistingOrderResultAsync(placed, request.UserId, cancellationToken);
-        }
-
-        for (var i = 0; i < request.Items.Count; i++)
-        {
-            var requestItem = request.Items[i];
-            var quantity = Math.Max(requestItem.Quantity, 1);
-            var lineTotal = requestItem.UnitPrice * quantity;
-            var detail = new ChiTietDonHang
+            StockResult stock;
+            try
             {
-                DonHangId = order.Id,
-                SanPhamId = requestItem.ProductId,
-                TenSanPham = products[requestItem.ProductId].Ten,
-                AnhSanPham = requestItem.ProductImage,
-                MauSac = resolvedColors[i],
-                SoLuong = quantity,
-                DonGia = requestItem.UnitPrice,
-                ThanhTien = lineTotal,
+                stockMayBeHeld = true; // lỗi mạng giữa chừng: không biết đã giữ chưa -> vẫn chạy bù trừ cho chắc
+                stock = await catalogClient.ReserveAsync(request.OrderCode, stockLines, cancellationToken);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                logger.LogWarning(exception, "CatalogService unavailable while reserving stock for order {OrderCode}.", request.OrderCode);
+                return Failure("Chưa giữ được hàng vì dịch vụ sản phẩm tạm thời không phản hồi. Vui lòng thử lại sau ít phút.");
+            }
+            if (!stock.Success)
+            {
+                stockMayBeHeld = false;
+                return Failure(stock.Message ?? "Sản phẩm không đủ hàng trong kho.");
+            }
+
+            // Bước 3: tạo đơn trong database riêng của OrderService.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var total = subtotal + shippingFee - discount;
+
+            var order = new DonHang
+            {
+                MaDonHang = request.OrderCode,
+                TaiKhoanId = request.UserId,
+                MaGiamGiaId = claim?.CouponId,
+                TenNguoiNhan = request.RecipientName,
+                SdtNguoiNhan = request.RecipientPhone,
+                EmailNguoiNhan = request.RecipientEmail,
+                DiaChiGiaoHang = request.DeliveryAddress,
+                TinhThanh = request.Province,
+                QuanHuyen = request.District,
+                PhuongXa = request.Ward,
+                TamTinh = subtotal,
+                PhiShip = shippingFee,
+                GiamGia = discount,
+                TongTien = total,
+                PhuongThucThanhToan = paymentMethod,
+                TrangThaiThanhToan = "chua_thanh_toan",
+                TrangThaiDonHang = "cho_xac_nhan",
+                GhiChu = request.Note,
                 CreatedAt = now,
                 UpdatedAt = now
             };
-            // Chỉ Add một lần: DonHangId đã trỏ về order.Id nên EF Core tự "fixup" thêm
-            // detail vào order.ChiTiets. Add thêm thủ công ở đây từng làm response trả về
-            // mỗi dòng sản phẩm bị lặp đôi.
-            db.ChiTietDonHangs.Add(detail);
-        }
+            db.DonHangs.Add(order);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Hai request cùng mã đơn chạy song song (khách bấm đặt 2 lần, hoặc gửi lại sau khi hết thời gian chờ):
+                // cả hai qua được bước kiểm tra ở trên, request sau vướng chỉ mục duy nhất UX_don_hangs_ma_don_hang.
+                // Hủy phần đang làm và trả về đơn đã tạo, thay vì báo lỗi 500.
+                await transaction.RollbackAsync(cancellationToken);
+                db.ChangeTracker.Clear();
+                var placed = await db.DonHangs.AsNoTracking()
+                    .Include(item => item.ChiTiets)
+                    .FirstOrDefaultAsync(item => item.MaDonHang == request.OrderCode, cancellationToken);
+                if (placed is null)
+                    throw;
+                // Lượt mã và kho giữ theo mã đơn nên phần vừa "giữ" chính là của đơn đã tạo: không trả lại.
+                keepClaim = claim is not null && placed.MaGiamGiaId == claim.CouponId;
+                keepStock = true;
+                return await ExistingOrderResultAsync(placed, request.UserId, cancellationToken);
+            }
 
+            for (var i = 0; i < request.Items.Count; i++)
+            {
+                var requestItem = request.Items[i];
+                var quantity = Math.Max(requestItem.Quantity, 1);
+                var lineTotal = requestItem.UnitPrice * quantity;
+                var detail = new ChiTietDonHang
+                {
+                    DonHangId = order.Id,
+                    SanPhamId = requestItem.ProductId,
+                    TenSanPham = products[requestItem.ProductId].Name,
+                    AnhSanPham = requestItem.ProductImage,
+                    MauSac = resolvedColors[i],
+                    SoLuong = quantity,
+                    DonGia = requestItem.UnitPrice,
+                    ThanhTien = lineTotal,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                // Chỉ Add một lần: DonHangId đã trỏ về order.Id nên EF Core tự "fixup" thêm
+                // detail vào order.ChiTiets. Add thêm thủ công ở đây từng làm response trả về
+                // mỗi dòng sản phẩm bị lặp đôi.
+                db.ChiTietDonHangs.Add(detail);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            committed = true;
+            await NotifyAsync(new[]
+            {
+                new OrderNotification("admin", "don_hang", "Đơn hàng mới " + order.MaDonHang,
+                    $"Khách {order.TenNguoiNhan} vừa đặt đơn {order.MaDonHang} trị giá {total.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))}đ.",
+                    "/admin/don-hang")
+            });
+            await EnsurePaymentAsync(order, cancellationToken);
+            return Success(MapOrder(order), "Tạo đơn hàng thành công.");
+        }
+        finally
+        {
+            // Bước bù trừ của saga: đã giữ lượt ở CartService nhưng đơn không được tạo (hết hàng, deadlock, lỗi bất ngờ)
+            // thì trả lượt lại. Dùng CancellationToken.None để vẫn trả được khi request vừa bị hủy.
+            if (claim is { Success: true } && !committed && !keepClaim)
+                await ReleaseCouponAsync(request.OrderCode, CancellationToken.None);
+            if (stockMayBeHeld && !committed && !keepStock)
+                await ReleaseStockAsync(request.OrderCode, stockLines, requireReserved: true);
+        }
+    }
+
+    // Trả kho ở CatalogService. CatalogService tắt đúng lúc này thì chỉ ghi log lỗi để xử lý tay
+    // (sổ giữ/trả kho theo mã đơn ở CatalogService giúp gọi lại an toàn; tự thử lại cần hàng đợi/outbox — ngoài phạm vi).
+    private async Task ReleaseStockAsync(string orderCode, IReadOnlyList<StockLine> lines, bool requireReserved)
+    {
         try
         {
-            // Trừ kho nguyên tử ngay tại DB: điều kiện SoLuongTon >= quantity nằm trong
-            // WHERE của UPDATE nên SQL Server tự khóa dòng, 2 đơn cùng tranh 1 sản phẩm
-            // sẽ tuần tự hoá thay vì cùng đọc-rồi-ghi đè lên nhau.
-            // Gộp theo sản phẩm (cùng sản phẩm khác màu là 1 dòng kho) và luôn khóa theo thứ tự Id tăng dần:
-            // nếu đơn A khóa sp1 rồi chờ sp2 trong khi đơn B khóa sp2 rồi chờ sp1 thì SQL Server báo deadlock.
-            foreach (var line in request.Items.GroupBy(item => item.ProductId).OrderBy(group => group.Key))
-            {
-                var productId = line.Key;
-                var quantity = line.Sum(item => item.Quantity);
-                var updatedRows = await db.SanPhams
-                    .Where(item => item.Id == productId && item.SoLuongTon >= quantity)
-                    .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - quantity)
-                            .SetProperty(item => item.LuotBan, item => item.LuotBan + quantity),
-                        cancellationToken);
-                if (updatedRows == 0)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return Failure($"Sản phẩm \"{products[productId].Ten}\" không đủ hàng trong kho.");
-                }
-
-                // Sản phẩm có từ 2 màu: trừ thêm tồn của từng màu (Shared/ColorStockRules.cs), cùng kiểu UPDATE có điều kiện.
-                var variants = variantsByProduct.GetValueOrDefault(productId) ?? new List<BienTheSanPham>();
-                if (!YukiGamingStore.Shared.ColorStockRules.IsTracked(variants.Count))
-                    continue;
-                var colorLines = request.Items
-                    .Select((item, index) => (item, color: resolvedColors[index]))
-                    .Where(line => line.item.ProductId == productId && line.color is not null)
-                    .GroupBy(line => variants.First(candidate => YukiGamingStore.Shared.ColorStockRules.SameColor(candidate.TenBienThe, line.color)).Id)
-                    .OrderBy(group => group.Key);
-                foreach (var colorLine in colorLines)
-                {
-                    var variantId = colorLine.Key;
-                    var colorQuantity = colorLine.Sum(line => line.item.Quantity);
-                    var colorRows = await db.BienTheSanPhams
-                        .Where(item => item.Id == variantId && item.SoLuongTon >= colorQuantity)
-                        .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - colorQuantity), cancellationToken);
-                    if (colorRows == 0)
-                    {
-                        await transaction.RollbackAsync(cancellationToken);
-                        return Failure($"Sản phẩm \"{products[productId].Ten}\" màu {colorLine.First().color} không đủ hàng trong kho.");
-                    }
-                }
-            }
+            var result = await catalogClient.ReleaseAsync(orderCode, lines, requireReserved, CancellationToken.None);
+            if (!result.Success)
+                logger.LogError("CatalogService refused to release stock of order {OrderCode}: {Message}", orderCode, result.Message);
         }
-        catch (Exception exception) when (IsDeadlock(exception))
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            // SQL Server đã chọn đơn này làm "nạn nhân" và tự rollback: không có gì được ghi, khách đặt lại là được.
-            logger.LogWarning(exception, "Deadlock while reserving stock for order {OrderCode}.", request.OrderCode);
-            db.ChangeTracker.Clear();
-            return Failure("Hệ thống đang xử lý nhiều đơn cùng lúc nên chưa giữ được hàng cho bạn. Vui lòng bấm Đặt hàng lại.");
+            logger.LogError(exception, "Could not release stock of order {OrderCode} at CatalogService; release it manually.", orderCode);
         }
+    }
 
-        db.ThongBaos.Add(new ThongBao
-        {
-            DoiTuong = "admin",
-            Loai = "don_hang",
-            TieuDe = "Đơn hàng mới " + order.MaDonHang,
-            NoiDung = $"Khách {order.TenNguoiNhan} vừa đặt đơn {order.MaDonHang} trị giá {total.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))}đ.",
-            Link = "/admin/don-hang",
-            DaDoc = false,
-            CreatedAt = now
-        });
+    private static List<StockLine> StockLinesOf(DonHang order) =>
+        order.ChiTiets.Select(detail => new StockLine(detail.SanPhamId, detail.MauSac, detail.SoLuong)).ToList();
 
-        if (coupon is not null)
+    // Thông báo gửi sang WebMvc sau khi commit. WebMvc không phản hồi thì chỉ ghi log (đơn đã tạo/hủy đúng).
+    private async Task NotifyAsync(IReadOnlyList<OrderNotification> items)
+    {
+        try
         {
-            // Tăng lượt bằng 1 câu UPDATE có điều kiện (như trừ kho): 2 đơn cùng dùng lượt cuối thì
-            // chỉ 1 đơn được cộng, đơn kia rollback thay vì cả hai cùng đọc "còn lượt" rồi vượt giới hạn.
-            var couponId = coupon.Id;
-            var claimed = await db.MaGiamGias
-                .Where(item => item.Id == couponId
-                    && (item.SoLanSuDungToiDa == null || item.SoLanDaDung < item.SoLanSuDungToiDa))
-                .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLanDaDung, item => item.SoLanDaDung + 1)
-                        .SetProperty(item => item.UpdatedAt, now),
-                    cancellationToken);
-            if (claimed == 0)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return Failure($"Mã giảm giá {coupon.MaCode} vừa hết lượt sử dụng. Vui lòng tải lại trang thanh toán.");
-            }
+            await notifications.SendAsync(items, CancellationToken.None);
         }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning(exception, "Could not send {Count} notification(s) to WebMvc.", items.Count);
+        }
+    }
 
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await EnsurePaymentAsync(order, cancellationToken);
-        return Success(MapOrder(order), "Tạo đơn hàng thành công.");
+    // Trả lượt mã ở CartService. CartService tắt đúng lúc này thì chỉ ghi log lỗi để xử lý tay:
+    // muốn tự thử lại cần thêm hàng đợi/outbox — ngoài phạm vi bản thử này.
+    private async Task ReleaseCouponAsync(string orderCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await couponClient.ReleaseAsync(orderCode, cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogError(exception, "Could not release coupon usage of order {OrderCode} at CartService; release it manually.", orderCode);
+        }
     }
 
     public async Task<OrderDto?> GetByCodeAsync(
@@ -344,22 +356,22 @@ public sealed class OrderService(
             return Failure("Đơn hàng không thể hủy ở trạng thái hiện tại.");
 
         var refunded = await ReleaseCancelledOrderAsync(order, now, cancellationToken);
-
-        // Báo admin biết khách tự hủy (trước đây chỉ có thông báo khi đặt đơn và khi admin đổi trạng thái).
-        db.ThongBaos.Add(new ThongBao
-        {
-            DoiTuong = "admin",
-            Loai = "trang_thai_don",
-            TieuDe = "Khách hủy đơn " + order.MaDonHang,
-            NoiDung = $"Khách {order.TenNguoiNhan} đã tự hủy đơn {order.MaDonHang}. Tồn kho và lượt mã giảm giá đã được hoàn lại."
-                + (refunded > 0 ? " Khoản đã thanh toán online (mô phỏng) đã được hoàn." : ""),
-            Link = $"/admin/don-hang/{order.Id}",
-            DaDoc = false,
-            CreatedAt = now
-        });
-        await db.SaveChangesAsync(cancellationToken);
-
         await transaction.CommitAsync(cancellationToken);
+
+        // Saga hủy đơn: đơn đã hủy xong trong database của OrderService, giờ báo các service chủ dữ liệu khác:
+        // trả kho (CatalogService), trả lượt mã (CartService), cập nhật bản ghi thanh toán (PaymentService).
+        await ReleaseStockAsync(order.MaDonHang, StockLinesOf(order), requireReserved: false);
+        if (order.MaGiamGiaId.HasValue)
+            await ReleaseCouponAsync(order.MaDonHang, CancellationToken.None);
+        await CancelPaymentAsync(order);
+        // Báo admin biết khách tự hủy.
+        await NotifyAsync(new[]
+        {
+            new OrderNotification("admin", "trang_thai_don", "Khách hủy đơn " + order.MaDonHang,
+                $"Khách {order.TenNguoiNhan} đã tự hủy đơn {order.MaDonHang}. Tồn kho và lượt mã giảm giá đã được hoàn lại."
+                + (refunded > 0 ? " Khoản đã thanh toán online (mô phỏng) đã được hoàn." : ""),
+                $"/admin/don-hang/{order.Id}")
+        });
         order.TrangThaiDonHang = "da_huy";
         order.UpdatedAt = now;
         return Success(MapOrder(order), refunded > 0
@@ -411,31 +423,22 @@ public sealed class OrderService(
             }
 
             await ReleaseCancelledOrderAsync(order, now, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             var minutes = (int)maxAge.TotalMinutes;
-            db.ThongBaos.Add(new ThongBao
+            await ReleaseStockAsync(order.MaDonHang, StockLinesOf(order), requireReserved: false);
+            if (order.MaGiamGiaId.HasValue)
+                await ReleaseCouponAsync(order.MaDonHang, CancellationToken.None);
+            await CancelPaymentAsync(order);
+            await NotifyAsync(new[]
             {
-                TaiKhoanId = order.TaiKhoanId,
-                DoiTuong = "customer",
-                Loai = "trang_thai_don",
-                TieuDe = "Đơn " + order.MaDonHang + " đã tự hủy",
-                NoiDung = $"Đơn {order.MaDonHang} chưa được thanh toán sau {minutes} phút nên đã tự hủy và hàng được trả về kho. Bạn có thể đặt lại nếu vẫn muốn mua.",
-                Link = $"/don-hang/{order.MaDonHang}",
-                DaDoc = false,
-                CreatedAt = now
+                new OrderNotification("customer", "trang_thai_don", "Đơn " + order.MaDonHang + " đã tự hủy",
+                    $"Đơn {order.MaDonHang} chưa được thanh toán sau {minutes} phút nên đã tự hủy và hàng được trả về kho. Bạn có thể đặt lại nếu vẫn muốn mua.",
+                    $"/don-hang/{order.MaDonHang}", order.TaiKhoanId),
+                new OrderNotification("admin", "trang_thai_don", "Tự hủy đơn " + order.MaDonHang,
+                    $"Đơn {order.MaDonHang} ({order.PhuongThucThanhToan}) chưa thanh toán sau {minutes} phút nên đã tự hủy. Tồn kho và lượt mã giảm giá đã được hoàn lại.",
+                    $"/admin/don-hang/{order.Id}")
             });
-            db.ThongBaos.Add(new ThongBao
-            {
-                DoiTuong = "admin",
-                Loai = "trang_thai_don",
-                TieuDe = "Tự hủy đơn " + order.MaDonHang,
-                NoiDung = $"Đơn {order.MaDonHang} ({order.PhuongThucThanhToan}) chưa thanh toán sau {minutes} phút nên đã tự hủy. Tồn kho và lượt mã giảm giá đã được hoàn lại.",
-                Link = $"/admin/don-hang/{order.Id}",
-                DaDoc = false,
-                CreatedAt = now
-            });
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             expired++;
             logger.LogInformation("Order {OrderCode} expired: online payment not completed within {Minutes} minutes.",
                 order.MaDonHang, minutes);
@@ -443,83 +446,27 @@ public sealed class OrderService(
         return expired;
     }
 
-    // Cộng lại tồn của màu đã bán (sản phẩm có từ 2 màu đang bán, Shared/ColorStockRules.cs). Màu đã bị xóa thì bỏ qua,
-    // tồn sản phẩm vẫn được cộng ở nơi gọi.
-    private async Task ReleaseColorStockAsync(ChiTietDonHang detail, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(detail.MauSac) || detail.SoLuong <= 0)
-            return;
-        var variants = await db.BienTheSanPhams.AsNoTracking()
-            .Where(item => item.SanPhamId == detail.SanPhamId)
-            .OrderByDescending(item => item.IsActive).ThenBy(item => item.Id)
-            .ToListAsync(cancellationToken);
-        if (!YukiGamingStore.Shared.ColorStockRules.IsTracked(variants.Count(item => item.IsActive)))
-            return;
-        var variant = variants.FirstOrDefault(item => YukiGamingStore.Shared.ColorStockRules.SameColor(item.TenBienThe, detail.MauSac));
-        if (variant is null)
-            return;
-        await db.BienTheSanPhams.Where(item => item.Id == variant.Id)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + detail.SoLuong), cancellationToken);
-    }
-
-    // Phần việc chung khi một đơn chuyển sang "da_huy" (khách tự hủy hoặc tự hủy vì quá hạn thanh toán).
-    // Phải gọi trong cùng transaction với câu UPDATE đổi trạng thái. Trả về số thanh toán đã hoàn tiền.
+    // Phần việc trong database đơn hàng khi một đơn chuyển sang "da_huy" (khách tự hủy hoặc tự hủy vì quá hạn thanh toán).
+    // Phải gọi trong cùng transaction với câu UPDATE đổi trạng thái. Trả về số đơn đã chuyển sang hoàn tiền (0 hoặc 1).
+    // Trả kho (CatalogService) làm SAU khi commit, qua API (ReleaseStockAsync).
     private async Task<int> ReleaseCancelledOrderAsync(DonHang order, DateTime now, CancellationToken cancellationToken)
     {
-        // Đơn đã trừ kho lúc tạo (xem CreateAsync) — hủy đơn phải hoàn lại đúng số lượng đó,
-        // nếu không tồn kho sẽ bị mất dần theo mỗi đơn bị hủy.
-        // Cùng thứ tự khóa theo Id sản phẩm với lúc tạo đơn để hủy đơn và đặt đơn chạy song song không deadlock.
-        foreach (var detail in order.ChiTiets.OrderBy(item => item.SanPhamId))
-        {
-            await db.SanPhams.Where(item => item.Id == detail.SanPhamId)
-                .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + detail.SoLuong)
-                        .SetProperty(item => item.LuotBan, item => item.LuotBan > detail.SoLuong ? item.LuotBan - detail.SoLuong : 0),
-                    cancellationToken);
-            await ReleaseColorStockAsync(detail, cancellationToken);
-        }
-
-        // Trả lại lượt dùng mã giảm giá đã tính lúc tạo đơn, nếu không mã giới hạn lượt sẽ "mất" một lượt mỗi đơn hủy.
-        if (order.MaGiamGiaId.HasValue)
-        {
-            await db.MaGiamGias
-                .Where(item => item.Id == order.MaGiamGiaId.Value && item.SoLanDaDung > 0)
-                .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLanDaDung, item => item.SoLanDaDung - 1)
-                        .SetProperty(item => item.UpdatedAt, now),
-                    cancellationToken);
-        }
-
-        // Thanh toán chưa hoàn tất của đơn đã hủy không còn hiệu lực.
-        await db.ThanhToans
-            .Where(item => item.DonHangId == order.Id && item.TrangThai == "pending")
-            .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(item => item.TrangThai, "failed")
-                    .SetProperty(item => item.UpdatedAt, now),
-                cancellationToken);
-
-        // Đơn đã thanh toán online (QR/MoMo mô phỏng, xem WebMvc ThanhToanQrController) bị hủy: hoàn tiền mô phỏng
-        // ngay, tránh trạng thái "đơn đã hủy nhưng vẫn đã thanh toán". Đồ án không nối cổng thanh toán thật
-        // nên không có khoản tiền thật nào cần hoàn; nếu sau này nối thật thì phải gọi API hoàn tiền của cổng ở đây.
-        var refunded = await db.ThanhToans
-            .Where(item => item.DonHangId == order.Id && item.TrangThai == "success")
-            .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(item => item.TrangThai, "refunded")
-                    .SetProperty(item => item.UpdatedAt, now),
-                cancellationToken);
+        // Đơn đã thanh toán online (VietQR, mô phỏng) bị hủy: chuyển "đã hoàn tiền" ngay trong database đơn hàng,
+        // tránh trạng thái "đơn đã hủy nhưng vẫn đã thanh toán". Đọc trạng thái bằng UPDATE có điều kiện sau khi dòng đơn
+        // đã bị khóa bởi câu đổi trạng thái hủy, nên không lệch với lần ghi nhận thanh toán chạy song song.
+        // Bản ghi giao dịch nằm ở database riêng của PaymentService: bên gọi báo PaymentService sau khi commit
+        // (CancelPaymentAsync). Đồ án không nối cổng thật nên "hoàn tiền" chỉ là ghi nhận.
+        var refunded = await db.DonHangs
+            .Where(item => item.Id == order.Id && item.TrangThaiThanhToan == "da_thanh_toan")
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.TrangThaiThanhToan, "da_hoan_tien"), cancellationToken);
         if (refunded > 0)
-        {
-            await db.DonHangs.Where(item => item.Id == order.Id)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.TrangThaiThanhToan, "da_hoan_tien"), cancellationToken);
             order.TrangThaiThanhToan = "da_hoan_tien";
-        }
         return refunded;
     }
 
     private async Task EnsurePaymentAsync(DonHang order, CancellationToken cancellationToken)
     {
-        var useLocalFallback = false;
+        var missing = false;
         try
         {
             var result = await paymentClient.CreateAsync(
@@ -527,46 +474,36 @@ public sealed class OrderService(
                 order.PhuongThucThanhToan,
                 order.TongTien,
                 cancellationToken);
-            useLocalFallback = !result.Success;
-            if (useLocalFallback)
+            missing = !result.Success;
+            if (missing)
                 logger.LogWarning("PaymentService rejected payment creation for order {OrderCode}: {Message}",
                     order.MaDonHang, result.Message);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            useLocalFallback = true;
+            missing = true;
             logger.LogWarning(exception,
-                "PaymentService is unavailable. Order {OrderCode} is using the local payment fallback.",
+                "PaymentService is unavailable while creating the payment record of order {OrderCode}.",
                 order.MaDonHang);
         }
 
-        if (!useLocalFallback)
-            return;
+        // PaymentService không phản hồi: đơn vẫn được tạo. Bản ghi thanh toán sẽ được tạo lại khi cần
+        // (WebMvc tự tạo nếu thiếu lúc ghi nhận VietQR). Không còn ghi thẳng bảng thanh toán của PaymentService.
+        if (missing)
+            logger.LogWarning("Payment record for order {OrderCode} was not created; it will be created on demand.", order.MaDonHang);
+    }
 
+    // Báo PaymentService rằng đơn đã hủy (chờ -> thất bại, đã thu -> đã hoàn tiền). Gọi SAU khi commit việc hủy.
+    // PaymentService tắt đúng lúc này thì chỉ ghi log lỗi (cần hàng đợi/outbox để tự thử lại — ngoài phạm vi bản thử).
+    private async Task CancelPaymentAsync(DonHang order)
+    {
         try
         {
-            if (await db.ThanhToans.AnyAsync(
-                payment => payment.DonHangId == order.Id,
-                cancellationToken))
-                return;
-
-            var now = DateTime.Now;
-            db.ThanhToans.Add(new ThanhToan
-            {
-                DonHangId = order.Id,
-                CongThanhToan = order.PhuongThucThanhToan,
-                SoTien = order.TongTien,
-                TrangThai = "pending",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-            await db.SaveChangesAsync(cancellationToken);
+            await paymentClient.CancelForOrderAsync(order.Id, CancellationToken.None);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            logger.LogError(exception,
-                "Could not create the local payment fallback for order {OrderCode}.",
-                order.MaDonHang);
+            logger.LogError(exception, "Could not update the payment record of cancelled order {OrderCode} at PaymentService.", order.MaDonHang);
         }
     }
 
@@ -602,18 +539,6 @@ public sealed class OrderService(
             detail.SoLuong,
             detail.DonGia,
             detail.ThanhTien)).ToList());
-
-    // Lỗi 1205 của SQL Server: transaction bị chọn làm nạn nhân deadlock và đã bị rollback.
-    // Có thể nằm trực tiếp hoặc bị EF Core bọc trong DbUpdateException.
-    private static bool IsDeadlock(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
-                return true;
-        }
-        return false;
-    }
 
     private static OrderOperationResult Success(OrderDto order, string message) =>
         new(true, message, order);

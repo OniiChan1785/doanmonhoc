@@ -1,6 +1,7 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Integrations.Cart;
+using YukiGamingStore.Integrations.Coupons;
+using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Helpers;
@@ -11,49 +12,68 @@ namespace YukiGamingStore.Helpers;
 // giảm số lượng vượt tồn kho, tính lại mã giảm giá. Notices là các câu báo cho khách biết đã đổi gì.
 public static class CartSync
 {
-    public sealed record Result(List<CartItem> Items, List<string> Notices, string Source);
+    // Nguồn dữ liệu giỏ (trang giỏ trả trong header X-Cart-Source):
+    // - ApiGateway: CartService (qua ApiGateway) đã trả lời, kể cả khi giỏ trống;
+    // - SessionFallback: CartService/Gateway không phản hồi, dùng bản sao trong session, giá/tồn kho hỏi CatalogService.
+    public const string SourceApiGateway = "ApiGateway";
+    public const string SourceSessionFallback = "SessionFallback";
+
+    // Totals: tổng tiền CartService tính (null khi dùng nhánh dự phòng, trang tự tính từ session).
+    public sealed record Result(List<CartItem> Items, List<string> Notices, string Source, CartTotalsApiModel? Totals = null);
 
     public static async Task<Result> RefreshAsync(
-        HttpContext http, ICartApiClient cartApi, YukiDbContext db, ILogger logger, CancellationToken cancellationToken)
+        HttpContext http, ICartApiClient cartApi, IStorefrontApiClient catalog, ILogger logger, CancellationToken cancellationToken)
     {
         var session = http.Session;
-        var items = CartHelper.GetCart(session);
-        if (items.Count == 0)
-            return new Result(items, new List<string>(), "Empty");
-
         try
         {
-            var result = await cartApi.RefreshAsync(
-                items, CartHelper.CouponCode(session), CartHelper.CouponDiscount(session), cancellationToken);
+            // Giỏ lưu ở CartService (Helpers/CartStore.cs): đồng bộ bản sao trong session rồi nhờ CartService làm mới giá/tồn kho.
+            // Luôn hỏi CartService, kể cả khi bản sao đang trống: giỏ có thể vừa được thêm ở máy khác.
+            await CartStore.SyncAsync(http, cartApi, cancellationToken);
+            var key = CartStore.Key(http);
+            var result = await cartApi.RefreshAsync(key, cancellationToken);
             if (result.Success && result.Data is not null)
             {
-                var refreshed = result.Data.ToModels();
-                CartHelper.SaveCart(session, refreshed);
-                if (string.IsNullOrWhiteSpace(result.Data.CouponCode))
-                    CartHelper.ClearCoupon(session);
-                else
-                    CartHelper.SetCoupon(session, result.Data.CouponCode, result.Data.CouponDiscount);
-                return new Result(refreshed, result.Notices ?? new List<string>(), "ApiGateway");
+                CartStore.Save(http, key, result.Data);
+                // Giỏ trống vẫn là dữ liệu CartService trả về (tổng tiền = 0), không phải nhánh dự phòng.
+                return new Result(result.Data.ToModels(), result.Notices ?? new List<string>(), SourceApiGateway, result.Data.Totals);
             }
         }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException
-            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception exception) when (CartStore.IsUnavailable(exception, cancellationToken))
         {
-            logger.LogWarning(exception, "Cart API through Gateway is unavailable. Cart refresh is using the database fallback.");
+            logger.LogWarning(exception, "Cart API through Gateway is unavailable. Cart refresh is using the session fallback.");
         }
 
-        return await RefreshFromDatabaseAsync(session, db, items, cancellationToken);
+        var items = CartHelper.GetCart(session);
+        if (items.Count == 0)
+            return new Result(items, new List<string>(), SourceSessionFallback);
+
+        // Mã giảm giá kiểm tra qua API của CartService (chủ sở hữu dữ liệu mã). Test không đăng ký client thì bỏ qua.
+        var coupons = http.RequestServices?.GetService(typeof(ICouponApiClient)) as ICouponApiClient;
+        Result fallback;
+        try
+        {
+            fallback = await RefreshFromCatalogAsync(session, catalog, coupons, items, cancellationToken);
+        }
+        catch (Exception exception) when (CartStore.IsUnavailable(exception, cancellationToken))
+        {
+            // CatalogService cũng không phản hồi: giữ nguyên giỏ, báo khách. Đặt hàng vẫn do OrderService kiểm tra lại giá và tồn kho.
+            logger.LogWarning(exception, "Catalog API is unavailable too. The session cart is shown without refreshing prices.");
+            return new Result(items, new List<string> { "Chưa kiểm tra lại được giá và tồn kho mới nhất, vui lòng tải lại trang sau ít phút." }, SourceSessionFallback);
+        }
+        // Bản sao vừa được sửa (giá, số lượng) mà CartService chưa biết: đẩy lên khi CartService chạy lại.
+        CartStore.MarkDirty(http);
+        return fallback;
     }
 
-    // Fallback khi CartService/Gateway không phản hồi: cùng luật với CartService.RefreshAsync nhưng đọc thẳng database.
-    private static async Task<Result> RefreshFromDatabaseAsync(
-        ISession session, YukiDbContext db, List<CartItem> items, CancellationToken cancellationToken)
+    // Fallback khi CartService/Gateway không phản hồi: cùng luật với CartService.RefreshAsync, sản phẩm lấy qua API
+    // của CatalogService (Database per Service: WebMvc không đọc thẳng bảng sản phẩm).
+    private static async Task<Result> RefreshFromCatalogAsync(
+        ISession session, IStorefrontApiClient catalog, ICouponApiClient? coupons, List<CartItem> items, CancellationToken cancellationToken)
     {
-        var ids = items.Select(i => i.SanPhamId).Distinct().ToList();
-        var products = await db.SanPhams.AsNoTracking()
-            .Include(p => p.HinhAnhs).Include(p => p.ThuongHieu).Include(p => p.BienThes)
-            .Where(p => ids.Contains(p.Id) && p.IsActive && p.DeletedAt == null)
-            .ToDictionaryAsync(p => p.Id, cancellationToken);
+        var products = (await catalog.ProductsByIdsAsync(items.Select(i => i.SanPhamId), cancellationToken))
+            .Where(p => p.IsActive && p.DeletedAt == null)
+            .ToDictionary(p => p.Id);
 
         var notices = new List<string>();
         var refreshed = new List<CartItem>();
@@ -101,10 +121,13 @@ public static class CartSync
         }
 
         CartHelper.SaveCart(session, refreshed);
-        var couponNotice = await CouponHelper.RevalidateSessionCouponAsync(
-            db, session, refreshed.Sum(i => i.ThanhTien), cancellationToken);
-        if (couponNotice != null) notices.Add(couponNotice);
-        return new Result(refreshed, notices, "DatabaseFallback");
+        if (coupons is not null)
+        {
+            var couponNotice = await CouponHelper.RevalidateSessionCouponAsync(
+                coupons, session, refreshed.Sum(i => i.ThanhTien), cancellationToken);
+            if (couponNotice != null) notices.Add(couponNotice);
+        }
+        return new Result(refreshed, notices, SourceSessionFallback);
     }
 
     private static string Vnd(decimal amount) =>

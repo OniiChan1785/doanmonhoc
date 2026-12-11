@@ -21,10 +21,33 @@ public class OrderMailerTests
         }
     }
 
+    // OrderMailer lấy đơn qua API quản trị của OrderService (database riêng). Test giả lập API đó:
+    // GET api/orders/admin/by-code/{ma} trả đơn (kèm dòng hàng) đọc từ database thử.
+    private sealed class FakeOrderApi(TestDatabase database) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var code = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath.Split('/').Last());
+            await using var db = database.CreateContext();
+            var order = await db.DonHangs.AsNoTracking().Include(d => d.ChiTiets).FirstOrDefaultAsync(d => d.MaDonHang == code, cancellationToken);
+            if (order == null) return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            {
+                ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles
+            };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(order, options: options)
+            };
+        }
+    }
+
     private static (OrderMailer Mailer, FakeSender Sender) Create(TestDatabase database)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => database.CreateContext());
+        services.AddScoped(_ => new YukiGamingStore.Integrations.Admin.AdminOrderApiClient(
+            new HttpClient(new FakeOrderApi(database)) { BaseAddress = new Uri("http://order.test/") }));
         var provider = services.BuildServiceProvider();
         var sender = new FakeSender();
         var mailer = new OrderMailer(provider.GetRequiredService<IServiceScopeFactory>(), sender,

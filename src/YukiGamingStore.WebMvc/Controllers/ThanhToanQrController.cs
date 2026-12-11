@@ -3,9 +3,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Orders;
 using YukiGamingStore.Models;
 using YukiGamingStore.Shared;
 
@@ -17,8 +17,9 @@ namespace YukiGamingStore.Controllers;
 // Chưa cấu hình tài khoản nhận tiền (mục VietQr trong appsettings) thì trang chạy ở chế độ MÔ PHỎNG:
 // nút giả lập đưa cùng một payload qua đúng đường xử lý của webhook, không có tiền thật.
 [Authorize]
+// Đơn hàng đọc qua OrderService (Database per Service); OrderService không phản hồi thì trả 503.
 public class ThanhToanQrController(
-    YukiDbContext db,
+    IOrderApiClient orders,
     QrPaymentProcessor processor,
     IOptionsSnapshot<VietQrOptions> vietQr,
     IWebHostEnvironment environment,
@@ -30,7 +31,8 @@ public class ThanhToanQrController(
     [HttpGet("/thanh-toan/qr/{ma}")]
     public async Task<IActionResult> Index(string ma, CancellationToken cancellationToken)
     {
-        var order = await FindOwnOrderAsync(ma, cancellationToken);
+        var (order, unavailable) = await FindOwnOrderAsync(ma, cancellationToken);
+        if (unavailable) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (order == null) return NotFound();
         if (!ViewHelpers.UsesQrPayment(order.PhuongThucThanhToan)) return Redirect("/don-hang/" + ma);
         if (order.TrangThaiThanhToan == "da_thanh_toan") return Redirect("/don-hang/thanh-cong/" + ma);
@@ -63,7 +65,8 @@ public class ThanhToanQrController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Status(string ma, CancellationToken cancellationToken)
     {
-        var order = await FindOwnOrderAsync(ma, cancellationToken);
+        var (order, unavailable) = await FindOwnOrderAsync(ma, cancellationToken);
+        if (unavailable) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = UnavailableMessage });
         if (order == null) return NotFound(new { message = "Không tìm thấy đơn hàng." });
         var isPaid = order.TrangThaiThanhToan == "da_thanh_toan";
         return Json(new
@@ -81,7 +84,8 @@ public class ThanhToanQrController(
     {
         if (!vietQr.Value.AllowsSimulation(environment.IsDevelopment()))
             return NotFound(new { message = "Chế độ giả lập đã tắt." });
-        var order = await FindOwnOrderAsync(ma, cancellationToken);
+        var (order, unavailable) = await FindOwnOrderAsync(ma, cancellationToken);
+        if (unavailable) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = UnavailableMessage });
         if (order == null) return NotFound(new { message = "Không tìm thấy đơn hàng." });
 
         var body = JsonSerializer.SerializeToUtf8Bytes(new
@@ -133,15 +137,27 @@ public class ThanhToanQrController(
             QrPaymentOutcome.Paid or QrPaymentOutcome.AlreadyPaid => Ok(payload),
             QrPaymentOutcome.OrderNotFound => NotFound(payload),
             QrPaymentOutcome.AmountMismatch => BadRequest(payload),
+            // PaymentService tạm không phản hồi: 503 để ngân hàng gửi lại webhook sau.
+            QrPaymentOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable, payload),
             _ => Conflict(payload),
         };
     }
 
-    private async Task<DonHang?> FindOwnOrderAsync(string ma, CancellationToken cancellationToken)
+    private const string UnavailableMessage = "Hệ thống đơn hàng tạm thời không phản hồi, vui lòng thử lại sau ít phút.";
+
+    // Đơn của chính khách, qua OrderService. Unavailable: OrderService không phản hồi (bên gọi trả 503).
+    private async Task<(DonHang? Order, bool Unavailable)> FindOwnOrderAsync(string ma, CancellationToken cancellationToken)
     {
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        return await db.DonHangs.AsNoTracking()
-            .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid && d.DeletedAt == null, cancellationToken);
+        try
+        {
+            return ((await orders.GetOrderAsync(ma, uid, cancellationToken))?.ToModel(), false);
+        }
+        catch (Exception exception) when (ServiceErrors.IsUnavailable(exception, cancellationToken))
+        {
+            logger.LogWarning(exception, "OrderService is unavailable while loading VietQR order {OrderCode}.", ma);
+            return (null, true);
+        }
     }
 
     // Đơn VietQR còn chờ xác nhận/chuẩn bị và chưa thanh toán.

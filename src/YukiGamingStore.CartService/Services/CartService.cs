@@ -112,7 +112,7 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
             $"Áp dụng mã thành công! Giảm {Vnd(discount)}đ.");
     }
 
-    // Đồng bộ giỏ (lưu ở session WebMvc) với catalog hiện tại: giá/tên/ảnh mới nhất, bỏ sản phẩm đã ngừng bán
+    // Đồng bộ giỏ với catalog hiện tại: giá/tên/ảnh mới nhất, bỏ sản phẩm đã ngừng bán
     // hoặc hết hàng, giảm số lượng vượt tồn kho, tính lại mã giảm giá theo tạm tính mới.
     // WebMvc gọi mỗi khi mở trang giỏ hàng và trang thanh toán, nên khách luôn thấy đúng số tiền sẽ bị tính.
     public async Task<CartOperationResult> RefreshAsync(
@@ -204,23 +204,8 @@ public sealed class CartService(ICatalogClient catalogClient, CartDbContext db) 
             item => item.MaCode == code && item.TrangThai && item.DeletedAt == null,
             cancellationToken);
 
-        if (coupon is null)
-            return (false, 0, "Mã giảm giá không hợp lệ.");
-
-        var today = DateTime.Today;
-        if (coupon.NgayBatDau.HasValue && coupon.NgayBatDau.Value.Date > today)
-            return (false, 0, "Mã chưa đến ngày sử dụng.");
-        if (coupon.NgayHetHan.HasValue && coupon.NgayHetHan.Value.Date < today)
-            return (false, 0, "Mã đã hết hạn.");
-        if (subtotal < coupon.GiaTriDonToiThieu)
-            return (false, 0, $"Đơn tối thiểu {Vnd(coupon.GiaTriDonToiThieu)}đ để dùng mã.");
-        if (coupon.SoLanSuDungToiDa.HasValue && coupon.SoLanDaDung >= coupon.SoLanSuDungToiDa.Value)
-            return (false, 0, "Mã đã hết lượt sử dụng.");
-
-        var discount = coupon.Loai == "phan_tram"
-            ? subtotal * coupon.GiaTri / 100m
-            : coupon.GiaTri;
-        return (true, Math.Min(discount, subtotal), "");
+        // Một luật duy nhất cho giỏ hàng, trang thanh toán và lúc giữ lượt khi đặt hàng (CouponService.Evaluate).
+        return CouponService.Evaluate(coupon, subtotal);
     }
 
     private static CartItemDto WithProduct(CartItemDto item, CatalogProductDto product, VariantChoice variant, int quantity) => new()

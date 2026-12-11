@@ -1,4 +1,5 @@
 using System.Net;
+using YukiGamingStore.Integrations.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using YukiGamingStore.Models;
@@ -44,14 +45,15 @@ public sealed class OrderMailer(
     private async Task SendAsync(string orderCode, OrderMailKind kind, string? statusCode, string baseUrl)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<YukiDbContext>();
-        var order = await db.DonHangs.AsNoTracking()
-            .Include(d => d.ChiTiets)
-            .Include(d => d.TaiKhoan)
-            .FirstOrDefaultAsync(d => d.MaDonHang == orderCode);
+        // Đơn nằm ở database của OrderService: lấy qua API quản trị (kèm các dòng hàng).
+        var order = await scope.ServiceProvider.GetRequiredService<YukiGamingStore.Integrations.Admin.AdminOrderApiClient>()
+            .GetByCodeAsync(orderCode, CancellationToken.None);
         if (order == null) return;
 
-        var to = !string.IsNullOrWhiteSpace(order.EmailNguoiNhan) ? order.EmailNguoiNhan.Trim() : order.TaiKhoan?.Email;
+        // Không có email người nhận trên đơn thì gửi tới email tài khoản, lấy từ UserService (database riêng).
+        var to = order.EmailNguoiNhan?.Trim();
+        if (string.IsNullOrWhiteSpace(to) && order.TaiKhoanId is { } accountId)
+            to = (await scope.ServiceProvider.GetRequiredService<IUserApiClient>().GetByIdAsync(accountId, CancellationToken.None))?.Email;
         if (string.IsNullOrWhiteSpace(to) || ReservedDomains.Any(d => to.EndsWith(d, StringComparison.OrdinalIgnoreCase)))
             return;
 

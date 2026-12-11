@@ -43,6 +43,16 @@ public static class InternalApiKey
         return app;
     }
 
+    // Kiểm tra khóa cho từng endpoint (WebMvc chỉ mở vài API nội bộ, không chặn cả /api như service).
+    public static bool IsValid(HttpContext context)
+    {
+        var expected = Encoding.UTF8.GetBytes(Resolve(
+            context.RequestServices.GetRequiredService<IConfiguration>(),
+            context.RequestServices.GetRequiredService<IHostEnvironment>()));
+        var provided = Encoding.UTF8.GetBytes(context.Request.Headers[HeaderName].ToString());
+        return CryptographicOperations.FixedTimeEquals(provided, expected);
+    }
+
     // Phía gọi: gắn khóa vào mọi request của HttpClient này (gọi qua Gateway hoặc gọi thẳng service khác).
     public static IHttpClientBuilder AddInternalApiKey(this IHttpClientBuilder builder) =>
         builder.AddHttpMessageHandler(services => new Handler(Resolve(

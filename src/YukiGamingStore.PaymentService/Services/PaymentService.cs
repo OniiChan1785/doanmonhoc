@@ -6,11 +6,18 @@ using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.PaymentService.Services;
 
+// Chủ sở hữu duy nhất của dữ liệu thanh toán (Database per Service): bảng thanh_toans nằm trong database riêng
+// YukiGamingStore_Payment. Service này KHÔNG đọc/ghi bảng đơn hàng nữa:
+// - "Đơn đã trả tiền chưa" (don_hangs.trang_thai_thanh_toan) do phía đơn hàng quyết định và tự ghi, vì chỉ phía đơn
+//   mới chặn được việc ghi nhận tiền cho đơn vừa bị hủy (khóa dòng đơn trong database của nó).
+// - Ở đây chỉ lưu bản ghi giao dịch: chờ / thành công / thất bại / đã hoàn tiền, mã giao dịch, thời điểm trả.
 public sealed class PaymentService(PaymentDbContext db) : IPaymentService
 {
     private static readonly HashSet<string> AllowedStatuses =
         new(StringComparer.OrdinalIgnoreCase) { "pending", "success", "failed", "refunded" };
 
+    // Bên gọi (OrderService, hoặc WebMvc khi chạy dự phòng) vừa tạo đơn nên đơn chắc chắn tồn tại;
+    // service không đọc database đơn hàng để kiểm tra lại. Mỗi đơn chỉ 1 bản ghi (chỉ mục duy nhất don_hang_id).
     public async Task<PaymentOperationResult> CreateAsync(
         CreatePaymentRequest request,
         CancellationToken cancellationToken)
@@ -21,11 +28,6 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
             return Failure("Số tiền thanh toán không hợp lệ.");
         if (!PaymentMethods.TryNormalize(request.Gateway, out var gateway))
             return Failure(PaymentMethods.InvalidMessage);
-
-        var orderExists = await db.DonHangs.AsNoTracking()
-            .AnyAsync(order => order.Id == request.OrderId, cancellationToken);
-        if (!orderExists)
-            return Failure("Không tìm thấy đơn hàng.");
 
         var existing = await db.ThanhToans.AsNoTracking()
             .FirstOrDefaultAsync(payment => payment.DonHangId == request.OrderId, cancellationToken);
@@ -43,7 +45,20 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
             UpdatedAt = now
         };
         db.ThanhToans.Add(payment);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Hai bên cùng tạo cho một đơn (OrderService và lần tự tạo lại của WebMvc): bên sau vướng chỉ mục duy nhất.
+            db.ChangeTracker.Clear();
+            var winner = await db.ThanhToans.AsNoTracking()
+                .FirstOrDefaultAsync(item => item.DonHangId == request.OrderId, cancellationToken);
+            if (winner is null)
+                throw;
+            return Success(Map(winner), "Thanh toán đã được khởi tạo trước đó.");
+        }
         return Success(Map(payment), "Khởi tạo thanh toán thành công.");
     }
 
@@ -51,6 +66,16 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
     {
         var payment = await db.ThanhToans.AsNoTracking()
             .FirstOrDefaultAsync(item => item.DonHangId == orderId, cancellationToken);
+        return payment is null ? null : Map(payment);
+    }
+
+    public async Task<PaymentDto?> GetByTransactionAsync(string transactionCode, CancellationToken cancellationToken)
+    {
+        var code = (transactionCode ?? "").Trim();
+        if (code.Length == 0)
+            return null;
+        var payment = await db.ThanhToans.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.MaGiaoDich == code, cancellationToken);
         return payment is null ? null : Map(payment);
     }
 
@@ -63,7 +88,7 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
         if (!AllowedStatuses.Contains(status))
             return Failure("Trạng thái thanh toán không hợp lệ.");
 
-        var payment = await db.ThanhToans.FirstOrDefaultAsync(
+        var payment = await db.ThanhToans.AsNoTracking().FirstOrDefaultAsync(
             item => item.Id == paymentId,
             cancellationToken);
         if (payment is null)
@@ -75,57 +100,94 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
         if (!CanChange(payment.TrangThai, status))
             return Failure($"Không thể chuyển thanh toán từ \"{payment.TrangThai}\" sang \"{status}\".");
 
+        // Một mã giao dịch ngân hàng chỉ được ghi nhận cho một đơn.
+        var transactionCode = string.IsNullOrWhiteSpace(request.TransactionCode) ? null : request.TransactionCode.Trim();
+        if (transactionCode is not null && await db.ThanhToans.AsNoTracking()
+                .AnyAsync(item => item.MaGiaoDich == transactionCode && item.Id != paymentId, cancellationToken))
+            return Failure("Mã giao dịch đã được dùng cho đơn khác.");
+
         var fromStatus = payment.TrangThai;
-        var orderId = payment.DonHangId;
         var now = DateTime.Now;
-        var orderPaymentStatus = status switch
-        {
-            "success" => "da_thanh_toan",
-            "failed" => "thanh_toan_that_bai",
-            "refunded" => "da_hoan_tien",
-            _ => "chua_thanh_toan"
-        };
-
-        // Ghi bằng UPDATE có điều kiện trong 1 transaction, khóa dòng đơn trước (cùng thứ tự với OrderService.CancelAsync):
-        // khách hủy đơn đúng lúc đang xác nhận thanh toán thì một trong hai bên phải chờ bên kia xong,
-        // không thể ghi "đã thanh toán" cho đơn vừa bị hủy.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var orderRows = await db.DonHangs
-            .Where(item => item.Id == orderId
-                && (status != "success" || (item.TrangThaiDonHang != "da_huy" && item.TrangThaiDonHang != "da_hoan_tien")))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.TrangThaiThanhToan, orderPaymentStatus), cancellationToken);
-        if (orderRows == 0)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Failure(status == "success"
-                ? "Đơn hàng đã hủy nên không thể ghi nhận thanh toán."
-                : "Không tìm thấy đơn hàng của giao dịch.");
-        }
-
+        // UPDATE có điều kiện trạng thái cũ: 2 yêu cầu đổi cùng lúc thì chỉ 1 yêu cầu được ghi.
         var paymentQuery = db.ThanhToans.Where(item => item.Id == paymentId && item.TrangThai == fromStatus);
-        var paymentRows = status == "success"
+        var rows = status == "success"
             ? await paymentQuery.ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.TrangThai, status)
-                    .SetProperty(item => item.MaGiaoDich, item => request.TransactionCode ?? item.MaGiaoDich)
+                    .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
                     .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
                     .SetProperty(item => item.ThoiGianThanhToan, item => item.ThoiGianThanhToan ?? now)
                     .SetProperty(item => item.UpdatedAt, now),
                 cancellationToken)
             : await paymentQuery.ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.TrangThai, status)
-                    .SetProperty(item => item.MaGiaoDich, item => request.TransactionCode ?? item.MaGiaoDich)
+                    .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
                     .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
                     .SetProperty(item => item.UpdatedAt, now),
                 cancellationToken);
-        if (paymentRows == 0)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Failure("Trạng thái thanh toán vừa thay đổi ở nơi khác, vui lòng tải lại trang.");
-        }
-
-        await transaction.CommitAsync(cancellationToken);
         var updated = await db.ThanhToans.AsNoTracking().FirstAsync(item => item.Id == paymentId, cancellationToken);
+        if (rows == 0)
+        {
+            // Bên kia vừa ghi đúng trạng thái này (vd. ngân hàng gửi trùng webhook cùng lúc): coi như đã xong.
+            return string.Equals(updated.TrangThai, status, StringComparison.OrdinalIgnoreCase)
+                ? Success(Map(updated), "Trạng thái thanh toán không thay đổi.")
+                : Failure("Trạng thái thanh toán vừa thay đổi ở nơi khác, vui lòng tải lại trang.");
+        }
         return Success(Map(updated), "Cập nhật trạng thái thanh toán thành công.");
+    }
+
+    // Đơn bị hủy: thanh toán đang chờ -> thất bại; đã thu (online, mô phỏng) -> đã hoàn tiền.
+    // Gọi lại nhiều lần không đổi gì thêm. Đồ án không nối cổng thật nên "hoàn tiền" chỉ là ghi nhận.
+    public async Task<OrderPaymentResult> CancelForOrderAsync(long orderId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.Now;
+        var failed = await db.ThanhToans
+            .Where(item => item.DonHangId == orderId && item.TrangThai == "pending")
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.TrangThai, "failed")
+                    .SetProperty(item => item.UpdatedAt, now),
+                cancellationToken);
+        var refunded = await db.ThanhToans
+            .Where(item => item.DonHangId == orderId && item.TrangThai == "success")
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.TrangThai, "refunded")
+                    .SetProperty(item => item.UpdatedAt, now),
+                cancellationToken);
+        return await OrderResultAsync(orderId, failed + refunded > 0, cancellationToken);
+    }
+
+    // Đơn COD đã giao: tiền đã thu khi giao hàng.
+    public async Task<OrderPaymentResult> MarkCollectedAsync(long orderId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.Now;
+        var rows = await db.ThanhToans
+            .Where(item => item.DonHangId == orderId && item.TrangThai == "pending")
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.TrangThai, "success")
+                    .SetProperty(item => item.ThoiGianThanhToan, now)
+                    .SetProperty(item => item.UpdatedAt, now),
+                cancellationToken);
+        return await OrderResultAsync(orderId, rows > 0, cancellationToken);
+    }
+
+    // Đơn được duyệt hoàn tiền: khoản đã thu (hoặc đang ghi chờ) chuyển "refunded".
+    public async Task<OrderPaymentResult> RefundForOrderAsync(long orderId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.Now;
+        var rows = await db.ThanhToans
+            .Where(item => item.DonHangId == orderId && (item.TrangThai == "success" || item.TrangThai == "pending"))
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.TrangThai, "refunded")
+                    .SetProperty(item => item.UpdatedAt, now),
+                cancellationToken);
+        return await OrderResultAsync(orderId, rows > 0, cancellationToken);
+    }
+
+    private async Task<OrderPaymentResult> OrderResultAsync(long orderId, bool changed, CancellationToken cancellationToken)
+    {
+        var payment = await GetByOrderIdAsync(orderId, cancellationToken);
+        return payment is null
+            ? new OrderPaymentResult(false, false, "Đơn này chưa có bản ghi thanh toán.", null)
+            : new OrderPaymentResult(true, changed, changed ? "Đã cập nhật thanh toán." : "Thanh toán không thay đổi.", payment);
     }
 
     // pending -> success | failed; failed -> success (thử lại) | pending; success -> refunded.

@@ -17,7 +17,7 @@ public class PhieuNhap
     public DateTime? HuyLuc { get; set; }
 
     public NhaPhanPhoi? NhaPhanPhoi { get; set; }
-    public TaiKhoan? TaiKhoan { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
     public ICollection<ChiTietPhieuNhap> ChiTiets { get; set; } = new List<ChiTietPhieuNhap>();
 }
 

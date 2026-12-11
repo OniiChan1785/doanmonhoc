@@ -50,6 +50,13 @@ public sealed class CatalogController(ICatalogService catalogService) : Controll
             : Ok(product);
     }
 
+    // Nhiều sản phẩm một lần (OrderService kiểm tra giá/màu khi tạo đơn). Chỉ trả sản phẩm đang bán.
+    [HttpPost("products/cart-batch")]
+    public async Task<ActionResult<IReadOnlyList<CartProductDto>>> GetCartProducts(
+        [FromBody] ProductIdsRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await catalogService.GetCartProductsAsync(request.Ids ?? new List<long>(), cancellationToken));
+
     [HttpGet("products-2nd")]
     [ProducesResponseType<PagedResult<SecondHandProductDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<SecondHandProductDto>>> GetSecondHandProducts(

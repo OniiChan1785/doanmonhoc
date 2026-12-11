@@ -35,8 +35,9 @@ public class DonHang
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
-    public TaiKhoan? TaiKhoan { get; set; }
-    public MaGiamGia? MaGiamGia { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
     public ICollection<ChiTietDonHang> ChiTiets { get; set; } = new List<ChiTietDonHang>();
-    public ThanhToan? ThanhToan { get; set; }
+    // Bản ghi giao dịch nằm ở database riêng của PaymentService, không phải bảng của YukiDbContext:
+    // trang admin tự lấy qua API (IPaymentApiClient) rồi gán vào đây để hiển thị.
+    [NotMapped] public ThanhToan? ThanhToan { get; set; }
 }

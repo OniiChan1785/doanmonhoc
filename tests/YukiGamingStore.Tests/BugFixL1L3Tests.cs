@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Tests;
 

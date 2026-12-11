@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
 using YukiGamingStore.Integrations.Cart;
+using YukiGamingStore.Integrations.Coupons;
 using YukiGamingStore.Integrations.Catalog;
 using YukiGamingStore.Integrations.Orders;
 using YukiGamingStore.Integrations.Payments;
@@ -86,7 +87,52 @@ builder.Services.AddHttpClient<ICatalogApiClient, CatalogApiClient>((services, c
     ConnectTimeout = TimeSpan.FromSeconds(3)
 }).AddInternalApiKey();
 
+// Kho (database riêng của CatalogService): mọi thay đổi tồn kho từ WebMvc đi qua API này.
+builder.Services.AddHttpClient<IStockApiClient, StockApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
 builder.Services.AddHttpClient<ICartApiClient, CartApiClient>((services, client) =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    ConnectTimeout = TimeSpan.FromSeconds(3)
+}).AddInternalApiKey();
+
+// Trang admin: dữ liệu sản phẩm (CatalogService) và đơn hàng (OrderService) đọc/ghi qua API quản trị, không chạm database của 2 service.
+void ConfigureAdminClient(IServiceProvider services, HttpClient client)
+{
+    var baseUrl = services.GetRequiredService<IConfiguration>()["Services:ApiGateway:BaseUrl"]
+        ?? throw new InvalidOperationException("Missing Services:ApiGateway:BaseUrl configuration.");
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(10);
+}
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Admin.AdminCatalogApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Admin.AdminOrderApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+// Trang phía khách: sản phẩm/đơn hàng qua API của CatalogService/OrderService (Integrations/Storefront).
+builder.Services.AddHttpClient<YukiGamingStore.Integrations.Storefront.IStorefrontApiClient, YukiGamingStore.Integrations.Storefront.StorefrontApiClient>(ConfigureAdminClient)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3) })
+    .AddInternalApiKey();
+
+// Mã giảm giá: CartService là chủ sở hữu dữ liệu (database riêng), WebMvc chỉ gọi API qua ApiGateway.
+builder.Services.AddHttpClient<ICouponApiClient, CouponApiClient>((services, client) =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();
     var baseUrl = configuration["Services:ApiGateway:BaseUrl"]
@@ -164,7 +210,7 @@ builder.Services.AddSession(o =>
     o.Cookie.IsEssential = true;
 });
 
-// Xác thực bằng cookie (theo bảng tai_khoans)
+// Xác thực bằng cookie (tài khoản ở UserService, đối chiếu qua API: AccountSession)
 builder.Services.AddMemoryCache();
 var authBuilder = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>

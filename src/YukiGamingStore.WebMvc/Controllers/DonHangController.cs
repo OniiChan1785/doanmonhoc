@@ -9,6 +9,9 @@ using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
 
+// Đơn hàng thuộc OrderService (Database per Service): mọi trang ở đây đọc/hủy đơn qua API.
+// OrderService không phản hồi thì báo "Dịch vụ tạm thời gián đoạn" (503), không đọc/ghi thẳng bảng đơn.
+// Yêu cầu hoàn tiền, thông báo, popup là dữ liệu của WebMvc.
 public class DonHangController : Controller
 {
     private readonly YukiDbContext _db;
@@ -45,14 +48,8 @@ public class DonHangController : Controller
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Order API through Gateway is unavailable. Orders/Success is using the database fallback.");
-            Response.Headers["X-Order-Source"] = "DatabaseFallback";
+            return OrderUnavailable(exception, "Orders/Success");
         }
-
-        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid);
-        if (don == null) return NotFound();
-        return View(don);
     }
 
     // GET /don-hang — lịch sử đơn hàng của tôi
@@ -70,17 +67,8 @@ public class DonHangController : Controller
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Order API through Gateway is unavailable. Orders/Index is using the database fallback.");
-            Response.Headers["X-Order-Source"] = "DatabaseFallback";
+            return OrderUnavailable(exception, "Orders/Index");
         }
-
-        var q = _db.DonHangs.Include(d => d.ChiTiets)
-            .Where(d => d.TaiKhoanId == uid && d.DeletedAt == null);
-        if (!string.IsNullOrEmpty(status)) q = q.Where(d => d.TrangThaiDonHang == status);
-        var list = await q.OrderByDescending(d => d.Id).ToListAsync();
-        ViewBag.Status = status ?? "";
-        return View(list);
     }
 
     // GET /don-hang/{ma} — chi tiết đơn
@@ -102,27 +90,18 @@ public class DonHangController : Controller
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Order API through Gateway is unavailable. Orders/Show is using the database fallback.");
-            Response.Headers["X-Order-Source"] = "DatabaseFallback";
+            return OrderUnavailable(exception, "Orders/Show");
         }
-
-        var don = await _db.DonHangs.Include(d => d.ChiTiets)
-            .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid);
-        if (don == null) return NotFound();
-        ViewBag.HoanTra = await _db.YeuCauHoanTras.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.DonHangId == don.Id, cancellationToken);
-        return View(don);
     }
 
     // GET /don-hang/{ma}/hoa-don — khách tải hóa đơn PDF của đơn mình (Helpers/InvoicePdf.cs).
-    // Đọc đơn qua OrderService như trang chi tiết; Gateway không phản hồi thì đọc thẳng database. Chỉ chủ đơn tải được.
+    // Đọc đơn qua OrderService như trang chi tiết. Chỉ chủ đơn tải được.
     [HttpGet("/don-hang/{ma}/hoa-don")]
     [Authorize]
     public async Task<IActionResult> Invoice(string ma, [FromServices] IWebHostEnvironment env, CancellationToken cancellationToken)
     {
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        DonHang? order = null;
+        DonHang order;
         try
         {
             var apiOrder = await _orderApi.GetOrderAsync(ma, uid, cancellationToken);
@@ -131,11 +110,8 @@ public class DonHangController : Controller
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception, "Order API through Gateway is unavailable. Orders/Invoice is using the database fallback.");
-            order = await _db.DonHangs.AsNoTracking().Include(d => d.ChiTiets)
-                .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid && d.DeletedAt == null, cancellationToken);
+            return OrderUnavailable(exception, "Orders/Invoice");
         }
-        if (order == null) return NotFound();
         return File(InvoicePdf.Build(order, Path.Combine(env.WebRootPath, "assets", "images", "logo-yuki-icon.png")),
             "application/pdf", InvoicePdf.FileName(order));
     }
@@ -146,8 +122,19 @@ public class DonHangController : Controller
     public async Task<IActionResult> RequestRefund(string ma, string lyDo, CancellationToken cancellationToken)
     {
         var uid = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var don = await _db.DonHangs.FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid, cancellationToken);
-        if (don == null) return NotFound();
+        DonHang don;
+        try
+        {
+            var apiOrder = await _orderApi.GetOrderAsync(ma, uid, cancellationToken);
+            if (apiOrder is null) return NotFound();
+            don = apiOrder.ToModel();
+        }
+        catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "Order API through Gateway is unavailable. Orders/RequestRefund was not saved.");
+            TempData["OrderErr"] = UnavailableMessage;
+            return Redirect("/don-hang/" + ma);
+        }
 
         if (string.IsNullOrWhiteSpace(lyDo))
         {
@@ -217,50 +204,21 @@ public class DonHangController : Controller
         }
         catch (Exception exception) when (IsOrderUnavailable(exception, cancellationToken))
         {
-            _logger.LogWarning(exception,
-                "Order API through Gateway is unavailable. Orders/Cancel is using the database fallback.");
-            Response.Headers["X-Order-Source"] = "DatabaseFallback";
-        }
-
-        var don = await _db.DonHangs.AsNoTracking().Include(d => d.ChiTiets)
-            .FirstOrDefaultAsync(d => d.MaDonHang == ma && d.TaiKhoanId == uid, cancellationToken);
-        if (don == null) return NotFound();
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-        // Đổi trạng thái có điều kiện: bấm hủy 2 lần liên tiếp thì chỉ lần đầu được hoàn kho.
-        var now = DateTime.Now;
-        var cancelled = await _db.DonHangs
-            .Where(d => d.Id == don.Id && (d.TrangThaiDonHang == "cho_xac_nhan" || d.TrangThaiDonHang == "dang_chuan_bi"))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(d => d.TrangThaiDonHang, "da_huy")
-                .SetProperty(d => d.UpdatedAt, now), cancellationToken);
-        if (cancelled == 0)
-        {
-            TempData["OrderErr"] = "Đơn hàng không thể hủy ở trạng thái hiện tại.";
+            // Chỉ OrderService được hủy đơn (đổi trạng thái, trả kho, trả lượt mã, hủy thanh toán): không tự làm ở đây.
+            _logger.LogWarning(exception, "Order API through Gateway is unavailable. Orders/Cancel did not cancel the order.");
+            Response.Headers["X-Order-Source"] = "Unavailable";
+            TempData["OrderErr"] = UnavailableMessage;
             return Redirect("/don-hang/" + ma);
         }
+    }
 
-        await OrderStock.ReleaseAsync(_db, don.ChiTiets, cancellationToken);
+    private const string UnavailableMessage = "Hệ thống đơn hàng tạm thời không phản hồi, vui lòng thử lại sau ít phút.";
 
-        // Giống OrderService.CancelAsync: trả lượt mã giảm giá và vô hiệu thanh toán còn "pending".
-        await OrderStock.ReleaseCouponAndPaymentAsync(_db, don, cancellationToken);
-
-        // Giống OrderService.CancelAsync: báo admin biết khách tự hủy.
-        _db.ThongBaos.Add(new ThongBao
-        {
-            DoiTuong = "admin",
-            Loai = "trang_thai_don",
-            TieuDe = "Khách hủy đơn " + don.MaDonHang,
-            NoiDung = $"Khách {don.TenNguoiNhan} đã tự hủy đơn {don.MaDonHang}. Tồn kho và lượt mã giảm giá đã được hoàn lại.",
-            Link = $"/admin/don-hang/{don.Id}",
-            DaDoc = false,
-            CreatedAt = now,
-        });
-        await _db.SaveChangesAsync(cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-        TempData["OrderMsg"] = "Đã hủy đơn hàng.";
-        return Redirect("/don-hang/" + ma);
+    private IActionResult OrderUnavailable(Exception exception, string action)
+    {
+        _logger.LogWarning(exception, "Order API through Gateway is unavailable ({Action}).", action);
+        Response.Headers["X-Order-Source"] = "Unavailable";
+        return StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
     private static bool IsOrderUnavailable(Exception exception, CancellationToken cancellationToken) =>

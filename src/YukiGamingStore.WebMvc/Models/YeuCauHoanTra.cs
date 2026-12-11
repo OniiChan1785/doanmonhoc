@@ -19,5 +19,5 @@ public class YeuCauHoanTra
     public DateTime? XuLyLuc { get; set; }
 
     public DonHang? DonHang { get; set; }
-    public TaiKhoan? TaiKhoan { get; set; }
+    [NotMapped] public TaiKhoan? TaiKhoan { get; set; } // điền qua API UserService (UserLookup), không phải khóa ngoại
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.UserService.Data;
@@ -28,16 +29,23 @@ public sealed class UserService(
         var user = await db.TaiKhoans.FirstOrDefaultAsync(
             item => item.Email == email && item.DeletedAt == null,
             cancellationToken);
+        // Tài khoản đang bị tạm khóa vì nhập sai nhiều lần thì không kiểm tra mật khẩu nữa.
+        if (user?.KhoaDangNhapDen > DateTime.Now)
+            return new UserOperationResult(false, AccountRules.LoginFailedMessage, "locked", null, user.KhoaDangNhapDen);
         // Email chưa đăng ký và sai mật khẩu trả CÙNG một câu, và vẫn chạy BCrypt (với hash giả) khi không có
         // tài khoản để thời gian trả lời như nhau: người gọi API không dò được email nào đã có tài khoản.
         // Kiểm tra mật khẩu TRƯỚC trạng thái khóa: chỉ người biết đúng mật khẩu mới biết tài khoản bị khóa.
         var passwordOk = BCrypt.Net.BCrypt.Verify(request.Password, user?.MatKhau ?? DummyPasswordHash);
-        if (user is null || !passwordOk)
+        if (user is null)
             return Failure(AccountRules.LoginFailedMessage, "password");
+        if (!passwordOk)
+            return await LoginFailedAsync(user.Id, cancellationToken);
         if (!user.IsActive)
             return Failure("Tài khoản đã bị khóa. Vui lòng liên hệ hỗ trợ.", "email");
 
         user.LanDangNhapCuoi = DateTime.Now;
+        user.SoLanDangNhapSai = 0;
+        user.KhoaDangNhapDen = null;
         await db.SaveChangesAsync(cancellationToken);
         return Success(user, "Đăng nhập thành công.");
     }
@@ -67,6 +75,7 @@ public sealed class UserService(
             HangThanhVien = "bronze",
             DiemTichLuy = 0,
             IsActive = true,
+            EmailVerifiedAt = request.EmailVerified ? DateTime.Now : null,
             NgayTao = DateTime.Now
         };
         db.TaiKhoans.Add(user);
@@ -110,6 +119,8 @@ public sealed class UserService(
         user.SoDienThoai = phone;
         user.NgaySinh = request.DateOfBirth;
         user.GioiTinh = string.IsNullOrEmpty(request.Gender) ? null : request.Gender;
+        if (!string.IsNullOrWhiteSpace(request.Avatar))
+            user.Avatar = request.Avatar;
         await db.SaveChangesAsync(cancellationToken);
         return Success(user, "Đã cập nhật hồ sơ.");
     }
@@ -268,6 +279,9 @@ public sealed class UserService(
             return Failure(OtpExpiredMessage, "otp");
 
         user.MatKhau = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        // Đã chứng minh là chủ email: mở khóa đăng nhập luôn.
+        user.SoLanDangNhapSai = 0;
+        user.KhoaDangNhapDen = null;
 
         // Vô hiệu hoá mọi OTP khác đang chờ của tài khoản này.
         var pendingTokens = await db.PasswordResetTokens
@@ -279,6 +293,211 @@ public sealed class UserService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Success(user, "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.");
+    }
+
+    // ---------- Khóa đăng nhập khi nhập sai mật khẩu ----------
+    private const int MaxFailedLogins = 5;
+    private static readonly TimeSpan LoginLockDuration = TimeSpan.FromMinutes(15);
+
+    // Đếm lần sai bằng UPDATE cộng dồn (nhiều request sai cùng lúc không ghi đè nhau); đủ 5 lần thì khóa 15 phút.
+    // Chỉ request làm khóa thật sự (UPDATE có điều kiện trả 1 dòng) mới báo LockedAccountId để WebMvc gửi thông báo một lần.
+    private async Task<UserOperationResult> LoginFailedAsync(long userId, CancellationToken cancellationToken)
+    {
+        await db.TaiKhoans.Where(item => item.Id == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.SoLanDangNhapSai, item => item.SoLanDangNhapSai + 1), cancellationToken);
+        var until = DateTime.Now.Add(LoginLockDuration);
+        var locked = await db.TaiKhoans.Where(item => item.Id == userId && item.SoLanDangNhapSai >= MaxFailedLogins)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.SoLanDangNhapSai, 0)
+                .SetProperty(item => item.KhoaDangNhapDen, until), cancellationToken);
+        if (locked == 0)
+            return Failure(AccountRules.LoginFailedMessage, "password");
+        logger.LogWarning("Account {AccountId} locked until {Until} after {Count} failed logins.", userId, until, MaxFailedLogins);
+        return new UserOperationResult(false, AccountRules.LoginFailedMessage, "locked", null, until, userId);
+    }
+
+    // ---------- Phiên đăng nhập của WebMvc ----------
+    public async Task<UserSessionDto?> GetSessionAsync(long userId, CancellationToken cancellationToken)
+    {
+        var user = await db.TaiKhoans.AsNoTracking().FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        return user is null
+            ? null
+            : new UserSessionDto(user.Id, user.HoTen, user.Email, user.Role, user.Avatar,
+                user.IsActive && user.DeletedAt == null, Stamp(user.MatKhau));
+    }
+
+    // Rút gọn từ chuỗi băm BCrypt (giữ đúng công thức cũ của WebMvc để cookie đang có vẫn hợp lệ).
+    private static string Stamp(string? passwordHash) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? "")))[..16];
+
+    public Task<bool> EmailExistsAsync(string? email, long? exceptUserId, CancellationToken cancellationToken)
+    {
+        var normalized = email?.Trim() ?? "";
+        return db.TaiKhoans.AnyAsync(item => item.Email == normalized && (exceptUserId == null || item.Id != exceptUserId), cancellationToken);
+    }
+
+    // ---------- Đăng nhập Google/Facebook ----------
+    // WebMvc đã xác thực với Google/Facebook (và kiểm tra email đã xác minh); ở đây tìm tài khoản theo email, chưa có thì tạo.
+    // Lỗi trả mã cố định trong Field: "locked" (tài khoản bị khóa), "admin_password" (quản trị/nhân viên chỉ dùng mật khẩu).
+    public async Task<UserOperationResult> SocialLoginAsync(SocialLoginRequest request, CancellationToken cancellationToken)
+    {
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(email))
+            return Failure("Thiếu email.", "no_email");
+        var picture = string.IsNullOrWhiteSpace(request.Picture) ? null : request.Picture;
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(item => item.Email == email && item.DeletedAt == null, cancellationToken);
+        if (user is null)
+        {
+            user = new TaiKhoan
+            {
+                HoTen = string.IsNullOrWhiteSpace(request.FullName) ? email : request.FullName.Trim(),
+                Email = email,
+                // Tài khoản mạng xã hội không có mật khẩu nội bộ: đặt hash ngẫu nhiên cho cột NOT NULL.
+                MatKhau = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
+                Avatar = picture,
+                Role = "customer",
+                HangThanhVien = "bronze",
+                IsActive = true,
+                EmailVerifiedAt = DateTime.Now,
+                NgayTao = DateTime.Now
+            };
+            db.TaiKhoans.Add(user);
+        }
+        else if (!user.IsActive)
+            return Failure("Tài khoản đã bị khóa.", "locked");
+        else if (user.Role is "admin" or StaffRole)
+            return Failure("Tài khoản quản trị chỉ đăng nhập bằng mật khẩu.", "admin_password");
+        else if (string.IsNullOrWhiteSpace(user.Avatar) && picture != null)
+            user.Avatar = picture; // không ghi đè ảnh khách đã tự tải lên
+
+        user.LanDangNhapCuoi = DateTime.Now;
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, "Đăng nhập thành công.");
+    }
+
+    // ---------- Quản trị tài khoản (trang admin của WebMvc) ----------
+    private const string StaffRole = "staff";
+    private static bool IsValidRole(string? role) => role is "customer" or "admin" or StaffRole;
+    private const string InvalidRoleMessage = "Vai trò không hợp lệ (chỉ có Khách hàng hoặc Quản trị viên).";
+
+    public async Task<IReadOnlyList<UserDto>> ListAsync(string? query, int take, CancellationToken cancellationToken)
+    {
+        var users = db.TaiKhoans.AsNoTracking().Where(item => item.DeletedAt == null);
+        if (!string.IsNullOrWhiteSpace(query))
+            users = users.Where(item => item.HoTen.Contains(query) || item.Email.Contains(query));
+        var list = await users.OrderByDescending(item => item.NgayTao).Take(Math.Clamp(take, 1, 1000)).ToListAsync(cancellationToken);
+        return list.Select(Map).ToList();
+    }
+
+    // Tra tên/email/ảnh theo danh sách id (trang đơn hàng, đánh giá, phiếu nhập...). Lấy cả tài khoản đã xóa để đơn cũ vẫn có tên.
+    public async Task<IReadOnlyList<UserDto>> GetManyAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Distinct().Take(500).ToList();
+        if (wanted.Count == 0)
+            return Array.Empty<UserDto>();
+        var list = await db.TaiKhoans.AsNoTracking().Where(item => wanted.Contains(item.Id)).ToListAsync(cancellationToken);
+        return list.Select(Map).ToList();
+    }
+
+    public Task<int> CountCustomersAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken) =>
+        db.TaiKhoans.CountAsync(item => item.Role == "customer" && item.DeletedAt == null
+            && (from == null || item.NgayTao >= from) && (to == null || item.NgayTao < to), cancellationToken);
+
+    public async Task<UserOperationResult> AdminCreateAsync(AdminCreateUserRequest request, CancellationToken cancellationToken)
+    {
+        var fullName = request.FullName?.Trim();
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email))
+            return Failure("Vui lòng nhập họ tên và email.", "fullName");
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+            return Failure(emailError, "email");
+        if (AccountRules.ValidateFullName(fullName) is { } nameError)
+            return Failure(nameError, "fullName");
+        if (!AccountRules.TryNormalizePhone(request.Phone, out var phone))
+            return Failure(AccountRules.InvalidPhoneMessage, "phone");
+        if (!IsValidRole(request.Role))
+            return Failure(InvalidRoleMessage, "role");
+        if (await db.TaiKhoans.AnyAsync(item => item.Email == email && item.DeletedAt == null, cancellationToken))
+            return Failure("Email này đã được sử dụng.", "email");
+        if (AccountRules.ValidatePassword(request.Password) is { } passwordError)
+            return Failure(passwordError, "password");
+
+        var user = new TaiKhoan
+        {
+            HoTen = fullName,
+            Email = email,
+            MatKhau = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            SoDienThoai = phone,
+            Role = request.Role!,
+            HangThanhVien = "bronze",
+            IsActive = true,
+            NgayTao = DateTime.Now
+        };
+        db.TaiKhoans.Add(user);
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, "Đã thêm tài khoản.");
+    }
+
+    public async Task<UserOperationResult> AdminUpdateAsync(long userId, AdminUpdateUserRequest request, CancellationToken cancellationToken)
+    {
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(item => item.Id == userId && item.DeletedAt == null, cancellationToken);
+        if (user is null)
+            return Failure("Không tìm thấy tài khoản.", "user");
+        var fullName = request.FullName?.Trim();
+        var email = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email))
+            return Failure("Vui lòng nhập họ tên và email.", "fullName");
+        if (AccountRules.ValidateEmail(email) is { } emailError)
+            return Failure(emailError, "email");
+        if (AccountRules.ValidateFullName(fullName) is { } nameError)
+            return Failure(nameError, "fullName");
+        if (!AccountRules.TryNormalizePhone(request.Phone, out var phone))
+            return Failure(AccountRules.InvalidPhoneMessage, "phone");
+        if (await db.TaiKhoans.AnyAsync(item => item.Id != userId && item.Email == email && item.DeletedAt == null, cancellationToken))
+            return Failure("Email này đã được tài khoản khác sử dụng.", "email");
+        if (!IsValidRole(request.Role))
+            return Failure(InvalidRoleMessage, "role");
+        var passwordChanged = !string.IsNullOrWhiteSpace(request.NewPassword);
+        if (passwordChanged && AccountRules.ValidatePassword(request.NewPassword) is { } passwordError)
+            return Failure(passwordError, "password");
+
+        user.HoTen = fullName;
+        user.Email = email;
+        user.SoDienThoai = phone;
+        if (user.Role != "admin") // không hạ quyền tài khoản admin
+            user.Role = request.Role!;
+        if (passwordChanged)
+        {
+            user.MatKhau = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+            user.SoLanDangNhapSai = 0;
+            user.KhoaDangNhapDen = null;
+        }
+        if (!string.IsNullOrWhiteSpace(request.Avatar))
+            user.Avatar = request.Avatar;
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, "Đã cập nhật tài khoản.");
+    }
+
+    // Khóa/mở khóa và xóa (mềm) không áp dụng cho tài khoản admin.
+    public async Task<UserOperationResult> ToggleActiveAsync(long userId, CancellationToken cancellationToken)
+    {
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(item => item.Id == userId && item.DeletedAt == null, cancellationToken);
+        if (user is null || user.Role == "admin")
+            return Failure("Không đổi được trạng thái tài khoản này.", "user");
+        user.IsActive = !user.IsActive;
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, user.IsActive ? "Đã mở khóa tài khoản." : "Đã khóa tài khoản.");
+    }
+
+    public async Task<UserOperationResult> DeleteAsync(long userId, CancellationToken cancellationToken)
+    {
+        var user = await db.TaiKhoans.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        if (user is null || user.Role == "admin")
+            return Failure("Không xóa được tài khoản này.", "user");
+        user.DeletedAt ??= DateTime.Now;
+        user.IsActive = false;
+        await db.SaveChangesAsync(cancellationToken);
+        return Success(user, "Đã xóa tài khoản.");
     }
 
     private static UserDto Map(TaiKhoan user) => new(
@@ -294,7 +513,9 @@ public sealed class UserService(
         user.Role,
         user.IsActive,
         user.LanDangNhapCuoi,
-        user.NgayTao);
+        user.NgayTao,
+        user.EmailVerifiedAt,
+        user.DeletedAt);
 
     private static UserOperationResult Success(TaiKhoan user, string message) =>
         new(true, message, null, Map(user));

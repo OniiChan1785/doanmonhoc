@@ -5,100 +5,52 @@ namespace YukiGamingStore.Integrations.Cart;
 
 public sealed class CartApiClient(HttpClient httpClient) : ICartApiClient
 {
-    public Task<CartApiResult> AddItemAsync(
-        IReadOnlyList<CartItem> items,
-        long productId,
-        int quantity,
-        string? color,
-        string? couponCode,
-        decimal couponDiscount,
-        CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, "api/cart/items", new AddCartItemApiRequest
-        {
-            Items = MapItems(items),
-            ProductId = productId,
-            Quantity = quantity,
-            Color = color,
-            CouponCode = couponCode,
-            CouponDiscount = couponDiscount
-        }, cancellationToken);
+    private static string Base(string cartKey) => $"api/cart/store/{Uri.EscapeDataString(cartKey)}";
 
-    public Task<CartApiResult> UpdateItemAsync(
-        IReadOnlyList<CartItem> items,
-        int itemId,
-        int quantity,
-        string? couponCode,
-        decimal couponDiscount,
-        CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Put, $"api/cart/items/{itemId}", new UpdateCartItemApiRequest
-        {
-            Items = MapItems(items),
-            Quantity = quantity,
-            CouponCode = couponCode,
-            CouponDiscount = couponDiscount
-        }, cancellationToken);
+    public Task<CartApiResult> GetAsync(string cartKey, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get, Base(cartKey), null, cancellationToken);
 
-    public Task<CartApiResult> RemoveItemAsync(
-        IReadOnlyList<CartItem> items,
-        int itemId,
-        string? couponCode,
-        decimal couponDiscount,
+    public Task<CartApiResult> AddItemAsync(string cartKey, long productId, int quantity, string? color,
         CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, $"api/cart/items/{itemId}/remove", new CartSnapshotApiRequest
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/items",
+            new { productId, quantity, color }, cancellationToken);
+
+    public Task<CartApiResult> UpdateItemAsync(string cartKey, int itemId, int quantity, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Put, $"{Base(cartKey)}/items/{itemId}", new { quantity }, cancellationToken);
+
+    public Task<CartApiResult> RemoveItemAsync(string cartKey, int itemId, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/items/{itemId}/remove", null, cancellationToken);
+
+    public Task<CartApiResult> ApplyCouponAsync(string cartKey, string? code, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/coupon", new { code }, cancellationToken);
+
+    public Task<CartApiResult> RefreshAsync(string cartKey, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/refresh", null, cancellationToken);
+
+    public Task<CartApiResult> ReplaceAsync(string cartKey, IReadOnlyList<CartItem> items, string? couponCode,
+        decimal couponDiscount, bool merge, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Put, merge ? Base(cartKey) + "?merge=true" : Base(cartKey), new CartSnapshotApiRequest
         {
             Items = MapItems(items),
             CouponCode = couponCode,
             CouponDiscount = couponDiscount
         }, cancellationToken);
 
-    public Task<CartApiResult> CalculateAsync(
-        IReadOnlyList<CartItem> items,
-        string? couponCode,
-        decimal couponDiscount,
-        CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, "api/cart/totals", new CartSnapshotApiRequest
-        {
-            Items = MapItems(items),
-            CouponCode = couponCode,
-            CouponDiscount = couponDiscount
-        }, cancellationToken);
+    public Task<CartApiResult> ClearAsync(string cartKey, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/clear", null, cancellationToken);
 
-    public Task<CartApiResult> RefreshAsync(
-        IReadOnlyList<CartItem> items,
-        string? couponCode,
-        decimal couponDiscount,
-        CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, "api/cart/refresh", new CartSnapshotApiRequest
-        {
-            Items = MapItems(items),
-            CouponCode = couponCode,
-            CouponDiscount = couponDiscount
-        }, cancellationToken);
+    public Task<CartApiResult> MergeAsync(string cartKey, string fromKey, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{Base(cartKey)}/merge", new { fromKey }, cancellationToken);
 
-    public Task<CartApiResult> ApplyCouponAsync(
-        IReadOnlyList<CartItem> items,
-        string? code,
-        string? couponCode,
-        decimal couponDiscount,
-        CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, "api/cart/coupon", new ApplyCouponApiRequest
-        {
-            Items = MapItems(items),
-            Code = code,
-            CouponCode = couponCode,
-            CouponDiscount = couponDiscount
-        }, cancellationToken);
-
-    private async Task<CartApiResult> SendAsync<TRequest>(
+    private async Task<CartApiResult> SendAsync(
         HttpMethod method,
         string uri,
-        TRequest request,
+        object? request,
         CancellationToken cancellationToken)
     {
-        using var message = new HttpRequestMessage(method, uri)
-        {
-            Content = JsonContent.Create(request)
-        };
+        using var message = new HttpRequestMessage(method, uri);
+        if (request is not null)
+            message.Content = JsonContent.Create(request, request.GetType());
         using var response = await httpClient.SendAsync(message, cancellationToken);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<CartApiResult>(cancellationToken)

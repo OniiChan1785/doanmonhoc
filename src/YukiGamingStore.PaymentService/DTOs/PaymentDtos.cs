@@ -29,3 +29,6 @@ public sealed record PaymentOperationResult(
     bool Success,
     string? Message,
     PaymentDto? Payment);
+
+// Kết quả các thao tác theo đơn (hủy đơn, giao COD, hoàn tiền). Changed: có bản ghi nào đổi trạng thái không.
+public sealed record OrderPaymentResult(bool Success, bool Changed, string? Message, PaymentDto? Payment);

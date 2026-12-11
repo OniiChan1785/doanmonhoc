@@ -87,6 +87,10 @@ dotnet dev-certs https --trust
 # 4. Bổ sung bảng/cột mới mà file backup chưa có (bắt buộc, chạy lại nhiều lần vẫn an toàn)
 powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
 
+# 4b. Nhánh Database per Service (6 database): sao chép YukiGamingStore rồi tách ra 6 database
+#     (YukiGamingStore không bị đổi; xem docs/DATABASE_PER_SERVICE.md)
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases
+
 # 5. Mở YukiGamingStore.sln, chọn profile "Yuki Full Microservices", nhấn Ctrl+F5
 # 6. Kiểm tra nhanh toàn hệ thống
 powershell -ExecutionPolicy Bypass -File .\scripts\Test-Microservices.ps1
@@ -144,7 +148,7 @@ Script chỉ kiểm tra health, route Gateway, validation không hợp lệ và 
 dotnet test YukiGamingStore.sln
 ```
 
-Bộ test xUnit (261 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
+Bộ test xUnit (270 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
 Test bao gồm giỏ hàng, giá theo màu, tồn kho (kể cả hai đơn tranh món cuối), tồn theo màu, VietQR/webhook,
 bảo mật, xuất Excel và hóa đơn PDF.
 

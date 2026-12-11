@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace YukiGamingStore.Models;
 
-[Table("ma_giam_gias")]
+// Mã giảm giá thuộc database riêng của CartService (Database per Service): lớp này KHÔNG còn nằm trong
+// YukiDbContext, chỉ dùng để hiển thị dữ liệu nhận từ API api/cart/coupons ở trang admin.
 public class MaGiamGia
 {
     public long Id { get; set; }

@@ -102,58 +102,29 @@ public class VariantPriceTests
         Assert.False(VariantPricing.Resolve(Product(0m), null).Ok);
     }
 
-    // ---------- Lọc giá theo màu ở nhánh dự phòng /products (đọc thẳng DB, ở đây là SQLite tạm) ----------
+    // ---------- /products khi CatalogService không phản hồi ----------
+    // Database per Service: WebMvc không còn nhánh dự phòng đọc thẳng bảng sản phẩm (lọc giá theo màu chỉ còn ở
+    // CatalogService). CatalogService tắt thì trang báo 503 "Dịch vụ tạm thời gián đoạn".
 
-    private static async Task<List<string>> FilterAsync(TestDatabase database, long? min, long? max)
+    [Fact]
+    public async Task DanhSachSanPham_CatalogServiceTat_Tra503()
     {
-        using var db = database.CreateContext();
-        var controller = new ProductsController(db, new UnavailableCatalogApiClient(), NullLogger<ProductsController>.Instance)
+        using var database = TestDatabase.InMemory();
+        await using var db = database.CreateContext();
+        var controller = new ProductsController(db, new UnavailableCatalogApiClient(), database.Storefront(),
+            NullLogger<ProductsController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
 
-        var result = await controller.Index(null, null, null, min, max, null, null);
+        var result = await controller.Index(null, null, null, 500_000, 1_000_000, null, null);
 
-        var view = Assert.IsType<ViewResult>(result);
-        Assert.Equal("DatabaseFallback", controller.Response.Headers["X-Catalog-Source"].ToString());
-        return Assert.IsType<ProductListViewModel>(view.Model).Products.Items.Select(p => p.Ten).OrderBy(n => n).ToList();
-    }
-
-    [Fact]
-    public async Task LocGia_TimThayMauReHon_KhiGiaGocNamNgoaiKhoang()
-    {
-        using var database = TestDatabase.InMemory();
-        database.SeedProduct("Ban phim A", 1_200_000m, 5, ("Den", 0m), ("Trang", -300_000m));
-        database.SeedProduct("Ban phim B", 2_000_000m, 5);
-        database.SeedProduct("Ban phim C", 800_000m, 5);
-
-        // Ví dụ trong báo cáo rà soát: gốc 1,2 triệu, màu trắng 900k, lọc 500k–1 triệu.
-        Assert.Equal(["Ban phim A", "Ban phim C"], await FilterAsync(database, 500_000, 1_000_000));
-    }
-
-    [Fact]
-    public async Task LocGia_KhongTraVeSanPham_KhiKhongMauNaoTrongKhoang()
-    {
-        using var database = TestDatabase.InMemory();
-        // Từ 2 màu: giá gốc 1,2 triệu không tự đứng một mình, các màu là 1,4 và 1,5 triệu.
-        database.SeedProduct("Ban phim A", 1_200_000m, 5, ("Den", 200_000m), ("Trang", 300_000m));
-
-        Assert.Empty(await FilterAsync(database, 1_000_000, 1_300_000));
-        Assert.Equal(["Ban phim A"], await FilterAsync(database, 1_450_000, null));
-    }
-
-    [Fact]
-    public async Task LocGia_ChiCoGiaToiDa_VanDung()
-    {
-        using var database = TestDatabase.InMemory();
-        database.SeedProduct("Chuot A", 500_000m, 5);
-        database.SeedProduct("Chuot B", 900_000m, 5);
-
-        Assert.Equal(["Chuot A"], await FilterAsync(database, null, 600_000));
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsType<StatusCodeResult>(result).StatusCode);
+        Assert.Equal("Unavailable", controller.Response.Headers["X-Catalog-Source"].ToString());
     }
 }
 
-// CatalogService "không phản hồi": WebMvc /products đi vào nhánh đọc thẳng database.
+// CatalogService "không phản hồi".
 public sealed class UnavailableCatalogApiClient : ICatalogApiClient
 {
     private static Exception Down() => new HttpRequestException("CatalogService unavailable (test)");

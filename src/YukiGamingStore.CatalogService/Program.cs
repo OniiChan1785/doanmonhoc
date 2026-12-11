@@ -6,7 +6,9 @@ using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+// IgnoreCycles: API quản trị trả thẳng entity (sản phẩm <-> ảnh/màu có tham chiếu ngược).
+builder.Services.AddControllers().AddJsonOptions(options =>
+    options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -16,6 +18,9 @@ builder.Services.AddDbContext<CatalogDbContext>(options =>
 
 builder.Services.AddScoped<ICatalogRepository, CatalogRepository>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
+builder.Services.AddScoped<IStockService, StockService>();
+builder.Services.AddScoped<AdminCatalogService>();
+builder.Services.AddScoped<StorefrontCatalogService>();
 
 var app = builder.Build();
 

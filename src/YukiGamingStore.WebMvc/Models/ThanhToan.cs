@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace YukiGamingStore.Models;
 
-[Table("thanh_toans")]
+// Bản ghi giao dịch thuộc database riêng của PaymentService (Database per Service). Lớp này KHÔNG còn nằm trong
+// YukiDbContext, chỉ dùng để hiển thị dữ liệu nhận từ API api/payments ở trang admin.
 public class ThanhToan
 {
     public long Id { get; set; }
@@ -17,5 +18,4 @@ public class ThanhToan
     public DateTime? ThoiGianThanhToan { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
-    public DonHang? DonHang { get; set; }
 }

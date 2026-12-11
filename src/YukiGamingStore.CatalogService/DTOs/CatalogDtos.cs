@@ -129,3 +129,19 @@ public sealed record SecondHandPageDto(
 public sealed record CategoryDto(long Id, string Name, string Slug, string? Icon, int ProductCount);
 
 public sealed record BrandDto(long Id, string Name, string Slug, string? Logo, int ProductCount);
+
+// Giữ/trả kho theo đơn (api/catalog/stock/...). Màu là tên màu đã chọn (null nếu sản phẩm không chia màu).
+public sealed record StockLineDto(long ProductId, string? Color, int Quantity);
+
+public sealed record ReserveStockRequest(string OrderCode, List<StockLineDto> Items);
+
+// RequireReserved = true: chỉ cộng lại nếu đơn này đã giữ kho ở đây (bước bù trừ khi tạo đơn thất bại).
+// false: cộng lại theo các dòng gửi lên (hủy đơn, kể cả đơn cũ tạo trước khi có sổ giữ kho).
+public sealed record ReleaseStockRequest(string OrderCode, List<StockLineDto> Items, bool RequireReserved = false);
+
+// Nhập kho theo phiếu nhập (WebMvc, trang admin Nhập hàng): cộng tồn khi tạo phiếu, trừ lại khi hủy phiếu.
+public sealed record ReceiptStockRequest(string ReceiptCode, List<StockLineDto> Items);
+
+public sealed record StockResult(bool Success, string? Message);
+
+public sealed record ProductIdsRequest(List<long> Ids);

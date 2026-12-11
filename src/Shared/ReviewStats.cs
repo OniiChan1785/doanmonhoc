@@ -1,4 +1,4 @@
-namespace YukiGamingStore.Helpers;
+namespace YukiGamingStore.Shared;
 
 // Điểm trung bình và số lượt đánh giá lưu sẵn trên san_phams là số TỔNG: dữ liệu mẫu ghi "4.5 (90 đánh giá)"
 // nhưng không có dòng nào trong danh_gia_san_pham, admin cũng sửa tay được 2 số này.

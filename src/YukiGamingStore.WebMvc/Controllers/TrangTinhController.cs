@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
 
 namespace YukiGamingStore.Controllers;
@@ -11,16 +12,35 @@ namespace YukiGamingStore.Controllers;
 public class TrangTinhController : Controller
 {
     private readonly YukiDbContext _db;
-    public TrangTinhController(YukiDbContext db) => _db = db;
+    private readonly IStorefrontApiClient _storefront;
+    private readonly ILogger<TrangTinhController> _logger;
+
+    public TrangTinhController(YukiDbContext db, IStorefrontApiClient storefront, ILogger<TrangTinhController> logger)
+    {
+        _db = db;
+        _storefront = storefront;
+        _logger = logger;
+    }
 
     // Số liệu trang Giới thiệu lấy thật từ database (trước đây ghi cứng "8 năm, 50.000 khách hàng" không có cơ sở).
     [HttpGet("/gioi-thieu")]
     public async Task<IActionResult> About(CancellationToken cancellationToken)
     {
-        ViewBag.SoSanPham = await _db.SanPhams.CountAsync(x => x.IsActive && x.DeletedAt == null, cancellationToken)
-            + await _db.SanPham2nds.CountAsync(x => x.IsActive, cancellationToken);
-        ViewBag.SoDanhMuc = await _db.DanhMucs.CountAsync(x => x.IsActive, cancellationToken);
-        ViewBag.SoThuongHieu = await _db.ThuongHieus.CountAsync(x => x.IsActive, cancellationToken);
+        // Số sản phẩm/danh mục/thương hiệu: CatalogService. Service không phản hồi thì hiện 0 thay vì báo lỗi cả trang.
+        try
+        {
+            var stats = await _storefront.StatsAsync(cancellationToken);
+            ViewBag.SoSanPham = stats.Products + stats.SecondHand;
+            ViewBag.SoDanhMuc = stats.Categories;
+            ViewBag.SoThuongHieu = stats.Brands;
+        }
+        catch (Exception exception) when (YukiGamingStore.Integrations.Admin.AdminApi.IsUnavailable(exception) && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "CatalogService is unavailable; the About page shows 0 products.");
+            ViewBag.SoSanPham = 0;
+            ViewBag.SoDanhMuc = 0;
+            ViewBag.SoThuongHieu = 0;
+        }
         ViewBag.SoNhaPhanPhoi = await _db.NhaPhanPhois.CountAsync(x => x.DeletedAt == null && x.TrangThai == "active", cancellationToken);
         return View();
     }

@@ -1,39 +1,33 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
-using YukiGamingStore.Models;
+using YukiGamingStore.Integrations.Users;
 
 namespace YukiGamingStore.Helpers;
 
-// Giữ cookie đăng nhập luôn khớp với tài khoản trong DB. Trước đây cookie sống 7 ngày dù tài khoản đã bị
-// admin khóa, bị hạ quyền admin hay vừa đổi mật khẩu (kẻ lấy được cookie vẫn dùng tiếp được).
-// Giờ mỗi request đối chiếu lại: tài khoản còn hoạt động, đúng quyền, và "dấu mật khẩu" (stamp) trong cookie
-// trùng với mật khẩu hiện tại — đổi mật khẩu là mọi phiên cũ trên thiết bị khác bị đăng xuất.
+// Giữ cookie đăng nhập luôn khớp với tài khoản. Mỗi request đối chiếu lại: tài khoản còn hoạt động, đúng quyền,
+// và "dấu mật khẩu" (stamp) trong cookie trùng với mật khẩu hiện tại — đổi mật khẩu là mọi phiên cũ bị đăng xuất.
+// Database per Service: dữ liệu tài khoản nằm ở database riêng của UserService, nên đối chiếu qua API
+// api/users/{id}/session thay vì đọc bảng tai_khoans.
 public static class AccountSession
 {
     public const string StampClaim = "stamp";
 
-    // Kết quả đối chiếu được nhớ 30 giây để một trang nhiều ảnh/CSS không hỏi DB hàng chục lần.
+    // Kết quả đối chiếu được nhớ 30 giây để một trang nhiều request không hỏi UserService hàng chục lần.
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(30);
 
     private sealed record State(bool Active, string Role, string Stamp);
 
-    // Rút gọn từ chuỗi băm BCrypt (không phải mật khẩu thật); cookie vốn đã được mã hóa.
-    public static string Stamp(string? passwordHash) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? "")))[..16];
-
-    // Đăng nhập / cấp lại cookie. Luôn đọc tài khoản mới nhất từ DB (dữ liệu trả về từ UserService
-    // không có chuỗi băm mật khẩu nên không tự tính stamp được).
-    public static async Task SignInAsync(HttpContext http, YukiDbContext db, long accountId)
+    // Đăng nhập / cấp lại cookie với thông tin mới nhất từ UserService.
+    public static async Task SignInAsync(HttpContext http, long accountId)
     {
-        var tk = await db.TaiKhoans.AsNoTracking().FirstAsync(t => t.Id == accountId, http.RequestAborted);
+        var users = http.RequestServices.GetRequiredService<IUserApiClient>();
+        var session = await users.GetSessionAsync(accountId, http.RequestAborted)
+            ?? throw new InvalidOperationException($"Account {accountId} was not found at UserService.");
         Forget(http.RequestServices, accountId);
         await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-            AccountClaims.CreatePrincipal(tk),
+            AccountClaims.CreatePrincipal(session),
             new AuthenticationProperties { IsPersistent = true });
     }
 
@@ -53,15 +47,24 @@ public static class AccountSession
         }
 
         var services = context.HttpContext.RequestServices;
-        var state = await services.GetRequiredService<IMemoryCache>().GetOrCreateAsync(CacheKey(id), async entry =>
+        var cache = services.GetRequiredService<IMemoryCache>();
+        if (!cache.TryGetValue(CacheKey(id), out State? state))
         {
-            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            var row = await services.GetRequiredService<YukiDbContext>().TaiKhoans.AsNoTracking()
-                .Where(t => t.Id == id)
-                .Select(t => new { t.IsActive, t.DeletedAt, t.Role, t.MatKhau })
-                .FirstOrDefaultAsync();
-            return row == null ? null : new State(row.IsActive && row.DeletedAt == null, row.Role, Stamp(row.MatKhau));
-        });
+            try
+            {
+                var session = await services.GetRequiredService<IUserApiClient>().GetSessionAsync(id, context.HttpContext.RequestAborted);
+                state = session == null ? null : new State(session.Active, session.Role, session.Stamp);
+                cache.Set(CacheKey(id), state, CacheDuration);
+            }
+            catch (Exception exception) when (UserApi.IsUnavailable(exception, context.HttpContext.RequestAborted))
+            {
+                // UserService tạm không phản hồi: giữ phiên đang có (không đăng xuất hàng loạt mọi khách) và không nhớ kết quả,
+                // request sau hỏi lại. Đánh đổi: tài khoản vừa bị khóa vẫn dùng được cho tới khi UserService chạy lại.
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AccountSession))
+                    .LogWarning(exception, "UserService unavailable: keeping the session of account {AccountId} without re-checking.", id);
+                return;
+            }
+        }
 
         if (state is null || !state.Active
             || state.Role != principal.FindFirstValue(ClaimTypes.Role)

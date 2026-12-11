@@ -57,3 +57,13 @@ public sealed record CartOperationResult(
     string? Message,
     CartStateDto? Data,
     IReadOnlyList<string>? Notices = null);
+
+// Giỏ lưu ở CartService (api/cart/store/{cartKey}/...): WebMvc chỉ gửi thao tác, không gửi cả giỏ.
+public sealed record StoredAddItemRequest(long ProductId, int Quantity = 1, string? Color = null);
+
+public sealed record StoredQuantityRequest(int Quantity = 1);
+
+public sealed record StoredCouponRequest(string? Code);
+
+// Gộp giỏ khách (FromKey = g-...) vào giỏ tài khoản khi khách đăng nhập.
+public sealed record MergeCartRequest(string FromKey);

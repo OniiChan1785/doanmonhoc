@@ -2,8 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Authentication.OAuth;
-using Microsoft.EntityFrameworkCore;
-using YukiGamingStore.Models;
+using YukiGamingStore.Integrations.Users;
 
 namespace YukiGamingStore.Helpers;
 
@@ -36,50 +35,28 @@ public static class SocialLogin
 
         var picture = SafePictureUrl(principal.FindFirstValue(PictureClaim));
         var cancellationToken = context.HttpContext.RequestAborted;
-        var db = context.HttpContext.RequestServices.GetRequiredService<YukiDbContext>();
-        var tk = await db.TaiKhoans.FirstOrDefaultAsync(t => t.Email == email && t.DeletedAt == null, cancellationToken);
-        if (tk is null)
+        // Database per Service: tìm/tạo tài khoản theo email ở UserService (database riêng), không đọc bảng tài khoản.
+        // Tài khoản quản trị/nhân viên chỉ đăng nhập bằng mật khẩu (có khóa khi sai nhiều lần): UserService trả "admin_password".
+        var users = context.HttpContext.RequestServices.GetRequiredService<IUserApiClient>();
+        UserApiResult result;
+        try
         {
-            tk = new TaiKhoan
-            {
-                HoTen = principal.FindFirstValue(ClaimTypes.Name) ?? email,
-                Email = email,
-                // Tài khoản mạng xã hội không có mật khẩu nội bộ: đặt hash ngẫu nhiên cho cột NOT NULL.
-                // Muốn đăng nhập bằng mật khẩu thì dùng "Quên mật khẩu" để đặt mật khẩu qua OTP.
-                MatKhau = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
-                Avatar = picture,
-                Role = "customer",
-                HangThanhVien = "bronze",
-                IsActive = true,
-                EmailVerifiedAt = DateTime.Now,
-                NgayTao = DateTime.Now,
-            };
-            db.TaiKhoans.Add(tk);
+            result = await users.SocialLoginAsync(email, principal.FindFirstValue(ClaimTypes.Name), picture, cancellationToken);
         }
-        else if (!tk.IsActive)
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, cancellationToken))
         {
-            throw new SocialLoginException("locked");
+            throw new SocialLoginException("unavailable");
         }
-        else if (tk.Role is "admin" or StaffAccess.Role)
-        {
-            // Tài khoản quản trị/nhân viên chỉ đăng nhập bằng mật khẩu (có khóa khi sai nhiều lần): không để ai chỉ cần
-            // tài khoản Google/Facebook trùng email là vào được trang quản trị.
-            throw new SocialLoginException("admin_password");
-        }
-        else if (string.IsNullOrWhiteSpace(tk.Avatar) && picture != null)
-        {
-            // Chỉ điền ảnh khi tài khoản chưa có, không ghi đè ảnh khách đã tự tải lên.
-            tk.Avatar = picture;
-        }
+        if (!result.Success || result.User is null)
+            throw new SocialLoginException(result.Field is "locked" or "admin_password" or "no_email" ? result.Field : "failed");
 
-        tk.LanDangNhapCuoi = DateTime.Now;
-        await db.SaveChangesAsync(cancellationToken);
-
+        var session = await users.GetSessionAsync(result.User.Id, cancellationToken)
+            ?? throw new SocialLoginException("failed");
         // Thay hẳn principal của Google/Facebook chứ không thêm claim vào: NameIdentifier của họ là
         // id bên ngoài (Google dài 21 chữ số), sẽ bị đọc nhầm thành id tài khoản ở giỏ hàng/đơn hàng.
-        context.Principal = AccountClaims.CreatePrincipal(tk);
+        context.Principal = AccountClaims.CreatePrincipal(session);
         context.Properties.IsPersistent = true;
-        AccountSession.Forget(context.HttpContext.RequestServices, tk.Id);
+        AccountSession.Forget(context.HttpContext.RequestServices, session.Id);
     }
 
     // Chỉ lưu URL ảnh https tuyệt đối (CSP của trang cho phép img-src https:), bỏ qua giá trị lạ.
@@ -124,6 +101,7 @@ public static class SocialLogin
             "unverified_email" => $"Email của tài khoản {name} chưa được xác minh. Vui lòng xác minh email hoặc đăng ký bằng email.",
             "admin_password" => "Tài khoản quản trị chỉ đăng nhập được bằng email và mật khẩu.",
             "locked" => "Tài khoản đã bị khóa. Vui lòng liên hệ hỗ trợ.",
+            "unavailable" => UserApi.UnavailableMessage,
             _ => $"Đăng nhập bằng {name} không thành công hoặc đã bị hủy. Vui lòng thử lại.",
         };
     }

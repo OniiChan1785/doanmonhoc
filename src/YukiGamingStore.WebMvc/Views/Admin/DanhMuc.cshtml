@@ -20,7 +20,7 @@
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Tên</th><th>Slug</th><th>Sản phẩm</th><th>Thứ tự</th><th>Trạng thái</th><th></th></tr></thead><tbody>
 @foreach (var c in Model)
 {
-    <tr class="admin-table__row"><td>@c.Ten</td><td><span class="admin-slug">@c.Slug</span></td><td>@c.SanPhams.Count</td><td>@c.ThuTu</td><td><span class="admin-badge @(c.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(c.IsActive ? "Hiện" : "Ẩn")</span></td><td><div class="d-flex flex-wrap gap-1"><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/danh-muc/@c.Id/sua">Sửa</a><form method="post" action="/admin/danh-muc/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></div></td></tr>
+    <tr class="admin-table__row"><td>@c.Ten</td><td><span class="admin-slug">@c.Slug</span></td><td>@(((Dictionary<long, int>?)ViewBag.ProductCounts)?.GetValueOrDefault(c.Id) ?? 0)</td><td>@c.ThuTu</td><td><span class="admin-badge @(c.IsActive ? "admin-badge--done" : "admin-badge--cancel")">@(c.IsActive ? "Hiện" : "Ẩn")</span></td><td><div class="d-flex flex-wrap gap-1"><a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/danh-muc/@c.Id/sua">Sửa</a><form method="post" action="/admin/danh-muc/@c.Id/trang-thai"><button class="admin-btn admin-btn--sm admin-btn--ghost">Đổi</button></form></div></td></tr>
 }
 </tbody></table></div>
 

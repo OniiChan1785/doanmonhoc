@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace YukiGamingStore.Models;
 
-[Table("tai_khoans")]
+// Tài khoản thuộc database riêng của UserService (Database per Service). Lớp này KHÔNG còn nằm trong YukiDbContext,
+// chỉ dùng để hiển thị dữ liệu nhận từ API api/users (UserApiMapper).
 public class TaiKhoan
 {
     public long Id { get; set; }

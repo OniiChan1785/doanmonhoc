@@ -33,5 +33,4 @@ public sealed class DonHang
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public ICollection<ChiTietDonHang> ChiTiets { get; set; } = new List<ChiTietDonHang>();
-    public ThanhToan? ThanhToan { get; set; }
 }

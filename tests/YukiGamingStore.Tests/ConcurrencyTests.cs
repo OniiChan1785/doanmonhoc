@@ -4,14 +4,14 @@ using YukiGamingStore.Models;
 namespace YukiGamingStore.Tests;
 
 // Kiểm thử quy tắc trừ tồn kho có điều kiện (compare-and-set) chống bán vượt tồn kho.
-// TryReserveAsync dùng ĐÚNG câu lệnh của CheckoutController (nhánh đặt hàng dự phòng):
+// TryReserveAsync dùng cùng kiểu câu lệnh giữ kho của CatalogService (StockService.ReserveAsync):
 //   UPDATE san_phams SET so_luong_ton = so_luong_ton - @sl, luot_ban = luot_ban + @sl
 //   WHERE id = @id AND so_luong_ton >= @sl
 // Điều kiện "còn đủ hàng" nằm trong WHERE nên kiểm tra và trừ là MỘT lệnh, không có khe hở giữa "đọc" và "ghi".
 // Chạy trên SQLite tạm (không đụng SQL Server thật); SQL Server còn khóa dòng nên kết quả tương đương.
 public class ConcurrencyTests
 {
-    private static Task<int> TryReserveAsync(YukiDbContext db, long productId, int quantity) =>
+    private static Task<int> TryReserveAsync(TestYukiDbContext db, long productId, int quantity) =>
         db.SanPhams
             .Where(sp => sp.Id == productId && sp.SoLuongTon >= quantity)
             .ExecuteUpdateAsync(setters => setters

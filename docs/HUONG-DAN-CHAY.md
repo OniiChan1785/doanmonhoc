@@ -97,6 +97,42 @@ chuột phải database → **Tasks → Back Up…**, hoặc bằng lệnh (file
 sqlcmd -S localhost -E -C -Q "BACKUP DATABASE [YukiGamingStore] TO DISK = N'YukiGamingStore_truoc-cap-nhat.bak' WITH COPY_ONLY, INIT, CHECKSUM"
 ```
 
+### Bước 3 — Kiến trúc 6 database (nhánh Database per Service)
+
+Trên nhánh này, `appsettings.json` của từng project trỏ tới database riêng, không dùng `YukiGamingStore`:
+
+| Project | Database |
+|---|---|
+| WebMvc | `YukiGamingStore_Thu` (không có synonym; sản phẩm và đơn hàng đọc qua API) |
+| CartService | `YukiGamingStore_Cart` |
+| PaymentService | `YukiGamingStore_Payment` |
+| UserService | `YukiGamingStore_User` |
+| CatalogService | `YukiGamingStore_Catalog` |
+| OrderService | `YukiGamingStore_Order` |
+
+Sau bước 1 (đã có `YukiGamingStore`), chạy:
+
+```powershell
+# Xem trạng thái 6 database, không thay đổi gì
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases -CheckOnly
+# Dựng/cập nhật (hỏi xác nhận trước khi ghi)
+powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases
+```
+
+Script làm theo thứ tự:
+1. Chưa có `YukiGamingStore_Thu` thì sao chép từ `YukiGamingStore` (BACKUP COPY_ONLY rồi RESTORE). `YukiGamingStore` không bị đổi.
+2. Chạy schema `03..24` trên `YukiGamingStore_Thu` **trước khi tách**: các file 04, 15, 18, 19 sửa bảng `tai_khoans`... mà sau khi tách
+   không còn nằm ở database này.
+3. Chạy `db\25_tach_database_cart.sql` .. `db\30_bo_synonym_webmvc.sql`: tạo 5 database của service, chép bảng,
+   xóa bảng đã chuyển khỏi `YukiGamingStore_Thu` (30 xóa synonym do bản cũ của 29 tạo). Mỗi bước kiểm tra bảng/database đã có nên chạy lại vẫn an toàn.
+4. Kiểm tra mỗi bảng chính nằm đúng database của service sở hữu.
+
+Lưu ý tránh lệch schema:
+- Đừng chạy `Update-DatabaseSchema.ps1` (không có `-SplitDatabases`) vào `YukiGamingStore_Thu` đã tách: script dừng và báo lỗi.
+- Chỉ dựng `YukiGamingStore` mà không chạy `-SplitDatabases` thì 5 service sẽ báo lỗi không mở được database riêng.
+- Làm mới dữ liệu demo theo 2 database: `.\scripts\Refresh-DemoData.ps1` (đơn hàng ở `YukiGamingStore_Order`,
+  mã giảm giá ở `YukiGamingStore_Cart`); kiến trúc cũ thì thêm `-Database YukiGamingStore`.
+
 > Nếu tên server SQL trên máy mới khác `localhost`, không sửa cấu hình dùng chung.
 > Hãy ghi đè connection string trong `appsettings.Development.local.json` (file này
 > không commit) hoặc User Secrets. WebMvc dùng khóa `ConnectionStrings:Default`;

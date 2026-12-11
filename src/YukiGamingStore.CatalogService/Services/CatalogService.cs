@@ -136,9 +136,20 @@ public sealed class CatalogService(ICatalogRepository repository) : ICatalogServ
         var product = await repository.QueryProducts()
             .Include(item => item.BienThes)
             .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (product is null)
-            return null;
+        return product is null ? null : ToCartProduct(product);
+    }
 
+    public async Task<IReadOnlyList<CartProductDto>> GetCartProductsAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken)
+    {
+        var distinct = ids.Distinct().Take(200).ToList();
+        var products = await repository.QueryProducts()
+            .Where(item => distinct.Contains(item.Id))
+            .ToListAsync(cancellationToken);
+        return products.Select(ToCartProduct).ToList();
+    }
+
+    private static CartProductDto ToCartProduct(SanPham product)
+    {
         var mainImage = product.HinhAnhs
             .OrderByDescending(image => image.IsMain)
             .ThenBy(image => image.ThuTu)

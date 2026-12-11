@@ -84,6 +84,10 @@
             <div>Mã giao dịch: <strong>@(Model.ThanhToan.MaGiaoDich ?? "—")</strong></div>
             <div>Thời điểm thanh toán: <strong>@(Model.ThanhToan.ThoiGianThanhToan?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div>
         }
+        else if (ViewBag.PaymentUnavailable == true)
+        {
+            <div class="admin-table__muted">Chưa xem được bản ghi giao dịch: dịch vụ thanh toán (PaymentService) đang không phản hồi.</div>
+        }
         else
         {
             <div class="admin-table__muted">Chưa có bản ghi giao dịch.</div>

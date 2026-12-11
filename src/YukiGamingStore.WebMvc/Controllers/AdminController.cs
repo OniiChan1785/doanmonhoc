@@ -5,6 +5,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Helpers;
+using YukiGamingStore.Integrations.Admin;
+using YukiGamingStore.Integrations.Catalog;
+using YukiGamingStore.Integrations.Coupons;
+using YukiGamingStore.Integrations.Payments;
+using YukiGamingStore.Integrations.Users;
 using YukiGamingStore.Models;
 using YukiGamingStore.Shared;
 
@@ -12,6 +17,7 @@ namespace YukiGamingStore.Controllers;
 
 [Authorize(Roles = StaffAccess.AdminRoles)] // nhân viên chỉ mở được một số trang, xem StaffAccess
 [StaffAccessFilter]
+[AdminServiceUnavailableFilter] // sản phẩm/đơn hàng đọc-ghi qua API; service tắt thì báo 503
 [Route("admin")]
 public class AdminController : Controller
 {
@@ -19,8 +25,21 @@ public class AdminController : Controller
     private readonly IWebHostEnvironment _env;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<AdminController> _logger;
-    public AdminController(YukiDbContext db, IWebHostEnvironment env, IEmailSender emailSender, ILogger<AdminController> logger)
+    private readonly ICouponApiClient _coupons;
+    private readonly IPaymentApiClient _payments;
+    private readonly IUserApiClient _users;
+    private readonly IStockApiClient _stock;
+    private readonly AdminCatalogApiClient _catalog;
+    private readonly AdminOrderApiClient _orders;
+    public AdminController(YukiDbContext db, IWebHostEnvironment env, IEmailSender emailSender, ILogger<AdminController> logger, ICouponApiClient coupons, IPaymentApiClient payments, IUserApiClient users, IStockApiClient stock,
+        AdminCatalogApiClient catalog, AdminOrderApiClient orders)
     {
+        _coupons = coupons;
+        _payments = payments;
+        _users = users;
+        _stock = stock;
+        _catalog = catalog;
+        _orders = orders;
         _db = db;
         _env = env;
         _emailSender = emailSender;
@@ -54,10 +73,10 @@ public class AdminController : Controller
         // Kỳ trước dài bằng kỳ đang xem và nằm ngay trước nó, để so sánh tăng/giảm.
         var previousFrom = monthly ? from.AddMonths(-12) : from - (end - from);
 
-        var orders = await _db.DonHangs.AsNoTracking()
-            .Where(x => x.DeletedAt == null && x.CreatedAt >= previousFrom && x.CreatedAt < end)
-            .Select(x => new OrderSnapshot(x.CreatedAt!.Value, x.TrangThaiDonHang, x.TongTien))
-            .ToListAsync(cancellationToken);
+        // Số liệu đơn lấy từ OrderService, số sản phẩm từ CatalogService (database riêng của từng service).
+        var data = await _orders.DashboardAsync(from, end, previousFrom, cancellationToken);
+        var productStats = await _catalog.ProductStatsAsync(LowStockThreshold, cancellationToken);
+        var orders = data.Snapshots.Select(x => new OrderSnapshot(x.CreatedAt, x.Status, x.Total)).ToList();
         var current = orders.Where(x => x.CreatedAt >= from).ToList();
         var previous = orders.Where(x => x.CreatedAt < from).ToList();
 
@@ -68,48 +87,26 @@ public class AdminController : Controller
             return delivered.Count == 0 ? 0 : Math.Round(delivered.Average(x => x.Total));
         }
 
-        var newCustomers = await _db.TaiKhoans.CountAsync(
-            x => x.Role == "customer" && x.DeletedAt == null && x.NgayTao >= from && x.NgayTao < end, cancellationToken);
-        var previousCustomers = await _db.TaiKhoans.CountAsync(
-            x => x.Role == "customer" && x.DeletedAt == null && x.NgayTao >= previousFrom && x.NgayTao < from, cancellationToken);
+        // Khách mới đếm ở UserService (database riêng). UserService không phản hồi thì hiện 0, phần còn lại vẫn chạy.
+        int newCustomers = 0, previousCustomers = 0;
+        try
+        {
+            newCustomers = await _users.CountCustomersAsync(from, end, cancellationToken);
+            previousCustomers = await _users.CountCustomersAsync(previousFrom, from, cancellationToken);
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "UserService unavailable: new-customer KPI shows 0.");
+        }
 
         var buckets = monthly
             ? Enumerable.Range(0, 12).Select(i => (Label: from.AddMonths(i).ToString("MM/yy"), Start: from.AddMonths(i), End: from.AddMonths(i + 1))).ToList()
             : Enumerable.Range(0, (end - from).Days).Select(i => (Label: from.AddDays(i).ToString("dd/MM"), Start: from.AddDays(i), End: from.AddDays(i + 1))).ToList();
 
-        var statusCounts = await _db.DonHangs.AsNoTracking()
-            .Where(x => x.DeletedAt == null)
-            .GroupBy(x => x.TrangThaiDonHang)
-            .Select(g => new { Status = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Status, g => g.Count, cancellationToken);
-
-        var topProducts = await _db.ChiTietDonHangs.AsNoTracking()
-            .Where(ct => ct.DonHang!.DeletedAt == null
-                && ct.DonHang.CreatedAt >= from && ct.DonHang.CreatedAt < end
-                && ct.DonHang.TrangThaiDonHang != "da_huy" && ct.DonHang.TrangThaiDonHang != "da_hoan_tien")
-            .GroupBy(ct => ct.SanPhamId)
-            .Select(g => new
-            {
-                Id = g.Key,
-                Name = g.Max(x => x.TenSanPham),
-                Image = g.Max(x => x.AnhSanPham),
-                Quantity = g.Sum(x => x.SoLuong),
-                Revenue = g.Sum(x => x.ThanhTien)
-            })
-            .OrderByDescending(x => x.Quantity).ThenByDescending(x => x.Revenue)
-            .Take(5)
-            .ToListAsync(cancellationToken);
-
-        var recentOrders = await _db.DonHangs.AsNoTracking()
-            .Where(x => x.DeletedAt == null)
-            .OrderByDescending(x => x.Id)
-            .Take(6)
-            .Select(x => new
-            {
-                x.Id, x.MaDonHang, Customer = x.TaiKhoan != null ? x.TaiKhoan.HoTen : x.TenNguoiNhan,
-                x.TongTien, x.TrangThaiDonHang, x.CreatedAt
-            })
-            .ToListAsync(cancellationToken);
+        var statusCounts = data.StatusCounts;
+        var topProducts = data.TopProducts;
+        var recentOrders = data.Recent;
+        await UserLookup.FillAsync(HttpContext, recentOrders, x => x.TaiKhoanId, (x, user) => x.TaiKhoan = user);
 
         return new DashboardModel(
             Range: range,
@@ -122,17 +119,17 @@ public class AdminController : Controller
                 PendingOrders: statusCounts.GetValueOrDefault("cho_xac_nhan"),
                 PendingRefunds: await _db.YeuCauHoanTras.CountAsync(x => x.TrangThai == "cho_duyet", cancellationToken),
                 UnhandledContacts: await _db.LienHes.CountAsync(x => !x.DaXuLy, cancellationToken),
-                LowStock: await _db.SanPhams.CountAsync(x => x.DeletedAt == null && x.IsActive && x.SoLuongTon <= LowStockThreshold, cancellationToken)),
+                LowStock: productStats.LowStock),
             ChartLabels: buckets.Select(b => b.Label).ToList(),
             ChartRevenue: buckets.Select(b => current.Where(o => o.Status == "da_giao" && o.CreatedAt >= b.Start && o.CreatedAt < b.End).Sum(o => o.Total)).ToList(),
             ChartOrders: buckets.Select(b => current.Count(o => o.CreatedAt >= b.Start && o.CreatedAt < b.End)).ToList(),
             Statuses: OrderStock.Statuses.Select(s => new DashboardStatus(s, ViewHelpers.StatusText(s), statusCounts.GetValueOrDefault(s))).ToList(),
             TopProducts: topProducts.Select(p => new DashboardProduct(p.Id, p.Name ?? "", ViewHelpers.Asset(p.Image), p.Quantity, p.Revenue)).ToList(),
-            RecentOrders: recentOrders.Select(o => new DashboardOrder(o.Id, o.MaDonHang, o.Customer, o.TongTien,
+            RecentOrders: recentOrders.Select(o => new DashboardOrder(o.Id, o.MaDonHang, o.TaiKhoan?.HoTen ?? o.TenNguoiNhan, o.TongTien,
                 o.TrangThaiDonHang, ViewHelpers.StatusText(o.TrangThaiDonHang), o.CreatedAt)).ToList(),
-            TotalRevenue: await _db.DonHangs.Where(x => x.DeletedAt == null && x.TrangThaiDonHang == "da_giao").SumAsync(x => x.TongTien, cancellationToken),
+            TotalRevenue: data.TotalRevenue,
             TotalOrders: statusCounts.Values.Sum(),
-            ProductCount: await _db.SanPhams.CountAsync(x => x.DeletedAt == null, cancellationToken),
+            ProductCount: productStats.ProductCount,
             LatestOrderId: recentOrders.Count > 0 ? recentOrders[0].Id : 0);
     }
 
@@ -144,9 +141,7 @@ public class AdminController : Controller
     public async Task<IActionResult> DoanhThu(int? year)
     {
         var selectedYear = year ?? DateTime.Now.Year;
-        var orders = await _db.DonHangs
-            .Where(x => x.TrangThaiDonHang == "da_giao" && x.CreatedAt != null && x.CreatedAt.Value.Year == selectedYear)
-            .ToListAsync();
+        var orders = await _orders.DeliveredInYearAsync(selectedYear, HttpContext.RequestAborted);
 
         ViewBag.Year = selectedYear;
         ViewBag.Months = Enumerable.Range(1, 12)
@@ -154,7 +149,15 @@ public class AdminController : Controller
             .ToList();
         ViewBag.Total = orders.Sum(x => x.TongTien);
         ViewBag.CompletedOrders = orders.Count;
-        ViewBag.Users = await _db.TaiKhoans.CountAsync(x => x.Role == "customer" && x.DeletedAt == null);
+        try
+        {
+            ViewBag.Users = await _users.CountCustomersAsync(null, null, HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "UserService unavailable: customer count is not shown.");
+            ViewBag.Users = "—";
+        }
         return View();
     }
 
@@ -163,9 +166,7 @@ public class AdminController : Controller
     public async Task<IActionResult> DoanhThuExcel(int? year, CancellationToken cancellationToken)
     {
         var selectedYear = year ?? DateTime.Now.Year;
-        var orders = await _db.DonHangs.AsNoTracking()
-            .Where(x => x.TrangThaiDonHang == "da_giao" && x.CreatedAt != null && x.CreatedAt.Value.Year == selectedYear)
-            .ToListAsync(cancellationToken);
+        var orders = await _orders.DeliveredInYearAsync(selectedYear, cancellationToken);
         return File(ExcelExport.Revenue(selectedYear, orders), ExcelExport.ContentType, $"doanh-thu-{selectedYear}.xlsx");
     }
 
@@ -173,11 +174,7 @@ public class AdminController : Controller
     [HttpGet("san-pham/xuat-excel")]
     public async Task<IActionResult> SanPhamExcel(CancellationToken cancellationToken)
     {
-        var products = await _db.SanPhams.AsNoTracking()
-            .Include(x => x.DanhMuc).Include(x => x.ThuongHieu).Include(x => x.BienThes)
-            .Where(x => x.DeletedAt == null)
-            .OrderBy(x => x.Ten)
-            .ToListAsync(cancellationToken);
+        var products = (await _catalog.ProductsAsync(cancellationToken: cancellationToken)).OrderBy(x => x.Ten).ToList();
         return File(ExcelExport.Products(products), ExcelExport.ContentType, $"ton-kho-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
     }
 
@@ -226,23 +223,22 @@ public class AdminController : Controller
             return View();
         }
 
-        ViewBag.SanPhams = await _db.SanPhams
-            .Where(x => x.DeletedAt == null && (x.Ten.Contains(q) || x.Slug.Contains(q)))
-            .OrderByDescending(x => x.NgayTao)
-            .Take(8)
-            .ToListAsync();
+        ViewBag.SanPhams = await _catalog.ProductsAsync(q, 8, cancellationToken: HttpContext.RequestAborted);
 
-        ViewBag.DonHangs = await _db.DonHangs.Include(x => x.TaiKhoan)
-            .Where(x => x.DeletedAt == null && x.MaDonHang.Contains(q))
-            .OrderByDescending(x => x.CreatedAt)
-            .Take(8)
-            .ToListAsync();
+        var donHangs = await _orders.ListAsync(query: q, take: 8, cancellationToken: HttpContext.RequestAborted);
+        await UserLookup.FillAsync(HttpContext, donHangs, x => x.TaiKhoanId, (x, user) => x.TaiKhoan = user);
+        ViewBag.DonHangs = donHangs;
 
-        ViewBag.TaiKhoans = await _db.TaiKhoans
-            .Where(x => x.DeletedAt == null && (x.HoTen.Contains(q) || x.Email.Contains(q)))
-            .OrderByDescending(x => x.NgayTao)
-            .Take(8)
-            .ToListAsync();
+        // Tài khoản tìm ở UserService (database riêng); không phản hồi thì để trống phần này.
+        try
+        {
+            ViewBag.TaiKhoans = (await _users.ListAsync(q, 8, HttpContext.RequestAborted)).Select(x => x.ToModel()).ToList();
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "UserService unavailable: account search is skipped.");
+            ViewBag.TaiKhoans = new List<TaiKhoan>();
+        }
 
         return View();
     }
@@ -250,10 +246,8 @@ public class AdminController : Controller
     [HttpGet("san-pham")]
     public async Task<IActionResult> SanPham(string? q)
     {
-        var query = _db.SanPhams.Include(x => x.DanhMuc).Include(x => x.ThuongHieu).Include(x => x.HinhAnhs).Where(x => x.DeletedAt == null);
-        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Ten.Contains(q) || x.Slug.Contains(q));
         ViewBag.Query = q;
-        return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
+        return View(await _catalog.ProductsAsync(q, cancellationToken: HttpContext.RequestAborted));
     }
 
     [HttpGet("san-pham/them")]
@@ -284,15 +278,21 @@ public class AdminController : Controller
             return View("SanPhamForm", input);
         }
 
-        input.Id = 0;
-        input.Slug = await UniqueSlugAsync(NormalizeSlug(input.Slug, input.Ten), s => _db.SanPhams.AnyAsync(x => x.Slug == s));
-        input.NgayTao = DateTime.Now;
-        input.NgayCapNhat = DateTime.Now;
-        _db.SanPhams.Add(input);
-        await _db.SaveChangesAsync();
-        await UpsertMainImage(input.Id, imagePath);
-        await StoreUploadedImages(input.Id, hinhAnh);
-        await SaveProductVariants(input, variants);
+        // Sản phẩm thuộc database của CatalogService: lưu file ảnh ở WebMvc (wwwroot) rồi gửi đường dẫn qua API.
+        input.Slug = NormalizeSlug(input.Slug, input.Ten);
+        var uploaded = await StoreUploadedImages(hinhAnh);
+        var result = await SaveProductViaApiAsync(null, input, variants, imagePath, uploaded, null, null);
+        if (!result.Success)
+        {
+            DeleteImageFiles(uploaded);
+            await LoadProductFormData();
+            ViewBag.Error = result.Message;
+            ViewBag.FormAction = "/admin/san-pham";
+            ViewBag.FormTitle = "Thêm sản phẩm";
+            ViewBag.ImagePath = imagePath ?? "";
+            ViewBag.Variants = variants ?? new List<ProductVariantInput>();
+            return View("SanPhamForm", input);
+        }
         TempData["AdminMsg"] = "Đã thêm sản phẩm mới.";
         return Redirect("/admin/san-pham");
     }
@@ -341,8 +341,8 @@ public class AdminController : Controller
         if (input.Tag?.Length > 80) return "Nhãn (tag) tối đa 80 ký tự.";
         if (input.DiemDanhGia is < 0 or > 5) return "Điểm đánh giá phải từ 0 đến 5.";
         if (input.SoLuongDanhGia < 0) return "Số lượt đánh giá không được âm.";
-        if (input.DanhMucId <= 0 || !_db.DanhMucs.Any(x => x.Id == input.DanhMucId)) return "Vui lòng chọn danh mục.";
-        if (input.ThuongHieuId is { } brandId && !_db.ThuongHieus.Any(x => x.Id == brandId)) return "Thương hiệu không hợp lệ.";
+        // Danh mục/thương hiệu có tồn tại hay không do CatalogService kiểm tra khi lưu.
+        if (input.DanhMucId <= 0) return "Vui lòng chọn danh mục.";
         if (input.GiaBan > MaxPrice || input.GiaGoc > MaxPrice) return $"Giá tối đa {ViewHelpers.Vnd(MaxPrice)}.";
         if (input.SoLuongTon > MaxStock) return $"Tồn kho tối đa {MaxStock:N0}.";
         if (input.GiaBan < 0 || input.SoLuongTon < 0 || input.GiaGoc < 0) return "Giá và tồn kho không được âm.";
@@ -369,10 +369,7 @@ public class AdminController : Controller
     [HttpGet("san-pham/{id:long}/sua")]
     public async Task<IActionResult> SanPhamEdit(long id)
     {
-        var item = await _db.SanPhams
-            .Include(x => x.HinhAnhs)
-            .Include(x => x.BienThes)
-            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        var item = await _catalog.ProductAsync(id, HttpContext.RequestAborted);
         if (item == null) return NotFound();
         await LoadProductFormData();
         ViewBag.FormAction = $"/admin/san-pham/{id}";
@@ -397,12 +394,6 @@ public class AdminController : Controller
     [HttpPost("san-pham/{id:long}")]
     public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath, List<IFormFile>? hinhAnh, List<long>? xoaAnh, List<ProductVariantInput>? variants, long? anhChinhId)
     {
-        var item = await _db.SanPhams
-            .Include(x => x.HinhAnhs)
-            .Include(x => x.BienThes)
-            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
-        if (item == null) return NotFound();
-
         ModelState.Remove(nameof(Models.SanPham.Slug));
         var error = ProductFormError(input, variants);
         if (error != null)
@@ -411,29 +402,17 @@ public class AdminController : Controller
             return Redirect($"/admin/san-pham/{id}/sua");
         }
 
-        item.DanhMucId = input.DanhMucId;
-        item.ThuongHieuId = input.ThuongHieuId;
-        item.Ten = input.Ten;
-        item.Slug = await UniqueSlugAsync(NormalizeSlug(input.Slug, input.Ten), s => _db.SanPhams.AnyAsync(x => x.Slug == s && x.Id != id));
-        item.MoTaNgan = input.MoTaNgan;
-        item.MoTaDayDu = input.MoTaDayDu;
-        item.GiaBan = input.GiaBan;
-        item.GiaGoc = input.GiaGoc;
-        item.SoLuongTon = input.SoLuongTon;
-        item.DiemDanhGia = input.DiemDanhGia;
-        item.SoLuongDanhGia = input.SoLuongDanhGia;
-        item.IsHot = input.IsHot;
-        item.IsSale = input.IsSale;
-        item.Tag = input.Tag;
-        item.IsActive = input.IsActive;
-        item.NgayCapNhat = DateTime.Now;
-
-        await DeleteProductImages(item, xoaAnh);
-        await UpsertMainImage(item.Id, imagePath);
-        await StoreUploadedImages(item.Id, hinhAnh);
-        await SetMainImage(item.Id, anhChinhId);
-        await SaveProductVariants(item, variants);
-        await _db.SaveChangesAsync();
+        input.Slug = NormalizeSlug(input.Slug, input.Ten);
+        var uploaded = await StoreUploadedImages(hinhAnh);
+        var result = await SaveProductViaApiAsync(id, input, variants, imagePath, uploaded, xoaAnh, anhChinhId);
+        if (!result.Success)
+        {
+            DeleteImageFiles(uploaded);
+            if (result.NotFound) return NotFound();
+            TempData["AdminError"] = result.Message;
+            return Redirect($"/admin/san-pham/{id}/sua");
+        }
+        DeleteImageFiles(result.RemovedImages); // ảnh đã bỏ khỏi sản phẩm: xóa file trong wwwroot
         TempData["AdminMsg"] = "Đã cập nhật sản phẩm.";
         return Redirect("/admin/san-pham");
     }
@@ -441,38 +420,23 @@ public class AdminController : Controller
     [HttpPost("san-pham/{id:long}/xoa")]
     public async Task<IActionResult> DeleteSanPham(long id)
     {
-        var item = await _db.SanPhams.FindAsync(id);
-        if (item != null)
-        {
-            item.DeletedAt = DateTime.Now;
-            item.IsActive = false;
-            item.NgayCapNhat = DateTime.Now;
-            await _db.SaveChangesAsync();
-            TempData["AdminMsg"] = "Đã xóa sản phẩm khỏi danh sách.";
-        }
+        await _catalog.DeleteProductAsync(id, HttpContext.RequestAborted);
+        TempData["AdminMsg"] = "Đã xóa sản phẩm khỏi danh sách.";
         return Redirect("/admin/san-pham");
     }
 
     [HttpPost("san-pham/{id}/trang-thai")]
     public async Task<IActionResult> ToggleSanPham(long id)
     {
-        var item = await _db.SanPhams.FindAsync(id);
-        if (item != null)
-        {
-            item.IsActive = !item.IsActive;
-            item.NgayCapNhat = DateTime.Now;
-            await _db.SaveChangesAsync();
-        }
+        await _catalog.ToggleProductAsync(id, HttpContext.RequestAborted);
         return Redirect("/admin/san-pham");
     }
 
     [HttpGet("san-pham-2nd")]
     public async Task<IActionResult> SanPham2nd(string? q)
     {
-        var query = _db.SanPham2nds.AsQueryable();
-        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Ten.Contains(q) || x.Slug.Contains(q));
         ViewBag.Query = q;
-        return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
+        return View(await _catalog.SecondHandAsync(q, HttpContext.RequestAborted));
     }
 
     [HttpGet("san-pham-2nd/them")]
@@ -499,14 +463,21 @@ public class AdminController : Controller
             return View("SanPham2ndForm", input);
         }
 
+        // Lưu qua API của CatalogService (database riêng); slug trùng thì CatalogService thêm -2, -3...
         input.Id = 0;
-        input.Slug = await UniqueSlugAsync(NormalizeSlug(input.Slug, input.Ten), s => _db.SanPham2nds.AnyAsync(x => x.Slug == s));
+        input.Slug = NormalizeSlug(input.Slug, input.Ten);
         input.AnhChinh = uploaded[0];
         input.AnhPhu = uploaded.Count > 1 ? string.Join("|", uploaded.Skip(1)) : null;
-        input.NgayTao = DateTime.Now;
-        input.NgayCapNhat = DateTime.Now;
-        _db.SanPham2nds.Add(input);
-        await _db.SaveChangesAsync();
+        var saved = await _catalog.SaveSecondHandAsync(null, input, HttpContext.RequestAborted);
+        if (!saved.Success)
+        {
+            DeleteImageFiles(uploaded);
+            ViewBag.Error = saved.Message;
+            ViewBag.FormAction = "/admin/san-pham-2nd";
+            ViewBag.FormTitle = "Thêm sản phẩm 2ND";
+            ViewBag.ExistingImages = new List<string>();
+            return View("SanPham2ndForm", input);
+        }
         TempData["AdminMsg"] = "Đã thêm sản phẩm 2ND.";
         return Redirect("/admin/san-pham-2nd");
     }
@@ -514,7 +485,7 @@ public class AdminController : Controller
     [HttpGet("san-pham-2nd/{id:long}/sua")]
     public async Task<IActionResult> SanPham2ndEdit(long id)
     {
-        var item = await _db.SanPham2nds.FindAsync(id);
+        var item = await _catalog.SecondHandItemAsync(id, HttpContext.RequestAborted);
         if (item == null) return NotFound();
         ViewBag.FormAction = $"/admin/san-pham-2nd/{id}";
         ViewBag.FormTitle = "Sửa sản phẩm 2ND";
@@ -525,7 +496,7 @@ public class AdminController : Controller
     [HttpPost("san-pham-2nd/{id:long}")]
     public async Task<IActionResult> UpdateSanPham2nd(long id, SanPham2nd input, List<IFormFile>? hinhAnh, List<string>? xoaAnh, string? anhChinhPath)
     {
-        var item = await _db.SanPham2nds.FindAsync(id);
+        var item = await _catalog.SecondHandItemAsync(id, HttpContext.RequestAborted);
         if (item == null) return NotFound();
 
         var remaining = GalleryPaths(item.AnhChinh, item.AnhPhu)
@@ -546,7 +517,7 @@ public class AdminController : Controller
         }
 
         item.Ten = input.Ten;
-        item.Slug = await UniqueSlugAsync(NormalizeSlug(input.Slug, input.Ten), s => _db.SanPham2nds.AnyAsync(x => x.Slug == s && x.Id != id));
+        item.Slug = NormalizeSlug(input.Slug, input.Ten);
         item.DanhMucSlug = input.DanhMucSlug;
         item.DanhMucTen = input.DanhMucTen;
         item.ThuongHieu = input.ThuongHieu;
@@ -562,8 +533,17 @@ public class AdminController : Controller
         item.AnhChinh = finalImages[0];
         item.AnhPhu = finalImages.Count > 1 ? string.Join("|", finalImages.Skip(1)) : null;
         item.IsActive = input.IsActive;
-        item.NgayCapNhat = DateTime.Now;
-        await _db.SaveChangesAsync();
+        var saved = await _catalog.SaveSecondHandAsync(id, item, HttpContext.RequestAborted);
+        if (!saved.Success)
+        {
+            DeleteImageFiles(uploaded);
+            if (saved.NotFound) return NotFound();
+            ViewBag.Error = saved.Message;
+            ViewBag.FormAction = $"/admin/san-pham-2nd/{id}";
+            ViewBag.FormTitle = "Sửa sản phẩm 2ND";
+            ViewBag.ExistingImages = remaining;
+            return View("SanPham2ndForm", item);
+        }
         TempData["AdminMsg"] = "Đã cập nhật sản phẩm 2ND.";
         return Redirect("/admin/san-pham-2nd");
     }
@@ -603,13 +583,7 @@ public class AdminController : Controller
     [HttpPost("san-pham-2nd/{id:long}/trang-thai")]
     public async Task<IActionResult> ToggleSanPham2nd(long id)
     {
-        var item = await _db.SanPham2nds.FindAsync(id);
-        if (item != null)
-        {
-            item.IsActive = !item.IsActive;
-            item.NgayCapNhat = DateTime.Now;
-            await _db.SaveChangesAsync();
-        }
+        await _catalog.ToggleSecondHandAsync(id, HttpContext.RequestAborted);
         return Redirect("/admin/san-pham-2nd");
     }
 
@@ -622,7 +596,7 @@ public class AdminController : Controller
     {
         ViewBag.FormAction = "/admin/banner";
         ViewBag.FormTitle = "Thêm banner";
-        ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ToListAsync();
+        ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
         return View("BannerForm", new Banner { IsActive = true, ViTri = "hero", CreatedAt = DateTime.Now });
     }
 
@@ -648,7 +622,7 @@ public class AdminController : Controller
             ViewBag.Error = error;
             ViewBag.FormAction = "/admin/banner";
             ViewBag.FormTitle = "Thêm banner";
-            ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ToListAsync();
+            ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
             return View("BannerForm", input);
         }
 
@@ -671,7 +645,7 @@ public class AdminController : Controller
         if (item == null) return NotFound();
         ViewBag.FormAction = $"/admin/banner/{id}";
         ViewBag.FormTitle = "Sửa banner";
-        ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ToListAsync();
+        ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
         return View("BannerForm", item);
     }
 
@@ -691,7 +665,7 @@ public class AdminController : Controller
             ViewBag.Error = error;
             ViewBag.FormAction = $"/admin/banner/{id}";
             ViewBag.FormTitle = "Sửa banner";
-            ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ToListAsync();
+            ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
             return View("BannerForm", item);
         }
 
@@ -797,7 +771,7 @@ public class AdminController : Controller
             ads = await LoadAdBlocks();
         }
 
-        ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ToListAsync();
+        ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
         return View(ads);
     }
 
@@ -928,19 +902,17 @@ public class AdminController : Controller
     [HttpGet("don-hang")]
     public async Task<IActionResult> DonHang(string? status)
     {
-        var query = _db.DonHangs.Include(x => x.TaiKhoan).Include(x => x.ChiTiets).Where(x => x.DeletedAt == null);
-        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.TrangThaiDonHang == status);
         ViewBag.Status = status;
-        return View(await query.OrderByDescending(x => x.CreatedAt).ToListAsync());
+        var orders = await _orders.ListAsync(status, cancellationToken: HttpContext.RequestAborted);
+        await UserLookup.FillAsync(HttpContext, orders, x => x.TaiKhoanId, (x, user) => x.TaiKhoan = user);
+        return View(orders);
     }
 
     // Xuất Excel danh sách đơn (cùng bộ lọc trạng thái với trang Đơn hàng). Nhân viên cũng dùng được (đường dẫn /admin/don-hang).
     [HttpGet("don-hang/xuat-excel")]
     public async Task<IActionResult> DonHangExcel(string? status, CancellationToken cancellationToken)
     {
-        var query = _db.DonHangs.AsNoTracking().Include(x => x.ChiTiets).Where(x => x.DeletedAt == null);
-        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.TrangThaiDonHang == status);
-        var orders = await query.OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
+        var orders = await _orders.ListAsync(status, cancellationToken: cancellationToken);
         var title = "Danh sách đơn hàng" + (string.IsNullOrWhiteSpace(status) ? "" : " - " + ViewHelpers.StatusText(status)) + $" ({DateTime.Now:dd/MM/yyyy HH:mm})";
         return File(ExcelExport.Orders(orders, title), ExcelExport.ContentType, $"don-hang-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
     }
@@ -949,9 +921,8 @@ public class AdminController : Controller
     [HttpGet("don-hang/{id:long}/hoa-don")]
     public async Task<IActionResult> DonHangInvoice(long id, CancellationToken cancellationToken)
     {
-        var order = await _db.DonHangs.AsNoTracking().Include(x => x.ChiTiets)
-            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, cancellationToken);
-        if (order == null) return NotFound();
+        var order = await _orders.GetAsync(id, cancellationToken);
+        if (order == null || order.DeletedAt != null) return NotFound();
         return File(InvoicePdf.Build(order, Path.Combine(_env.WebRootPath, "assets", "images", "logo-yuki-icon.png")),
             "application/pdf", InvoicePdf.FileName(order));
     }
@@ -959,9 +930,26 @@ public class AdminController : Controller
     [HttpGet("don-hang/{id:long}")]
     public async Task<IActionResult> DonHangShow(long id)
     {
-        var order = await _db.DonHangs.Include(x => x.TaiKhoan).Include(x => x.ChiTiets).Include(x => x.ThanhToan)
-            .FirstOrDefaultAsync(x => x.Id == id);
-        return order == null ? NotFound() : View(order);
+        var order = await _orders.GetAsync(id, HttpContext.RequestAborted);
+        if (order == null) return NotFound();
+        await UserLookup.FillAsync(HttpContext, new[] { order }, x => x.TaiKhoanId, (x, user) => x.TaiKhoan = user);
+        // Bản ghi giao dịch nằm ở database riêng của PaymentService: lấy qua API, không phản hồi thì báo trên trang.
+        try
+        {
+            var payment = await _payments.GetByOrderAsync(order.Id, HttpContext.RequestAborted);
+            if (payment != null)
+                order.ThanhToan = new ThanhToan
+                {
+                    Id = payment.Id, DonHangId = payment.OrderId, MaGiaoDich = payment.TransactionCode, CongThanhToan = payment.Gateway,
+                    SoTien = payment.Amount, TrangThai = payment.Status, ThoiGianThanhToan = payment.PaidAt,
+                };
+        }
+        catch (Exception exception) when (PaymentApiClientExtensions.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "PaymentService unavailable: cannot load payment of order {OrderCode}.", order.MaDonHang);
+            ViewBag.PaymentUnavailable = true;
+        }
+        return View(order);
     }
 
     [HttpPost("don-hang/{id:long}/trang-thai")]
@@ -973,7 +961,7 @@ public class AdminController : Controller
 
         if (!OrderStock.Statuses.Contains(trangThai)) return BadRequest();
 
-        var order = await _db.DonHangs.Include(x => x.ChiTiets).FirstOrDefaultAsync(x => x.Id == id);
+        var order = await _orders.GetAsync(id, HttpContext.RequestAborted);
         if (order != null && order.TrangThaiDonHang != trangThai)
         {
             var oldCode = order.TrangThaiDonHang;
@@ -995,40 +983,22 @@ public class AdminController : Controller
                 TempData["AdminError"] = $"Đơn {order.MaDonHang} đang có yêu cầu hoàn trả chờ duyệt. Vui lòng duyệt hoặc từ chối ở mục Hoàn trả.";
                 return Back();
             }
-            await using var transaction = await _db.Database.BeginTransactionAsync();
-
-            // Đổi trạng thái có điều kiện: bấm lưu 2 lần hoặc 2 admin sửa cùng lúc thì chỉ 1 request xử lý kho.
-            var claimed = await _db.DonHangs.Where(x => x.Id == id && x.TrangThaiDonHang == oldCode)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.TrangThaiDonHang, trangThai));
-            if (claimed == 0)
+            // Bước 1: OrderService đổi trạng thái có điều kiện "đang ở trạng thái cũ" (bấm lưu 2 lần hoặc 2 admin sửa cùng lúc
+            // thì chỉ 1 request thành công), kèm phần thanh toán trong database đơn hàng.
+            var changed = await _orders.ChangeStatusAsync(id, oldCode, trangThai, HttpContext.RequestAborted);
+            if (!changed.Success || changed.Order == null)
             {
                 TempData["AdminError"] = $"Đơn {order.MaDonHang} vừa được cập nhật ở nơi khác, vui lòng tải lại trang.";
                 return Back();
             }
+            order = changed.Order;
 
-            // Đơn rời trạng thái giữ hàng (hủy, hoặc đã giao -> hoàn tiền) thì hoàn kho. Không có chiều ngược lại
-            // vì OrderStock.CanChange không cho mở lại đơn đã hủy/đã hoàn tiền.
-            if (OrderStock.HoldsStock(oldCode) && !OrderStock.HoldsStock(trangThai))
-                await OrderStock.ReleaseAsync(_db, order.ChiTiets);
-
-            // Hủy đơn -> trả lượt mã giảm giá, vô hiệu thanh toán chờ xử lý (giống khách tự hủy).
-            // Đơn hoàn tiền (da_hoan_tien) đã được giao/sử dụng mã nên không trả lượt.
-            if (trangThai == "da_huy")
-                await OrderStock.ReleaseCouponAndPaymentAsync(_db, order);
-
+            // Bước 2 (sau khi đơn đã đổi xong): thông báo ở database WebMvc, rồi báo các service chủ dữ liệu khác.
+            // Đơn rời trạng thái giữ hàng (hủy, hoặc đã giao -> hoàn tiền) thì trả kho ở CatalogService. Không có chiều
+            // ngược lại vì OrderStock.CanChange không cho mở lại đơn đã hủy/đã hoàn tiền.
+            var releaseStock = OrderStock.HoldsStock(oldCode) && !OrderStock.HoldsStock(trangThai);
+            var refundPayment = trangThai == "da_hoan_tien" && changed.PaymentRefunded;
             var oldStatus = ViewHelpers.StatusText(oldCode);
-            order.TrangThaiDonHang = trangThai;
-            order.UpdatedAt = DateTime.Now;
-            if (trangThai == "da_giao")
-            {
-                order.TrangThaiThanhToan = "da_thanh_toan";
-                await OrderStock.MarkPaymentPaidAsync(_db, order);
-            }
-            else if (trangThai == "da_hoan_tien")
-            {
-                await OrderStock.MarkPaymentRefundedAsync(_db, order);
-            }
-
             _db.ThongBaos.Add(new ThongBao
             {
                 DoiTuong = "admin",
@@ -1039,7 +1009,6 @@ public class AdminController : Controller
                 DaDoc = false,
                 CreatedAt = DateTime.Now,
             });
-
             // Báo cho khách hàng biết đơn của họ vừa đổi trạng thái
             _db.ThongBaos.Add(new ThongBao
             {
@@ -1052,9 +1021,18 @@ public class AdminController : Controller
                 DaDoc = false,
                 CreatedAt = DateTime.Now,
             });
-
             await _db.SaveChangesAsync();
-            await transaction.CommitAsync();
+
+            if (releaseStock)
+                await _stock.ReleaseQuietlyAsync(order.MaDonHang, order.ChiTiets.StockLines(), requireReserved: false, _logger);
+            if (trangThai == "da_huy" && order.MaGiamGiaId.HasValue)
+                await _coupons.ReleaseQuietlyAsync(order.MaDonHang, _logger);
+            if (trangThai == "da_huy")
+                await _payments.QuietlyAsync(p => p.CancelForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
+            else if (trangThai == "da_giao")
+                await _payments.QuietlyAsync(p => p.MarkCollectedAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
+            else if (refundPayment)
+                await _payments.QuietlyAsync(p => p.RefundForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
             HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(order.MaDonHang, OrderMailKind.StatusChanged, trangThai);
         }
         return Back();
@@ -1064,8 +1042,8 @@ public class AdminController : Controller
     [HttpPost("don-hang/{id:long}/van-don")]
     public async Task<IActionResult> UpdateVanDon(long id, string? donViVanChuyen, string? maVanDon)
     {
-        var order = await _db.DonHangs.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
-        if (order == null) return NotFound();
+        var order = await _orders.GetAsync(id, HttpContext.RequestAborted);
+        if (order == null || order.DeletedAt != null) return NotFound();
         donViVanChuyen = donViVanChuyen?.Trim();
         maVanDon = maVanDon?.Trim().ToUpperInvariant();
 
@@ -1081,11 +1059,15 @@ public class AdminController : Controller
             return Redirect($"/admin/don-hang/{id}");
         }
 
-        var changed = order.DonViVanChuyen != donViVanChuyen || order.MaVanDon != (string.IsNullOrEmpty(maVanDon) ? null : maVanDon);
-        order.DonViVanChuyen = donViVanChuyen;
-        order.MaVanDon = string.IsNullOrEmpty(maVanDon) ? null : maVanDon;
-        order.UpdatedAt = DateTime.Now;
-        if (changed)
+        // Lưu ở OrderService (database đơn hàng); thông báo cho khách ghi ở database WebMvc.
+        var saved = await _orders.UpdateShippingAsync(id, donViVanChuyen!, string.IsNullOrEmpty(maVanDon) ? null : maVanDon, HttpContext.RequestAborted);
+        if (!saved.Success || saved.Order == null)
+        {
+            TempData["AdminError"] = saved.Message ?? "Chưa lưu được thông tin vận chuyển.";
+            return Redirect($"/admin/don-hang/{id}");
+        }
+        order = saved.Order;
+        if (saved.Changed)
         {
             _db.ThongBaos.Add(new ThongBao
             {
@@ -1095,9 +1077,9 @@ public class AdminController : Controller
                     : $"Đơn {order.MaDonHang} được giao qua {order.DonViVanChuyen}, mã vận đơn {order.MaVanDon}.",
                 Link = $"/don-hang/{order.MaDonHang}", DaDoc = false, CreatedAt = DateTime.Now,
             });
+            await _db.SaveChangesAsync();
         }
-        await _db.SaveChangesAsync();
-        if (changed && order.MaVanDon != null)
+        if (saved.Changed && order.MaVanDon != null)
             HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(order.MaDonHang, OrderMailKind.Tracking, order.MaVanDon);
         TempData["AdminMsg"] = "Đã lưu thông tin vận chuyển.";
         return Redirect($"/admin/don-hang/{id}");
@@ -1107,17 +1089,21 @@ public class AdminController : Controller
     [HttpGet("hoan-tra")]
     public async Task<IActionResult> HoanTra(string? status)
     {
-        var query = _db.YeuCauHoanTras.Include(x => x.DonHang).Include(x => x.TaiKhoan).AsQueryable();
+        var query = _db.YeuCauHoanTras.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.TrangThai == status);
         ViewBag.Status = status ?? "";
-        return View(await query.OrderByDescending(x => x.CreatedAt).ToListAsync());
+        var requests = await query.OrderByDescending(x => x.CreatedAt).ToListAsync();
+        // Đơn nằm ở database của OrderService: lấy theo lô qua API rồi gắn vào từng yêu cầu để hiển thị.
+        var orders = (await _orders.ByIdsAsync(requests.Select(x => x.DonHangId), HttpContext.RequestAborted)).ToDictionary(x => x.Id);
+        foreach (var request in requests) request.DonHang = orders.GetValueOrDefault(request.DonHangId);
+        await UserLookup.FillAsync(HttpContext, requests, x => x.TaiKhoanId, (x, user) => x.TaiKhoan = user);
+        return View(requests);
     }
 
     [HttpPost("hoan-tra/{id:long}/duyet")]
     public async Task<IActionResult> DuyetHoanTra(long id)
     {
-        var yc = await _db.YeuCauHoanTras.Include(x => x.DonHang).ThenInclude(d => d!.ChiTiets)
-            .FirstOrDefaultAsync(x => x.Id == id);
+        var yc = await _db.YeuCauHoanTras.FirstOrDefaultAsync(x => x.Id == id);
         if (yc == null) return NotFound();
         if (yc.TrangThai != "cho_duyet")
         {
@@ -1138,17 +1124,21 @@ public class AdminController : Controller
         yc.TrangThai = "da_duyet";
         yc.XuLyLuc = DateTime.Now;
 
-        var order = yc.DonHang;
+        // Đơn ở database của OrderService: chuyển "đã hoàn tiền" qua API khi yêu cầu đã được giữ (transaction trên chưa
+        // commit). OrderService từ chối hoặc không phản hồi thì yêu cầu vẫn "chờ duyệt" (rollback).
+        var refund = await _orders.ApproveRefundAsync(yc.DonHangId, HttpContext.RequestAborted);
+        if (!refund.Success)
+        {
+            await transaction.RollbackAsync();
+            TempData["AdminError"] = refund.Message ?? "Chưa chuyển được đơn sang hoàn tiền.";
+            return Redirect("/admin/hoan-tra");
+        }
+        var order = refund.Order;
+        var refundPayment = refund.PaymentRefunded;
+        // Đơn còn giữ hàng (chưa hủy) thì trả kho qua API CatalogService sau khi commit.
+        var releaseStock = OrderStock.HoldsStock(refund.PreviousStatus);
         if (order != null)
         {
-            // Hoàn lại hàng vào kho vì khách trả hàng (trừ khi đơn đã được hoàn kho trước đó, ví dụ admin đã hủy).
-            if (OrderStock.HoldsStock(order.TrangThaiDonHang))
-                await OrderStock.ReleaseAsync(_db, order.ChiTiets);
-
-            await OrderStock.MarkPaymentRefundedAsync(_db, order);
-            order.TrangThaiDonHang = "da_hoan_tien";
-            order.UpdatedAt = DateTime.Now;
-
             _db.ThongBaos.Add(new ThongBao
             {
                 TaiKhoanId = order.TaiKhoanId, DoiTuong = "customer", Loai = "hoan_tra",
@@ -1160,6 +1150,11 @@ public class AdminController : Controller
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
+        if (releaseStock && order != null)
+            await _stock.ReleaseQuietlyAsync(order.MaDonHang, order.ChiTiets.StockLines(), requireReserved: false, _logger);
+        // Bản ghi giao dịch nằm ở database riêng của PaymentService: chuyển "refunded" qua API sau khi commit.
+        if (refundPayment && order != null)
+            await _payments.QuietlyAsync(p => p.RefundForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
         TempData["AdminMsg"] = "Đã duyệt yêu cầu và hoàn lại hàng vào kho.";
         return Redirect("/admin/hoan-tra");
     }
@@ -1167,8 +1162,9 @@ public class AdminController : Controller
     [HttpPost("hoan-tra/{id:long}/tu-choi")]
     public async Task<IActionResult> TuChoiHoanTra(long id, string? ghiChu)
     {
-        var yc = await _db.YeuCauHoanTras.Include(x => x.DonHang).FirstOrDefaultAsync(x => x.Id == id);
+        var yc = await _db.YeuCauHoanTras.FirstOrDefaultAsync(x => x.Id == id);
         if (yc == null) return NotFound();
+        var donHang = await _orders.GetAsync(yc.DonHangId, HttpContext.RequestAborted); // đơn ở database của OrderService
         if (yc.TrangThai != "cho_duyet")
         {
             TempData["AdminError"] = "Yêu cầu này đã được xử lý trước đó.";
@@ -1185,9 +1181,9 @@ public class AdminController : Controller
             return Redirect("/admin/hoan-tra");
         }
         // Dữ liệu cũ (trước khi chặn hoàn tay): đơn đã hoàn tiền thì không thể "từ chối" yêu cầu hoàn trả nữa.
-        if (yc.DonHang?.TrangThaiDonHang == "da_hoan_tien")
+        if (donHang?.TrangThaiDonHang == "da_hoan_tien")
         {
-            TempData["AdminError"] = $"Đơn {yc.DonHang.MaDonHang} đã được hoàn tiền nên không thể từ chối yêu cầu này.";
+            TempData["AdminError"] = $"Đơn {donHang.MaDonHang} đã được hoàn tiền nên không thể từ chối yêu cầu này.";
             return Redirect("/admin/hoan-tra");
         }
 
@@ -1195,14 +1191,14 @@ public class AdminController : Controller
         yc.GhiChuAdmin = ghiChu.Trim();
         yc.XuLyLuc = DateTime.Now;
 
-        if (yc.DonHang != null)
+        if (donHang != null)
         {
             _db.ThongBaos.Add(new ThongBao
             {
-                TaiKhoanId = yc.DonHang.TaiKhoanId, DoiTuong = "customer", Loai = "hoan_tra",
+                TaiKhoanId = donHang.TaiKhoanId, DoiTuong = "customer", Loai = "hoan_tra",
                 TieuDe = "Yêu cầu hoàn tiền/hoàn hàng bị từ chối",
-                NoiDung = $"Đơn {yc.DonHang.MaDonHang}: {yc.GhiChuAdmin}",
-                Link = $"/don-hang/{yc.DonHang.MaDonHang}", DaDoc = false, CreatedAt = DateTime.Now,
+                NoiDung = $"Đơn {donHang.MaDonHang}: {yc.GhiChuAdmin}",
+                Link = $"/don-hang/{donHang.MaDonHang}", DaDoc = false, CreatedAt = DateTime.Now,
             });
         }
 
@@ -1211,14 +1207,35 @@ public class AdminController : Controller
         return Redirect("/admin/hoan-tra");
     }
 
+    // ---------- Quản lý tài khoản ----------
+    // Database per Service: tài khoản nằm ở database riêng của UserService. Trang admin chỉ gọi API api/users/...;
+    // kiểm tra hợp lệ (email trùng, vai trò, mật khẩu) do UserService làm. UserService không phản hồi thì báo lỗi 503.
+    private IActionResult UsersUnavailable(Exception exception)
+    {
+        _logger.LogWarning(exception, "UserService is unavailable for the admin account pages.");
+        return StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private IActionResult TaiKhoanFormError(string error, string action, string title, TaiKhoan model)
+    {
+        ViewBag.Error = error;
+        ViewBag.FormAction = action;
+        ViewBag.FormTitle = title;
+        return View("TaiKhoanForm", model);
+    }
+
     [HttpGet("tai-khoan")]
     public async Task<IActionResult> TaiKhoan(string? q)
     {
-        var query = _db.TaiKhoans.Where(x => x.DeletedAt == null);
-        if (!string.IsNullOrWhiteSpace(q))
-            query = query.Where(x => x.HoTen.Contains(q) || x.Email.Contains(q));
         ViewBag.Query = q;
-        return View(await query.OrderByDescending(x => x.NgayTao).ToListAsync());
+        try
+        {
+            return View((await _users.ListAsync(q, 1000, HttpContext.RequestAborted)).Select(x => x.ToModel()).ToList());
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return UsersUnavailable(exception);
+        }
     }
 
     [HttpGet("tai-khoan/them")]
@@ -1235,63 +1252,20 @@ public class AdminController : Controller
     [HttpPost("tai-khoan")]
     public async Task<IActionResult> StoreTaiKhoan(string hoTen, string email, string matKhau, string? soDienThoai, string role)
     {
-        if (string.IsNullOrWhiteSpace(hoTen) || string.IsNullOrWhiteSpace(email))
+        var model = new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = IsValidRole(role) ? role : "customer" };
+        // Mật khẩu kiểm tra theo chính sách của web (PasswordPolicy) trước khi gửi đi; phần còn lại UserService kiểm tra.
+        if (!string.IsNullOrWhiteSpace(hoTen) && !string.IsNullOrWhiteSpace(email) && PasswordPolicy.Validate(matKhau) is { } passwordError)
+            return TaiKhoanFormError(passwordError, "/admin/tai-khoan", "Thêm tài khoản", model);
+        try
         {
-            ViewBag.Error = "Vui lòng nhập họ tên và email.";
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+            var result = await _users.AdminCreateAsync(hoTen, email, matKhau, soDienThoai, role, HttpContext.RequestAborted);
+            if (!result.Success)
+                return TaiKhoanFormError(result.Message ?? "Không thêm được tài khoản.", "/admin/tai-khoan", "Thêm tài khoản", model);
         }
-        if (AccountRules.ValidateEmail(email) is { } emailError)
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
         {
-            ViewBag.Error = emailError;
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
+            return TaiKhoanFormError(UserApi.UnavailableMessage, "/admin/tai-khoan", "Thêm tài khoản", model);
         }
-        if (!AccountRules.TryNormalizePhone(soDienThoai, out soDienThoai) || AccountRules.ValidateFullName(hoTen) != null)
-        {
-            ViewBag.Error = AccountRules.ValidateFullName(hoTen) ?? AccountRules.InvalidPhoneMessage;
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
-        }
-        // Chỉ có 2 vai trò. Trước đây giá trị lạ (form sửa tay, vd "superadmin") âm thầm thành tài khoản khách.
-        if (!IsValidRole(role))
-        {
-            ViewBag.Error = InvalidRoleMessage;
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = "customer" });
-        }
-        email = email.Trim();
-        if (await _db.TaiKhoans.AnyAsync(x => x.Email == email && x.DeletedAt == null))
-        {
-            ViewBag.Error = "Email này đã được sử dụng.";
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
-        }
-        if (PasswordPolicy.Validate(matKhau) is { } passwordError)
-        {
-            ViewBag.Error = passwordError;
-            ViewBag.FormAction = "/admin/tai-khoan";
-            ViewBag.FormTitle = "Thêm tài khoản";
-            return View("TaiKhoanForm", new TaiKhoan { HoTen = hoTen, Email = email, SoDienThoai = soDienThoai, Role = role });
-        }
-
-        _db.TaiKhoans.Add(new TaiKhoan
-        {
-            HoTen = hoTen.Trim(),
-            Email = email,
-            MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhau),
-            SoDienThoai = soDienThoai,
-            Role = role,
-            HangThanhVien = "bronze",
-            IsActive = true,
-            NgayTao = DateTime.Now
-        });
-        await _db.SaveChangesAsync();
         TempData["AdminMsg"] = "Đã thêm tài khoản.";
         return Redirect("/admin/tai-khoan");
     }
@@ -1299,12 +1273,18 @@ public class AdminController : Controller
     [HttpGet("tai-khoan/{id:long}")]
     public async Task<IActionResult> TaiKhoanShow(long id)
     {
-        var item = await _db.TaiKhoans
-            .Include(x => x.DiaChis)
-            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        TaiKhoan? item;
+        try
+        {
+            item = (await _users.GetByIdAsync(id, HttpContext.RequestAborted))?.ToModel();
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return UsersUnavailable(exception);
+        }
         if (item == null) return NotFound();
-        ViewBag.DonHangs = await _db.DonHangs.Where(x => x.TaiKhoanId == id && x.DeletedAt == null)
-            .OrderByDescending(x => x.CreatedAt).Take(10).ToListAsync();
+        item.DiaChis = await _db.DiaChis.Where(x => x.TaiKhoanId == id).ToListAsync();
+        ViewBag.DonHangs = await _orders.ListAsync(userId: id, take: 10, cancellationToken: HttpContext.RequestAborted);
         ViewBag.SoWishlist = await _db.Wishlists.CountAsync(x => x.TaiKhoanId == id);
         return View(item);
     }
@@ -1312,7 +1292,15 @@ public class AdminController : Controller
     [HttpGet("tai-khoan/{id:long}/sua")]
     public async Task<IActionResult> TaiKhoanEdit(long id)
     {
-        var item = await _db.TaiKhoans.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        TaiKhoan? item;
+        try
+        {
+            item = (await _users.GetByIdAsync(id, HttpContext.RequestAborted))?.ToModel();
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return UsersUnavailable(exception);
+        }
         if (item == null) return NotFound();
         ViewBag.FormAction = $"/admin/tai-khoan/{id}";
         ViewBag.FormTitle = "Sửa tài khoản";
@@ -1322,80 +1310,40 @@ public class AdminController : Controller
     [HttpPost("tai-khoan/{id:long}")]
     public async Task<IActionResult> UpdateTaiKhoan(long id, string hoTen, string email, string? matKhauMoi, string? soDienThoai, string role, IFormFile? anh)
     {
-        var item = await _db.TaiKhoans.FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null);
+        var action = $"/admin/tai-khoan/{id}";
+        TaiKhoan? item;
+        try
+        {
+            item = (await _users.GetByIdAsync(id, HttpContext.RequestAborted))?.ToModel();
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return UsersUnavailable(exception);
+        }
         if (item == null) return NotFound();
         if (anh != null && anh.Length > 0 && !UploadHelper.TryGetImageExtension(anh, out _))
-        {
-            ViewBag.Error = "Ảnh đại diện phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB.";
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-        if (string.IsNullOrWhiteSpace(hoTen) || string.IsNullOrWhiteSpace(email))
-        {
-            ViewBag.Error = "Vui lòng nhập họ tên và email.";
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-        if (AccountRules.ValidateEmail(email) is { } emailError)
-        {
-            ViewBag.Error = emailError;
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-        if (!AccountRules.TryNormalizePhone(soDienThoai, out soDienThoai) || AccountRules.ValidateFullName(hoTen) != null)
-        {
-            ViewBag.Error = AccountRules.ValidateFullName(hoTen) ?? AccountRules.InvalidPhoneMessage;
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-        email = email.Trim();
-        if (await _db.TaiKhoans.AnyAsync(x => x.Id != id && x.Email == email && x.DeletedAt == null))
-        {
-            ViewBag.Error = "Email này đã được tài khoản khác sử dụng.";
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-        if (!IsValidRole(role))
-        {
-            ViewBag.Error = InvalidRoleMessage;
-            ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-            ViewBag.FormTitle = "Sửa tài khoản";
-            return View("TaiKhoanForm", item);
-        }
-
-        item.HoTen = hoTen.Trim();
-        item.Email = email;
-        item.SoDienThoai = soDienThoai;
-        if (item.Role != "admin") // không hạ quyền tài khoản admin (form khóa ô vai trò của admin)
-            item.Role = role;
+            return TaiKhoanFormError("Ảnh đại diện phải là JPG, PNG, WEBP hoặc GIF và nhỏ hơn 8MB.", action, "Sửa tài khoản", item);
         var passwordChanged = !string.IsNullOrWhiteSpace(matKhauMoi);
-        if (passwordChanged)
-        {
-            if (PasswordPolicy.Validate(matKhauMoi) is { } passwordError)
-            {
-                ViewBag.Error = passwordError;
-                ViewBag.FormAction = $"/admin/tai-khoan/{id}";
-                ViewBag.FormTitle = "Sửa tài khoản";
-                return View("TaiKhoanForm", item);
-            }
-            item.MatKhau = BCrypt.Net.BCrypt.HashPassword(matKhauMoi);
-            item.SoLanDangNhapSai = 0;
-            item.KhoaDangNhapDen = null;
-        }
+        if (passwordChanged && PasswordPolicy.Validate(matKhauMoi) is { } passwordError)
+            return TaiKhoanFormError(passwordError, action, "Sửa tài khoản", item);
+
         var avatarPath = await StoreAvatarImage(anh);
-        if (avatarPath != null) item.Avatar = avatarPath;
-        await _db.SaveChangesAsync();
+        try
+        {
+            var result = await _users.AdminUpdateAsync(id, hoTen, email, soDienThoai, role, matKhauMoi, avatarPath, HttpContext.RequestAborted);
+            if (!result.Success)
+                return TaiKhoanFormError(result.Message ?? "Không cập nhật được tài khoản.", action, "Sửa tài khoản", item);
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            return TaiKhoanFormError(UserApi.UnavailableMessage, action, "Sửa tài khoản", item);
+        }
 
         // Đổi mật khẩu/quyền thì các phiên cũ của tài khoản đó hết hiệu lực ngay. Admin tự đổi mật khẩu
         // của chính mình thì cấp lại cookie để không tự đăng xuất.
         AccountSession.Forget(HttpContext.RequestServices, id);
         if (passwordChanged && User.FindFirstValue(ClaimTypes.NameIdentifier) == id.ToString())
-            await AccountSession.SignInAsync(HttpContext, _db, id);
+            await AccountSession.SignInAsync(HttpContext, id);
 
         TempData["AdminMsg"] = "Đã cập nhật tài khoản.";
         return Redirect("/admin/tai-khoan");
@@ -1404,14 +1352,19 @@ public class AdminController : Controller
     [HttpPost("tai-khoan/{id:long}/xoa")]
     public async Task<IActionResult> DeleteTaiKhoan(long id)
     {
-        var item = await _db.TaiKhoans.FindAsync(id);
-        if (item != null && item.Role != "admin")
+        try
         {
-            item.DeletedAt = DateTime.Now;
-            item.IsActive = false;
-            await _db.SaveChangesAsync();
-            AccountSession.Forget(HttpContext.RequestServices, id);
-            TempData["AdminMsg"] = "Đã xóa tài khoản.";
+            var result = await _users.DeleteAsync(id, HttpContext.RequestAborted);
+            if (result.Success)
+            {
+                AccountSession.Forget(HttpContext.RequestServices, id);
+                TempData["AdminMsg"] = "Đã xóa tài khoản.";
+            }
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "UserService unavailable: account {AccountId} was not deleted.", id);
+            TempData["AdminError"] = UserApi.UnavailableMessage;
         }
         return Redirect("/admin/tai-khoan");
     }
@@ -1419,19 +1372,27 @@ public class AdminController : Controller
     [HttpPost("tai-khoan/{id:long}/trang-thai")]
     public async Task<IActionResult> ToggleTaiKhoan(long id)
     {
-        var item = await _db.TaiKhoans.FindAsync(id);
-        if (item != null && item.Role != "admin")
+        try
         {
-            item.IsActive = !item.IsActive;
-            await _db.SaveChangesAsync();
-            AccountSession.Forget(HttpContext.RequestServices, id); // khóa là bị đăng xuất ngay
+            var result = await _users.ToggleActiveAsync(id, HttpContext.RequestAborted);
+            if (result.Success)
+                AccountSession.Forget(HttpContext.RequestServices, id); // khóa là bị đăng xuất ngay
+        }
+        catch (Exception exception) when (UserApi.IsUnavailable(exception, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning(exception, "UserService unavailable: account {AccountId} was not toggled.", id);
+            TempData["AdminError"] = UserApi.UnavailableMessage;
         }
         return Redirect("/admin/tai-khoan");
     }
 
+    // Danh mục thuộc database của CatalogService: đọc/ghi qua API quản trị (slug trùng do CatalogService kiểm tra).
     [HttpGet("danh-muc")]
-    public async Task<IActionResult> DanhMuc() =>
-        View(await _db.DanhMucs.Include(x => x.SanPhams).OrderBy(x => x.ThuTu).ToListAsync());
+    public async Task<IActionResult> DanhMuc()
+    {
+        ViewBag.ProductCounts = await _catalog.CategoryProductCountsAsync(HttpContext.RequestAborted);
+        return View(await _catalog.CategoriesAsync(activeOnly: false, HttpContext.RequestAborted));
+    }
 
     [HttpPost("danh-muc")]
     public async Task<IActionResult> StoreDanhMuc(string ten, string? slug, string? moTa, int thuTu = 0)
@@ -1446,15 +1407,12 @@ public class AdminController : Controller
             TempData["AdminError"] = "Tên và slug tối đa 100 ký tự, thứ tự từ 0 đến 999.";
             return Redirect("/admin/danh-muc");
         }
-        var normalized = NormalizeSlug(slug, ten);
-        if (await _db.DanhMucs.AnyAsync(x => x.Slug == normalized))
+        var result = await _catalog.SaveCategoryAsync(null, ten.Trim(), NormalizeSlug(slug, ten), moTa, thuTu, HttpContext.RequestAborted);
+        if (!result.Success)
         {
-            TempData["AdminError"] = $"Slug \"{normalized}\" đã được danh mục khác sử dụng.";
+            TempData["AdminError"] = result.Message;
             return Redirect("/admin/danh-muc");
         }
-
-        _db.DanhMucs.Add(new DanhMuc { Ten = ten.Trim(), Slug = normalized, MoTa = moTa, ThuTu = thuTu, IsActive = true, NgayTao = DateTime.Now });
-        await _db.SaveChangesAsync();
         TempData["AdminMsg"] = $"Đã thêm danh mục \"{ten.Trim()}\".";
         return Redirect("/admin/danh-muc");
     }
@@ -1462,14 +1420,14 @@ public class AdminController : Controller
     [HttpGet("danh-muc/{id:long}/sua")]
     public async Task<IActionResult> DanhMucEdit(long id)
     {
-        var item = await _db.DanhMucs.FindAsync(id);
+        var item = await _catalog.CategoryAsync(id, HttpContext.RequestAborted);
         return item == null ? NotFound() : View(item);
     }
 
     [HttpPost("danh-muc/{id:long}")]
     public async Task<IActionResult> UpdateDanhMuc(long id, string ten, string slug, int thuTu = 0)
     {
-        var item = await _db.DanhMucs.FindAsync(id);
+        var item = await _catalog.CategoryAsync(id, HttpContext.RequestAborted);
         if (item == null) return NotFound();
         if (string.IsNullOrWhiteSpace(ten) || string.IsNullOrWhiteSpace(slug))
         {
@@ -1481,17 +1439,13 @@ public class AdminController : Controller
             ViewBag.Error = "Tên và slug tối đa 100 ký tự, thứ tự từ 0 đến 999.";
             return View("DanhMucEdit", item);
         }
-        var normalized = NormalizeSlug(slug, ten);
-        if (await _db.DanhMucs.AnyAsync(x => x.Slug == normalized && x.Id != id))
+        var result = await _catalog.SaveCategoryAsync(id, ten.Trim(), NormalizeSlug(slug, ten), null, thuTu, HttpContext.RequestAborted);
+        if (!result.Success)
         {
-            ViewBag.Error = $"Slug \"{normalized}\" đã được danh mục khác sử dụng.";
+            if (result.NotFound) return NotFound();
+            ViewBag.Error = result.Message;
             return View("DanhMucEdit", item);
         }
-
-        item.Ten = ten.Trim();
-        item.Slug = normalized;
-        item.ThuTu = thuTu;
-        await _db.SaveChangesAsync();
         TempData["AdminMsg"] = "Đã cập nhật danh mục.";
         return Redirect("/admin/danh-muc");
     }
@@ -1499,78 +1453,75 @@ public class AdminController : Controller
     [HttpPost("danh-muc/{id:long}/trang-thai")]
     public async Task<IActionResult> ToggleDanhMuc(long id)
     {
-        var item = await _db.DanhMucs.FindAsync(id);
-        if (item != null)
-        {
-            item.IsActive = !item.IsActive;
-            await _db.SaveChangesAsync();
-        }
+        await _catalog.ToggleCategoryAsync(id, HttpContext.RequestAborted);
         return Redirect("/admin/danh-muc");
     }
 
+    // Mã giảm giá thuộc database riêng của CartService (Database per Service): trang admin chỉ hiển thị
+    // và gửi thao tác qua API (ICouponApiClient), kiểm tra hợp lệ do CartService làm.
     [HttpGet("ma-giam-gia")]
-    public async Task<IActionResult> MaGiamGia() =>
-        View(await _db.MaGiamGias.Where(x => x.DeletedAt == null).OrderByDescending(x => x.CreatedAt).ToListAsync());
+    public async Task<IActionResult> MaGiamGia()
+    {
+        try
+        {
+            return View(await _coupons.ListAsync());
+        }
+        catch (Exception exception) when (CouponApiClientExtensions.IsUnavailable(exception))
+        {
+            _logger.LogWarning(exception, "CartService unavailable: cannot load coupons.");
+            TempData["AdminError"] = CouponServiceDown;
+            return View(new List<MaGiamGia>());
+        }
+    }
+
+    private const string CouponServiceDown =
+        "Dịch vụ mã giảm giá (CartService) đang không phản hồi nên chưa xem/sửa được mã. Vui lòng thử lại sau.";
 
     [HttpPost("ma-giam-gia")]
     public async Task<IActionResult> StoreMaGiamGia(
         string maCode, string loai, decimal giaTri, decimal giaTriDonToiThieu,
         int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan)
     {
-        var error = await ValidateCouponAsync(null, maCode, loai, giaTri, giaTriDonToiThieu, soLanSuDungToiDa, ngayBatDau, ngayHetHan);
-        if (error != null)
+        try
         {
-            TempData["AdminError"] = error;
-            return Redirect("/admin/ma-giam-gia");
+            var result = await _coupons.CreateAsync(CouponRequest(maCode, loai, giaTri, giaTriDonToiThieu, soLanSuDungToiDa, ngayBatDau, ngayHetHan));
+            TempData[result.Success ? "AdminMsg" : "AdminError"] = result.Message;
         }
-
-        var code = maCode.Trim().ToUpperInvariant();
-        _db.MaGiamGias.Add(new MaGiamGia
+        catch (Exception exception) when (CouponApiClientExtensions.IsUnavailable(exception))
         {
-            MaCode = code,
-            Loai = loai,
-            GiaTri = giaTri,
-            GiaTriDonToiThieu = giaTriDonToiThieu,
-            SoLanSuDungToiDa = soLanSuDungToiDa,
-            NgayBatDau = ngayBatDau,
-            NgayHetHan = ngayHetHan,
-            TrangThai = true,
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
-        });
-        await _db.SaveChangesAsync();
-        TempData["AdminMsg"] = $"Đã thêm mã {code}.";
+            _logger.LogWarning(exception, "CartService unavailable: cannot create coupon.");
+            TempData["AdminError"] = CouponServiceDown;
+        }
         return Redirect("/admin/ma-giam-gia");
     }
 
-    // Mã trùng thì khi khách nhập chỉ một trong hai được áp dụng; % > 100 hoặc hạn ngược thì mã vô nghĩa.
-    private async Task<string?> ValidateCouponAsync(
-        long? id, string? maCode, string? loai, decimal giaTri, decimal giaTriDonToiThieu,
-        int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan)
+    private static CouponSaveApiRequest CouponRequest(
+        string? maCode, string? loai, decimal giaTri, decimal giaTriDonToiThieu,
+        int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan) => new()
     {
-        var code = maCode?.Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(code)) return "Vui lòng nhập mã.";
-        if (code.Length > 50) return "Mã giảm giá tối đa 50 ký tự.";
-        if (code.Any(char.IsWhiteSpace)) return "Mã giảm giá không được chứa khoảng trắng.";
-        if (loai is not ("phan_tram" or "so_tien")) return "Loại mã không hợp lệ.";
-        if (giaTri <= 0) return "Giá trị giảm phải lớn hơn 0.";
-        if (loai == "phan_tram" && giaTri > 100) return "Giảm theo phần trăm tối đa 100%.";
-        if (giaTri > 99_999_999m) return $"Giá trị giảm tối đa {ViewHelpers.Vnd(99_999_999m)}.";
-        if (giaTriDonToiThieu > MaxPrice) return $"Giá trị đơn tối thiểu không được quá {ViewHelpers.Vnd(MaxPrice)}.";
-        if (giaTriDonToiThieu < 0) return "Giá trị đơn tối thiểu không được âm.";
-        if (soLanSuDungToiDa is <= 0) return "Giới hạn lượt dùng phải lớn hơn 0 (bỏ trống nếu không giới hạn).";
-        if (ngayBatDau.HasValue && ngayHetHan.HasValue && ngayHetHan.Value.Date < ngayBatDau.Value.Date)
-            return "Ngày hết hạn phải bằng hoặc sau ngày bắt đầu.";
-        if (await _db.MaGiamGias.AnyAsync(x => x.MaCode == code && x.DeletedAt == null && x.Id != (id ?? 0)))
-            return $"Mã {code} đã tồn tại.";
-        return null;
-    }
+        MaCode = maCode,
+        Loai = loai,
+        GiaTri = giaTri,
+        GiaTriDonToiThieu = giaTriDonToiThieu,
+        SoLanSuDungToiDa = soLanSuDungToiDa,
+        NgayBatDau = ngayBatDau,
+        NgayHetHan = ngayHetHan
+    };
 
     [HttpGet("ma-giam-gia/{id:long}/sua")]
     public async Task<IActionResult> MaGiamGiaEdit(long id)
     {
-        var item = await _db.MaGiamGias.FindAsync(id);
-        return item == null ? NotFound() : View(item);
+        try
+        {
+            var item = await _coupons.GetAsync(id);
+            return item == null ? NotFound() : View(item);
+        }
+        catch (Exception exception) when (CouponApiClientExtensions.IsUnavailable(exception))
+        {
+            _logger.LogWarning(exception, "CartService unavailable: cannot load coupon {Id}.", id);
+            TempData["AdminError"] = CouponServiceDown;
+            return Redirect("/admin/ma-giam-gia");
+        }
     }
 
     [HttpPost("ma-giam-gia/{id:long}")]
@@ -1578,37 +1529,38 @@ public class AdminController : Controller
         long id, string maCode, string loai, decimal giaTri, decimal giaTriDonToiThieu,
         int? soLanSuDungToiDa, DateTime? ngayBatDau, DateTime? ngayHetHan)
     {
-        var item = await _db.MaGiamGias.FindAsync(id);
-        if (item == null) return NotFound();
-        var error = await ValidateCouponAsync(id, maCode, loai, giaTri, giaTriDonToiThieu, soLanSuDungToiDa, ngayBatDau, ngayHetHan);
-        if (error != null)
+        try
         {
-            ViewBag.Error = error;
+            var result = await _coupons.UpdateAsync(id, CouponRequest(maCode, loai, giaTri, giaTriDonToiThieu, soLanSuDungToiDa, ngayBatDau, ngayHetHan));
+            if (result.Success)
+            {
+                TempData["AdminMsg"] = result.Message;
+                return Redirect("/admin/ma-giam-gia");
+            }
+            var item = await _coupons.GetAsync(id);
+            if (item == null) return NotFound();
+            ViewBag.Error = result.Message;
             return View("MaGiamGiaEdit", item);
         }
-
-        item.MaCode = maCode.Trim().ToUpperInvariant();
-        item.Loai = loai;
-        item.GiaTri = giaTri;
-        item.GiaTriDonToiThieu = giaTriDonToiThieu;
-        item.SoLanSuDungToiDa = soLanSuDungToiDa;
-        item.NgayBatDau = ngayBatDau;
-        item.NgayHetHan = ngayHetHan;
-        item.UpdatedAt = DateTime.Now;
-        await _db.SaveChangesAsync();
-        TempData["AdminMsg"] = "Đã cập nhật mã giảm giá.";
-        return Redirect("/admin/ma-giam-gia");
+        catch (Exception exception) when (CouponApiClientExtensions.IsUnavailable(exception))
+        {
+            _logger.LogWarning(exception, "CartService unavailable: cannot update coupon {Id}.", id);
+            TempData["AdminError"] = CouponServiceDown;
+            return Redirect("/admin/ma-giam-gia");
+        }
     }
 
     [HttpPost("ma-giam-gia/{id:long}/trang-thai")]
     public async Task<IActionResult> ToggleMaGiamGia(long id)
     {
-        var item = await _db.MaGiamGias.FindAsync(id);
-        if (item != null)
+        try
         {
-            item.TrangThai = !item.TrangThai;
-            item.UpdatedAt = DateTime.Now;
-            await _db.SaveChangesAsync();
+            await _coupons.ToggleAsync(id);
+        }
+        catch (Exception exception) when (CouponApiClientExtensions.IsUnavailable(exception))
+        {
+            _logger.LogWarning(exception, "CartService unavailable: cannot toggle coupon {Id}.", id);
+            TempData["AdminError"] = CouponServiceDown;
         }
         return Redirect("/admin/ma-giam-gia");
     }
@@ -1673,132 +1625,62 @@ public class AdminController : Controller
 
     private async Task LoadProductFormData()
     {
-        ViewBag.Categories = await _db.DanhMucs.Where(x => x.IsActive).OrderBy(x => x.ThuTu).ThenBy(x => x.Ten).ToListAsync();
-        ViewBag.Brands = await _db.ThuongHieus.Where(x => x.IsActive).OrderBy(x => x.Ten).ToListAsync();
+        ViewBag.Categories = await _catalog.CategoriesAsync(activeOnly: true, HttpContext.RequestAborted);
+        ViewBag.Brands = await _catalog.BrandsAsync(activeOnly: true, HttpContext.RequestAborted);
     }
 
-    private async Task UpsertMainImage(long productId, string? imagePath)
-    {
-        imagePath = imagePath?.Trim().TrimStart('/');
-        if (string.IsNullOrWhiteSpace(imagePath)) return;
-
-        var image = await _db.HinhAnhSanPhams
-            .OrderByDescending(x => x.IsMain)
-            .ThenBy(x => x.ThuTu)
-            .FirstOrDefaultAsync(x => x.SanPhamId == productId);
-        if (image == null)
+    // Gửi sản phẩm (kèm màu và thao tác ảnh) tới CatalogService. Slug đã chuẩn hóa ở đây; CatalogService thêm -2, -3...
+    // nếu trùng, kiểm tra danh mục/thương hiệu, đồng bộ tồn kho theo màu (Shared/ColorStockRules.cs).
+    private Task<AdminSaveApiResult> SaveProductViaApiAsync(long? id, SanPham input, List<ProductVariantInput>? variants, string? imagePath,
+        List<string> newImages, List<long>? removeImageIds, long? mainImageId) =>
+        _catalog.SaveProductAsync(id, new
         {
-            _db.HinhAnhSanPhams.Add(new HinhAnhSanPham { SanPhamId = productId, DuongDan = imagePath, IsMain = true, ThuTu = 1 });
-        }
-        else
-        {
-            image.DuongDan = imagePath;
-            image.IsMain = true;
-        }
-        await _db.SaveChangesAsync();
-    }
+            product = new
+            {
+                input.DanhMucId, input.ThuongHieuId, input.Ten, input.Slug, input.MoTaNgan, input.MoTaDayDu,
+                input.GiaBan, input.GiaGoc, input.SoLuongTon, input.DiemDanhGia, input.SoLuongDanhGia,
+                input.IsHot, input.IsSale, input.Tag, input.IsActive
+            },
+            variants = (variants ?? new List<ProductVariantInput>()).Select(v => new
+            {
+                v.Id, v.TenBienThe, v.MaHex, v.HinhAnhId, v.GiaChenhLech, v.SoLuongTon, v.IsActive
+            }).ToList(),
+            mainImagePath = imagePath,
+            newImages,
+            removeImageIds = removeImageIds ?? new List<long>(),
+            mainImageId
+        }, HttpContext.RequestAborted);
 
-    // Admin chọn 1 ảnh có sẵn (trong các ảnh đã upload) làm ảnh chính thay vì luôn là ảnh đầu tiên.
-    private async Task SetMainImage(long productId, long? anhChinhId)
+    // Lưu file ảnh tải lên vào wwwroot/uploads/products, trả về đường dẫn để gửi cho CatalogService.
+    private async Task<List<string>> StoreUploadedImages(List<IFormFile>? files)
     {
-        if (anhChinhId == null) return;
-        var images = await _db.HinhAnhSanPhams.Where(x => x.SanPhamId == productId).ToListAsync();
-        if (!images.Any(x => x.Id == anhChinhId.Value)) return;
-        foreach (var img in images) img.IsMain = img.Id == anhChinhId.Value;
-        await _db.SaveChangesAsync();
-    }
-
-    private async Task StoreUploadedImages(long productId, List<IFormFile>? files)
-    {
-        if (files == null || files.Count == 0) return;
+        var saved = new List<string>();
+        if (files == null || files.Count == 0) return saved;
 
         var uploadDir = Path.Combine(_env.WebRootPath, "uploads", "products");
         Directory.CreateDirectory(uploadDir);
-        var hasMain = await _db.HinhAnhSanPhams.AnyAsync(x => x.SanPhamId == productId && x.IsMain);
-        var nextOrder = await _db.HinhAnhSanPhams
-            .Where(x => x.SanPhamId == productId)
-            .Select(x => (int?)x.ThuTu)
-            .MaxAsync() ?? 0;
-
         foreach (var file in files)
         {
             if (!UploadHelper.TryGetImageExtension(file, out var ext)) continue;
             var fileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{Guid.NewGuid():N}{ext}";
-            var absolutePath = Path.Combine(uploadDir, fileName);
-            await using (var stream = System.IO.File.Create(absolutePath))
+            await using (var stream = System.IO.File.Create(Path.Combine(uploadDir, fileName)))
             {
                 await file.CopyToAsync(stream);
             }
-
-            _db.HinhAnhSanPhams.Add(new HinhAnhSanPham
-            {
-                SanPhamId = productId,
-                DuongDan = $"uploads/products/{fileName}",
-                IsMain = !hasMain,
-                ThuTu = ++nextOrder
-            });
-            hasMain = true;
+            saved.Add($"uploads/products/{fileName}");
         }
-
-        await _db.SaveChangesAsync();
+        return saved;
     }
 
-    private async Task DeleteProductImages(SanPham product, List<long>? imageIds)
+    // Xóa file ảnh (trong wwwroot) không còn dùng. Chỉ xóa trong thư mục uploads để đường dẫn lạ không xóa nhầm file khác.
+    private void DeleteImageFiles(IEnumerable<string>? paths)
     {
-        if (imageIds == null || imageIds.Count == 0) return;
-
-        var deleting = product.HinhAnhs.Where(x => imageIds.Contains(x.Id)).ToList();
-        foreach (var image in deleting)
+        var root = Path.GetFullPath(Path.Combine(_env.WebRootPath, "uploads")) + Path.DirectorySeparatorChar;
+        foreach (var relative in paths ?? Enumerable.Empty<string>())
         {
-            var path = Path.Combine(_env.WebRootPath, image.DuongDan.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
-            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
-            _db.HinhAnhSanPhams.Remove(image);
+            var path = Path.GetFullPath(Path.Combine(_env.WebRootPath, relative.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
+            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(path)) System.IO.File.Delete(path);
         }
-
-        await _db.SaveChangesAsync();
-    }
-
-    // Tồn theo màu (Shared/ColorStockRules.cs): từ 2 màu đang bán thì tồn của sản phẩm = tổng tồn các màu đang bán
-    // (ô "Tồn kho" chung bị bỏ qua); 0-1 màu thì màu (nếu có) lấy đúng tồn của sản phẩm cho khớp khi sau này thêm màu.
-    private async Task SaveProductVariants(SanPham product, List<ProductVariantInput>? variants)
-    {
-        var productId = product.Id;
-        variants ??= new List<ProductVariantInput>();
-        var existing = await _db.BienTheSanPhams.Where(x => x.SanPhamId == productId).ToListAsync();
-        var submitted = variants.Where(x => !string.IsNullOrWhiteSpace(x.TenBienThe)).ToList();
-        var submittedIds = submitted.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToHashSet();
-
-        foreach (var variant in existing.Where(x => !submittedIds.Contains(x.Id)).ToList())
-        {
-            _db.BienTheSanPhams.Remove(variant);
-        }
-
-        foreach (var input in submitted)
-        {
-            var item = input.Id.HasValue ? existing.FirstOrDefault(x => x.Id == input.Id.Value) : null;
-            if (item == null)
-            {
-                item = new BienTheSanPham { SanPhamId = productId };
-                _db.BienTheSanPhams.Add(item);
-            }
-
-            item.TenBienThe = input.TenBienThe!.Trim();
-            item.MaHex = string.IsNullOrWhiteSpace(input.MaHex) ? "#1a1a1a" : input.MaHex;
-            item.HinhAnhId = input.HinhAnhId;
-            item.GiaChenhLech = input.GiaChenhLech;
-            item.SoLuongTon = Math.Max(input.SoLuongTon, 0);
-            item.IsActive = input.IsActive;
-        }
-
-        var activeVariants = _db.ChangeTracker.Entries<BienTheSanPham>()
-            .Where(e => e.Entity.SanPhamId == productId && e.State != EntityState.Deleted && e.Entity.IsActive)
-            .Select(e => e.Entity).ToList();
-        if (YukiGamingStore.Shared.ColorStockRules.IsTracked(activeVariants.Count))
-            product.SoLuongTon = activeVariants.Sum(v => v.SoLuongTon);
-        else
-            foreach (var variant in activeVariants) variant.SoLuongTon = product.SoLuongTon;
-
-        await _db.SaveChangesAsync();
     }
 
     // Slug chỉ gồm a-z, 0-9 và "-" như các slug sẵn có: bỏ dấu tiếng Việt ("Chuột Gaming" -> "chuot-gaming").
@@ -1814,14 +1696,7 @@ public class AdminController : Controller
         return result.Length == 0 ? "san-pham" : result;
     }
 
-    // Trùng slug thì thêm -2, -3...: hai sản phẩm cùng slug thì trang chi tiết chỉ mở được một cái,
-    // còn bảng san_pham_2nd có ràng buộc UNIQUE nên trùng sẽ lỗi khi lưu.
-    private static async Task<string> UniqueSlugAsync(string baseSlug, Func<string, Task<bool>> isTaken)
-    {
-        var slug = baseSlug;
-        for (var n = 2; await isTaken(slug); n++) slug = $"{baseSlug}-{n}";
-        return slug;
-    }
+    // Trùng slug thì CatalogService thêm -2, -3... khi lưu (AdminCatalogService.UniqueSlugAsync).
 
     public record RevenuePoint(string Label, decimal Amount, int Orders);
 

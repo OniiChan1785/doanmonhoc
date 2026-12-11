@@ -1,14 +1,13 @@
 using System.Security;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using YukiGamingStore.Models;
+using YukiGamingStore.Integrations.Storefront;
 
 namespace YukiGamingStore.Controllers;
 
 // robots.txt và sitemap.xml cho công cụ tìm kiếm (Google...). Địa chỉ lấy theo tên miền đang truy cập
 // nên chạy đúng cả trên máy (localhost) lẫn trên Azure.
-public class SeoController(YukiDbContext db) : Controller
+public class SeoController(IStorefrontApiClient storefront) : Controller
 {
     private string BaseUrl => $"{Request.Scheme}://{Request.Host}";
 
@@ -37,14 +36,20 @@ public class SeoController(YukiDbContext db) : Controller
             ("/lien-he", null), ("/chinh-sach-bao-hanh", null), ("/chinh-sach-doi-tra", null),
             ("/chinh-sach-van-chuyen", null), ("/chinh-sach-bao-mat", null), ("/dieu-khoan-su-dung", null),
         };
-        pages.AddRange((await db.SanPhams.AsNoTracking()
-                .Where(p => p.IsActive && p.DeletedAt == null)
-                .Select(p => new { p.Slug, p.NgayCapNhat }).ToListAsync(cancellationToken))
-            .Select(p => ("/products/" + Uri.EscapeDataString(p.Slug), p.NgayCapNhat)));
-        pages.AddRange((await db.SanPham2nds.AsNoTracking()
-                .Where(p => p.IsActive)
-                .Select(p => new { p.Slug, p.NgayCapNhat }).ToListAsync(cancellationToken))
-            .Select(p => ("/products-2nd/" + Uri.EscapeDataString(p.Slug), p.NgayCapNhat)));
+        // Đường dẫn sản phẩm lấy từ CatalogService. Service không phản hồi: trả 503 để công cụ tìm kiếm quay lại sau,
+        // không trả sitemap thiếu sản phẩm (và không lưu cache 1 giờ bản lỗi).
+        StorefrontSitemap products;
+        try
+        {
+            products = await storefront.SitemapAsync(cancellationToken);
+        }
+        catch (Exception exception) when (YukiGamingStore.Integrations.Admin.AdminApi.IsUnavailable(exception) && !cancellationToken.IsCancellationRequested)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+        pages.AddRange(products.Products.Select(p => ("/products/" + Uri.EscapeDataString(p.Slug), p.Modified)));
+        pages.AddRange(products.SecondHand.Select(p => ("/products-2nd/" + Uri.EscapeDataString(p.Slug), p.Modified)));
 
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
         foreach (var (path, modified) in pages)
