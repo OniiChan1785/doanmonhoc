@@ -192,6 +192,7 @@ builder.Services.AddHttpClient("Gemini", client =>
 
 // Thanh toán chuyển khoản VietQR (ThanhToanQrController)
 builder.Services.Configure<VietQrOptions>(builder.Configuration.GetSection("VietQr"));
+builder.Services.Configure<VnPayOptions>(builder.Configuration.GetSection("VnPay"));
 builder.Services.AddScoped<QrPaymentProcessor>();
 builder.Services.AddSingleton<OrderMailer>(); // email báo đơn hàng cho khách
 

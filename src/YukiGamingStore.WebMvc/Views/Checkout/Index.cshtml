@@ -167,6 +167,13 @@
                             <span class="co-option__icon co-option__icon--blue"><i class="fa-solid fa-qrcode"></i></span>
                             <span class="co-option__info"><strong>Chuyển khoản tự động VietQR (Ngân hàng)</strong><small>Quét mã QR, đơn tự xác nhận khi nhận được tiền</small></span>
                         </label>
+                        @* Cổng VNPAY Sandbox: đặt hàng xong chuyển sang trang VNPAY (ThanhToanVnpayController) *@
+                        <label class="co-option">
+                            <input type="radio" name="phuong_thuc_thanh_toan" value="vnpay">
+                            <span class="co-option__radio"></span>
+                            <span class="co-option__icon co-option__icon--cyan"><i class="fa-solid fa-building-columns"></i></span>
+                            <span class="co-option__info"><strong>Cổng thanh toán VNPAY (Thẻ ATM / QR Sandbox)</strong><small>Chuyển sang trang VNPAY; môi trường thử nghiệm, dùng thẻ test NCB</small></span>
+                        </label>
                     </div>
                 </section>
             </div>

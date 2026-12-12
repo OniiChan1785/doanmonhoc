@@ -159,8 +159,8 @@ tắt thử một instance để kiểm tra chịu lỗi, rồi tự tắt các 
 dotnet test YukiGamingStore.sln
 ```
 
-Bộ test xUnit (270 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
-Test bao gồm giỏ hàng, giá theo màu, tồn kho (kể cả hai đơn tranh món cuối), tồn theo màu, VietQR/webhook,
+Bộ test xUnit (306 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
+Test bao gồm giỏ hàng, giá theo màu, tồn kho (kể cả hai đơn tranh món cuối), tồn theo màu, VietQR/webhook, VNPAY (chữ ký, ReturnUrl, IPN),
 bảo mật, xuất Excel và hóa đơn PDF.
 
 ## Phạm vi service
@@ -174,11 +174,13 @@ bảo mật, xuất Excel và hóa đơn PDF.
   số tiền), sau đó đơn "Chờ xác nhận" tự sang "Đang chuẩn bị". Chưa điền tài khoản ngân hàng ở mục `VietQr` trong
   appsettings thì trang chạy **chế độ mô phỏng** (không có tiền thật) với nút giả lập webhook.
   Đơn chưa thanh toán thì admin chưa giao được và tự hủy sau 30 phút. Đơn MoMo cũ vẫn đọc được.
+  Đơn chọn **Cổng thanh toán VNPAY** được chuyển sang VNPAY Sandbox (`/thanh-toan/vnpay/{mã đơn}`); kết quả về qua
+  ReturnUrl và IPN có chữ ký HMAC-SHA512, ghi nhận cùng đường với VietQR. Cấu hình: `docs/HUONG-DAN-CHAY.md`.
 - `UserService`: đăng ký, đăng nhập, hồ sơ và đổi mật khẩu; WebMvc tiếp tục phát hành cookie.
 
 ## Chức năng chính trên WebMvc
 
-- Khách hàng: xem và lọc sản phẩm, chọn màu (màu hết hàng bị khóa), giỏ hàng, thanh toán COD hoặc VietQR,
+- Khách hàng: xem và lọc sản phẩm, chọn màu (màu hết hàng bị khóa), giỏ hàng, thanh toán COD, VietQR hoặc VNPAY Sandbox,
   theo dõi đơn và mã vận đơn, tải hóa đơn PDF (`/don-hang/{mã}/hoa-don`), chatbot Gemini.
 - Tài khoản: đăng ký có xác minh email bằng OTP, quên mật khẩu bằng OTP, khóa tạm khi sai mật khẩu 5 lần,
   đăng nhập Google/Facebook khi đã cấu hình khóa.

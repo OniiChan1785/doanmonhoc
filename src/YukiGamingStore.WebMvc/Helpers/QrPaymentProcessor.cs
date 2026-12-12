@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.Integrations.Payments;
 using YukiGamingStore.Integrations.Storefront;
 using YukiGamingStore.Models;
+using YukiGamingStore.Shared;
 
 namespace YukiGamingStore.Helpers;
 
@@ -12,7 +13,11 @@ public sealed record QrPaymentResult(QrPaymentOutcome Outcome, string Message)
     public bool Success => Outcome is QrPaymentOutcome.Paid or QrPaymentOutcome.AlreadyPaid;
 }
 
-// Nơi DUY NHẤT ghi nhận đơn VietQR đã thanh toán, dùng chung cho webhook thật và nút giả lập (ThanhToanQrController).
+// Kênh báo tiền vào: VietQR (webhook ngân hàng / nút giả lập) hoặc cổng VNPAY (ReturnUrl / IPN).
+public enum PaymentChannel { VietQr, VnPay }
+
+// Nơi DUY NHẤT ghi nhận đơn thanh toán online đã trả tiền: VietQR (webhook thật, nút giả lập - ThanhToanQrController)
+// và cổng VNPAY (ReturnUrl, IPN - ThanhToanVnpayController) đi chung một đường nên luật ghi nhận giống hệt nhau.
 // Database per Service: bản ghi giao dịch nằm ở database riêng của PaymentService, đơn hàng ở database của OrderService
 // (đọc/ghi qua API api/orders/storefront/...), thông báo ở database của WebMvc.
 // Không còn transaction chung, nên làm theo thứ tự:
@@ -29,8 +34,10 @@ public sealed class QrPaymentProcessor(
     private const string UnavailableMessage = "Hệ thống thanh toán đang bận, vui lòng thử lại sau ít phút.";
 
     public async Task<QrPaymentResult> ConfirmAsync(
-        string compactOrderCode, decimal amount, string transactionCode, string callback, bool simulated, CancellationToken cancellationToken)
+        string compactOrderCode, decimal amount, string transactionCode, string callback, bool simulated, CancellationToken cancellationToken,
+        PaymentChannel channel = PaymentChannel.VietQr)
     {
+        var channelName = ChannelName(channel);
         DonHang? order;
         try
         {
@@ -38,14 +45,14 @@ public sealed class QrPaymentProcessor(
         }
         catch (Exception exception) when (PaymentApiClientExtensions.IsUnavailable(exception, cancellationToken))
         {
-            logger.LogWarning(exception, "OrderService is unavailable while confirming VietQR payment {Transaction} for {OrderCode}.",
-                transactionCode, compactOrderCode);
+            logger.LogWarning(exception, "OrderService is unavailable while confirming {Channel} payment {Transaction} for {OrderCode}.",
+                channelName, transactionCode, compactOrderCode);
             return new(QrPaymentOutcome.Unavailable, UnavailableMessage);
         }
-        if (order == null || !ViewHelpers.UsesQrPayment(order.PhuongThucThanhToan))
+        if (order == null || !Accepts(channel, order.PhuongThucThanhToan))
         {
-            logger.LogWarning("Payment {Transaction}: no VietQR order matches {OrderCode}.", transactionCode, compactOrderCode);
-            return new(QrPaymentOutcome.OrderNotFound, "Không tìm thấy đơn VietQR khớp với giao dịch.");
+            logger.LogWarning("Payment {Transaction}: no {Channel} order matches {OrderCode}.", transactionCode, channelName, compactOrderCode);
+            return new(QrPaymentOutcome.OrderNotFound, $"Không tìm thấy đơn {channelName} khớp với giao dịch.");
         }
 
         try
@@ -94,21 +101,21 @@ public sealed class QrPaymentProcessor(
             }
 
             // Bước 3: báo khách và admin, rồi ghi bản ghi giao dịch.
-            logger.LogInformation("Order {OrderCode} paid {Amount} by VietQR, transaction {Transaction}, simulated {Simulated}.",
-                order.MaDonHang, amount, transactionCode, simulated);
+            logger.LogInformation("Order {OrderCode} paid {Amount} by {Channel}, transaction {Transaction}, simulated {Simulated}.",
+                order.MaDonHang, amount, channelName, transactionCode, simulated);
             var note = simulated ? " (mô phỏng)" : "";
             db.ThongBaos.Add(new ThongBao
             {
                 TaiKhoanId = order.TaiKhoanId, DoiTuong = "customer", Loai = "thanh_toan",
                 TieuDe = "Thanh toán thành công " + order.MaDonHang,
-                NoiDung = $"Đơn {order.MaDonHang} đã được thanh toán {ViewHelpers.Vnd(order.TongTien)} qua VietQR{note} và đang được chuẩn bị.",
+                NoiDung = $"Đơn {order.MaDonHang} đã được thanh toán {ViewHelpers.Vnd(order.TongTien)} qua {channelName}{note} và đang được chuẩn bị.",
                 Link = "/don-hang/" + order.MaDonHang, DaDoc = false, CreatedAt = now,
             });
             db.ThongBaos.Add(new ThongBao
             {
                 DoiTuong = "admin", Loai = "thanh_toan",
                 TieuDe = "Đơn " + order.MaDonHang + " đã thanh toán",
-                NoiDung = $"Khách {order.TenNguoiNhan} đã thanh toán {ViewHelpers.Vnd(order.TongTien)} qua VietQR{note} cho đơn {order.MaDonHang}, mã giao dịch {transactionCode}.",
+                NoiDung = $"Khách {order.TenNguoiNhan} đã thanh toán {ViewHelpers.Vnd(order.TongTien)} qua {channelName}{note} cho đơn {order.MaDonHang}, mã giao dịch {transactionCode}.",
                 Link = $"/admin/don-hang/{order.Id}", DaDoc = false, CreatedAt = now,
             });
             await db.SaveChangesAsync(cancellationToken);
@@ -122,11 +129,17 @@ public sealed class QrPaymentProcessor(
         }
         catch (Exception exception) when (PaymentApiClientExtensions.IsUnavailable(exception, cancellationToken))
         {
-            logger.LogWarning(exception, "PaymentService or OrderService is unavailable while confirming VietQR payment {Transaction} of order {OrderCode}.",
-                transactionCode, order.MaDonHang);
+            logger.LogWarning(exception, "PaymentService or OrderService is unavailable while confirming {Channel} payment {Transaction} of order {OrderCode}.",
+                channelName, transactionCode, order.MaDonHang);
             return new(QrPaymentOutcome.Unavailable, UnavailableMessage);
         }
     }
+
+    public static string ChannelName(PaymentChannel channel) => channel == PaymentChannel.VnPay ? "VNPAY" : "VietQR";
+
+    // Mỗi kênh chỉ ghi nhận cho đơn chọn đúng phương thức đó (đơn COD hay đơn VietQR không nhận tiền qua VNPAY và ngược lại).
+    private static bool Accepts(PaymentChannel channel, string? method) =>
+        channel == PaymentChannel.VnPay ? method == PaymentMethods.Vnpay : ViewHelpers.UsesQrPayment(method);
 
     // Đơn đã được ghi nhận thanh toán. Lần trước có thể dừng giữa chừng: làm nốt việc đổi trạng thái đơn
     // và ghi bản ghi giao dịch ở PaymentService (nếu chưa ghi). Không báo khách lần hai.

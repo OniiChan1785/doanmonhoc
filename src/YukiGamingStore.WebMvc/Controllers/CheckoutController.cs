@@ -339,9 +339,12 @@ public class CheckoutController : Controller
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    // Đơn QR/MoMo chuyển sang trang thanh toán QR mô phỏng (ThanhToanQrController), đơn COD tới trang đặt hàng thành công.
-    private IActionResult AfterOrderPlaced(string orderCode, string? paymentMethod) =>
-        Redirect(ViewHelpers.UsesQrPayment(paymentMethod) ? "/thanh-toan/qr/" + orderCode : "/don-hang/thanh-cong/" + orderCode);
+    // Đơn QR/MoMo chuyển sang trang thanh toán QR (ThanhToanQrController), đơn VNPAY sang cổng VNPAY
+    // (ThanhToanVnpayController), đơn COD tới trang đặt hàng thành công.
+    private IActionResult AfterOrderPlaced(string orderCode, string? paymentMethod) => Redirect(
+        ViewHelpers.UsesQrPayment(paymentMethod) ? "/thanh-toan/qr/" + orderCode
+        : paymentMethod == PaymentMethods.Vnpay ? "/thanh-toan/vnpay/" + orderCode
+        : "/don-hang/thanh-cong/" + orderCode);
 
     // Đơn với mã này đã được OrderService tạo chưa. waitForInFlight: OrderService có thể còn đang chạy transaction
     // tạo đơn (WebMvc hết thời gian chờ trước), nên hỏi lại vài lần trong khoảng 10 giây.

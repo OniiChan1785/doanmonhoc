@@ -8,7 +8,7 @@ public static class PaymentMethods
     public const string Cod = "cod";
     public const string Momo = "momo"; // mã của đơn cũ, trang đặt hàng không còn cho chọn (đã thay bằng VietQR)
     public const string Qr = "qr"; // Chuyển khoản VietQR (WebMvc ThanhToanQrController)
-    public const string Vnpay = "vnpay";
+    public const string Vnpay = "vnpay"; // Cổng VNPAY Sandbox (WebMvc ThanhToanVnpayController)
 
     public static readonly IReadOnlyList<string> All = [Cod, Qr, Momo, Vnpay];
 
@@ -19,7 +19,7 @@ public static class PaymentMethods
     // Mỗi lần mở trang QR, mã có hiệu lực ngần này phút (đồng hồ đếm ngược); hết giờ khách bấm "Tạo lại mã".
     public const int QrValidMinutes = 15;
 
-    public const string InvalidMessage = "Phương thức thanh toán không hợp lệ. Vui lòng chọn COD hoặc chuyển khoản VietQR.";
+    public const string InvalidMessage = "Phương thức thanh toán không hợp lệ. Vui lòng chọn COD, chuyển khoản VietQR hoặc VNPAY.";
 
     // Để trống thì mặc định COD (giữ hành vi cũ); có giá trị thì phải nằm trong danh sách.
     public static bool TryNormalize(string? value, out string method)

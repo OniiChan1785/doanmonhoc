@@ -24,7 +24,7 @@ public class DonHang
     public decimal PhiShip { get; set; }
     public decimal GiamGia { get; set; }
     public decimal TongTien { get; set; }
-    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|qr (momo, vnpay: đơn cũ)
+    public string PhuongThucThanhToan { get; set; } = "cod"; // cod|qr|vnpay (momo: đơn cũ)
     public string TrangThaiThanhToan { get; set; } = "chua_thanh_toan";
     public string TrangThaiDonHang { get; set; } = "cho_xac_nhan";
     public string? GhiChu { get; set; }

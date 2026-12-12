@@ -22,6 +22,7 @@
     // Tên phương thức / trạng thái thanh toán: Helpers/ViewHelpers.cs (dùng chung với trang thành công, trang QR, admin)
     var (PayText, PayClass) = PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan);
     bool choThanhToanQr = UsesQrPayment(Model.PhuongThucThanhToan) && coTheHuy && Model.TrangThaiThanhToan != "da_thanh_toan";
+    bool choThanhToanVnpay = Model.PhuongThucThanhToan == "vnpay" && coTheHuy && Model.TrangThaiThanhToan is not ("da_thanh_toan" or "da_hoan_tien");
 }
 
 <main class="order-detail container-fluid px-4 px-xl-5">
@@ -113,6 +114,11 @@
                 {
                     @* Trang thanh toán VietQR (ThanhToanQrController) *@
                     <a href="/thanh-toan/qr/@Model.MaDonHang" class="error-btn error-btn--primary w-100 justify-content-center mt-2"><i class="fa-solid fa-qrcode"></i> Thanh toán ngay</a>
+                }
+                @if (choThanhToanVnpay)
+                {
+                    @* Cổng VNPAY (ThanhToanVnpayController): mỗi lần bấm tạo một lần thanh toán mới *@
+                    <a href="/thanh-toan/vnpay/@Model.MaDonHang" class="error-btn error-btn--primary w-100 justify-content-center mt-2"><i class="fa-solid fa-building-columns"></i> Thanh toán lại qua VNPAY</a>
                 }
                 @if (coTheHuy)
                 {
