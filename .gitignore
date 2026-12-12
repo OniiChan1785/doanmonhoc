@@ -15,6 +15,10 @@ obj/
 ## ASP.NET / .NET local files
 appsettings.Local.json
 appsettings.*.local.json
+.env
+.env.*
+*.pfx
+*.publishsettings
 *.db
 *.db-shm
 *.db-wal
@@ -28,6 +32,12 @@ appsettings.*.local.json
 logs/
 TestResults/
 coverage/
+
+## Database backups made while splitting (keep db/YukiGamingStore.bak, it is tracked)
+*_tach_*.bak
+
+## Publish output
+publish/
 
 ## OS files
 .DS_Store
