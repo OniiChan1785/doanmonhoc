@@ -112,7 +112,7 @@ public class VietQrPaymentTests
     // ---------- Ghi nhận thanh toán ----------
     // Bản ghi giao dịch nằm ở database riêng của PaymentService (Database per Service): test dùng PaymentService
     // giả lập trong bộ nhớ, cùng luật chuyển trạng thái và chặn mã giao dịch trùng như PaymentService thật.
-    private sealed class FakePaymentApi : IPaymentApiClient
+    internal sealed class FakePaymentApi : IPaymentApiClient
     {
         public readonly List<PaymentApiModel> Payments = new();
         public bool Down { get; set; }
@@ -165,7 +165,7 @@ public class VietQrPaymentTests
         }
     }
 
-    private static long SeedOrder(TestDatabase database, FakePaymentApi payments, string code = Code, string method = "qr",
+    internal static long SeedOrder(TestDatabase database, FakePaymentApi payments, string code = Code, string method = "qr",
         string orderStatus = "cho_xac_nhan", string paymentStatus = "pending", bool withPaymentRecord = true)
     {
         using var db = database.CreateContext();

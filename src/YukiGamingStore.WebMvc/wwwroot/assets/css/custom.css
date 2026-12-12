@@ -403,8 +403,28 @@ body.light-mode .cart-page__coupon input,
 body.light-mode .cart-page__note { background: #ffffff; color: #14171f; border-color: rgba(0,0,0,.14); }
 body.light-mode .cart-page__coupon input::placeholder,
 body.light-mode .cart-page__note::placeholder { color: #8a93a6; }
-/* Giới thiệu: banner CTA cuối trang luôn nền tối -> dòng phụ dùng xám sáng thay cho --text-muted của light mode */
-body.light-mode .about-cta__sub { color: #c2cad6; }
+/* Giới thiệu (light mode): thẻ Sứ Mệnh / Tầm Nhìn / Giá Trị Cốt Lõi và banner CTA viết cứng nền gradient tối
+   (#181b24 -> #101218) + chữ trắng -> chuyển sang nền sáng như thẻ thành viên (.team-card), giữ viền/glow màu chủ đề. */
+body.light-mode .mv-card,
+body.light-mode .value-card { background: #ffffff; border-color: rgba(0,0,0,.08); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .mv-card:hover,
+body.light-mode .value-card:hover { box-shadow: 0 22px 46px rgba(0,0,0,.12); }
+body.light-mode .mv-card--mission:hover { border-color: rgba(0,140,160,.35); box-shadow: 0 22px 46px rgba(0,0,0,.12), 0 0 22px rgba(0,229,255,.15); }
+body.light-mode .mv-card--vision:hover { box-shadow: 0 22px 46px rgba(0,0,0,.12), 0 0 22px var(--red-subtle); }
+body.light-mode .mv-card::after { opacity: .18; }
+body.light-mode .mv-card__icon { background: #f4f5f8; }
+body.light-mode .mv-card__title,
+body.light-mode .value-card__title { color: #14171f; text-shadow: none; }
+body.light-mode .mv-card__text,
+body.light-mode .value-card__text { color: #4a5263; }
+body.light-mode .mv-card--mission .mv-card__icon,
+body.light-mode .value-card__icon { color: #007c8c; }
+body.light-mode .value-card__icon { background: rgba(0,170,190,.08); border-color: rgba(0,140,160,.3); box-shadow: 0 0 20px rgba(0,229,255,.18); }
+body.light-mode .value-card:hover .value-card__icon { color: var(--red); }
+body.light-mode .about-cta { background: linear-gradient(135deg, #ffffff, #f4f5f8); box-shadow: 0 18px 40px rgba(0,0,0,.08); }
+body.light-mode .about-cta__glow { background: radial-gradient(circle, rgba(255,0,60,.10) 0%, transparent 65%); }
+body.light-mode .about-cta__title { color: #14171f; }
+body.light-mode .about-cta__sub { color: #4a5263; }
 
 /* Trang chi tiết: nút chính "Thêm vào giỏ" (bên 2ND: "Liên hệ mua") nền đỏ đặc,
    nút phụ "Yêu thích" / "Mua tiếp" / "Quay lại kho 2ND" chuyển sang dạng viền */

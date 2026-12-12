@@ -176,9 +176,20 @@ Chưa có khóa thì bấm nút sẽ báo "Đăng nhập bằng Google chưa đ�
 
 Chạy lại app là nút hoạt động. Tài khoản mới tạo qua Google/Facebook chưa có mật khẩu; muốn đăng nhập bằng email thì dùng "Quên mật khẩu" để đặt mật khẩu qua OTP.
 
+### Cổng thanh toán VNPAY Sandbox
+
+1. Đăng ký tài khoản thử tại https://sandbox.vnpayment.vn/devreg/ → VNPAY gửi email có **TmnCode** và **HashSecret**.
+2. Thêm vào `src/YukiGamingStore.WebMvc/appsettings.Development.local.json` (không commit): `"VnPay": { "TmnCode": "...", "HashSecret": "..." }`, chạy lại WebMvc.
+3. Đặt hàng chọn "Cổng thanh toán VNPAY", trên trang VNPAY chọn ngân hàng **NCB**, thẻ test `9704198526191432198`,
+   chủ thẻ `NGUYEN VAN A`, ngày phát hành `07/15`, OTP `123456` (đối chiếu lại với email VNPAY gửi).
+
+Chưa điền khóa thì đơn VNPAY vẫn tạo được nhưng trang báo "Cổng VNPAY Sandbox chưa được cấu hình", không lỗi.
+Chạy trên máy (localhost) VNPAY chỉ đưa khách quay về được (ReturnUrl); IPN `/thanh-toan/vnpay/ipn` cần web có địa chỉ
+công khai (Azure) và khai báo URL IPN trong trang quản trị merchant của VNPAY Sandbox.
+
 ## 6. Tình trạng hiện tại
 - ✅ WebMvc, EF Core và SQL Server đang hoạt động ổn định.
 - ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
 - ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
-- ✅ WebMvc có fallback về database/session khi một service tạm ngừng.
-- ✅ 261 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.
+- ✅ Mỗi service có database riêng; service tạm ngừng thì trang liên quan báo lỗi gọn (503 hoặc thông báo thử lại), giỏ hàng vẫn được giữ.
+- ✅ 306 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.

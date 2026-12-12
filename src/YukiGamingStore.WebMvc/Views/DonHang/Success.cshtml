@@ -1,7 +1,9 @@
 @model DonHang
 @{
     string F(decimal n) => n.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
-    var daTraOnline = UsesQrPayment(Model.PhuongThucThanhToan) && Model.TrangThaiThanhToan == "da_thanh_toan";
+    var traOnline = UsesQrPayment(Model.PhuongThucThanhToan) || Model.PhuongThucThanhToan == "vnpay";
+    var daTraOnline = traOnline && Model.TrangThaiThanhToan == "da_thanh_toan";
+    var trangThanhToan = Model.PhuongThucThanhToan == "vnpay" ? "/thanh-toan/vnpay/" : "/thanh-toan/qr/";
     ViewData["Title"] = (daTraOnline ? "Thanh toán thành công" : "Đặt hàng thành công") + " - YUKI Gaming Store";
     var (payText, payCss) = PaymentStatus(Model.PhuongThucThanhToan, Model.TrangThaiThanhToan);
     var st = Model.TrangThaiDonHang;
@@ -21,9 +23,9 @@
             <div class="success-card__row"><span><i class="fa-solid fa-truck-fast"></i> Giao hàng dự kiến</span><strong>2 - 4 ngày làm việc</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-credit-card"></i> Thanh toán</span><strong>@PaymentMethodText(Model.PhuongThucThanhToan)</strong></div>
             <div class="success-card__row"><span><i class="fa-solid fa-circle-info"></i> Trạng thái thanh toán</span><strong class="@payCss">@payText</strong></div>
-            @if (UsesQrPayment(Model.PhuongThucThanhToan) && Model.TrangThaiThanhToan != "da_thanh_toan" && st is "cho_xac_nhan" or "dang_chuan_bi")
+            @if (traOnline && Model.TrangThaiThanhToan != "da_thanh_toan" && st is "cho_xac_nhan" or "dang_chuan_bi")
             {
-                <div class="success-card__row"><span><i class="fa-solid fa-qrcode"></i> Chưa thanh toán</span><strong><a href="/thanh-toan/qr/@Model.MaDonHang">Thanh toán ngay</a></strong></div>
+                <div class="success-card__row"><span><i class="fa-solid fa-qrcode"></i> Chưa thanh toán</span><strong><a href="@(trangThanhToan + Model.MaDonHang)">Thanh toán ngay</a></strong></div>
             }
             <div class="success-card__row success-card__row--total"><span>Tổng thanh toán</span><strong>@F(Model.TongTien)đ</strong></div>
         </div>

@@ -44,7 +44,8 @@ public static class EmailTemplates
             </table>
             <p>Thanh toán: {WebUtility.HtmlEncode(ViewHelpers.PaymentMethodText(order.PhuongThucThanhToan))}<br>
             Giao tới: {WebUtility.HtmlEncode(ViewHelpers.FullAddress(order.DiaChiGiaoHang, order.PhuongXa, order.QuanHuyen, order.TinhThanh))}</p>
-            {(ViewHelpers.UsesQrPayment(order.PhuongThucThanhToan) ? "<p>Đơn chuyển khoản sẽ được xử lý sau khi bạn thanh toán; đơn chưa thanh toán sau 30 phút sẽ tự hủy.</p>" : "")}
+            {(ViewHelpers.UsesQrPayment(order.PhuongThucThanhToan) ? "<p>Đơn chuyển khoản sẽ được xử lý sau khi bạn thanh toán; đơn chưa thanh toán sau 30 phút sẽ tự hủy.</p>"
+                : order.PhuongThucThanhToan == "vnpay" ? "<p>Đơn VNPAY sẽ được xử lý sau khi bạn thanh toán; đơn chưa thanh toán sau 30 phút sẽ tự hủy.</p>" : "")}
             {OrderLink(link)}
             <p>— YUKI Gaming Store</p>
             """;

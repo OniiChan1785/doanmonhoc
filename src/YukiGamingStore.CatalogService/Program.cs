@@ -24,6 +24,22 @@ builder.Services.AddScoped<StorefrontCatalogService>();
 
 var app = builder.Build();
 
+// Gắn mã instance vào mọi response (kể cả 401/404) để thấy request đi vào instance nào khi chạy nhiều bản
+// CatalogService sau ApiGateway (xem docs/SCALABILITY.md). Đặt INSTANCE_ID để đổi tên; mặc định "catalog-<cổng>".
+var configuredInstanceId = app.Configuration["INSTANCE_ID"];
+app.Use(async (context, next) =>
+{
+    var instanceId = string.IsNullOrWhiteSpace(configuredInstanceId)
+        ? $"catalog-{context.Connection.LocalPort}"
+        : configuredInstanceId;
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers["X-Instance-Id"] = instanceId;
+        return Task.CompletedTask;
+    });
+    await next();
+});
+
 app.UseExceptionHandler();
 app.UseInternalApiKey();
 
