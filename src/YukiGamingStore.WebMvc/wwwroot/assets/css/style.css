@@ -1487,6 +1487,15 @@ a.slider-auth__social { display: flex; align-items: center; justify-content: cen
     color: #8b94a5;
     line-height: 1.6;
 }
+.site-footer__note {
+    margin: 0;
+    padding-top: 1rem;
+    border-top: 1px solid rgba(255,255,255,.08);
+    text-align: center;
+    font-size: .8rem;
+    color: #8b94a5;
+    line-height: 1.6;
+}
 /* #endregion */
 
 /* Navbar icon buttons (button element) */
