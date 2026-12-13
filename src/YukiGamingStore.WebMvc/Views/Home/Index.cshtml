@@ -1,15 +1,18 @@
 @model HomeViewModel
 @{
     ViewData["Title"] = "YUKI Gaming Store - Đỉnh Cao Trải Nghiệm";
+    // Banner đang hiển thị khi mở trang (script.js lấy thẻ thứ 2). In sẵn chữ từ server để chữ không bị chèn
+    // vào sau khi trang đã hiện (gây nhảy bố cục) và thẻ h1 vẫn có nội dung khi JS chưa chạy.
+    var heroFirst = Model.Banners.ElementAtOrDefault(1) ?? Model.Banners.FirstOrDefault();
 }
 
 @* #region HERO *@
 <section class="hero-slider">
     <div class="hero-slider__bg" id="heroBg"></div>
     <div class="hero-slider__content">
-        <h1 id="heroTitle"></h1>
-        <p id="heroDesc"></p>
-        <a href="/products" id="heroCta" class="btn-main"><span>Khám phá ngay</span></a>
+        <h1 id="heroTitle">@(heroFirst?.TieuDe ?? "Gaming Gear Đỉnh Cao")</h1>
+        <p id="heroDesc">@(heroFirst?.MoTa ?? "Trang bị vũ khí — chinh phục mọi chiến trường")</p>
+        <a href="@(heroFirst?.Link ?? "/products")" id="heroCta" class="btn-main"><span>Khám phá ngay</span></a>
     </div>
     <div class="hero-slider__track" id="heroTrack">
         @if (Model.Banners.Any())
