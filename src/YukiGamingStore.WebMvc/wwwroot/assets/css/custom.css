@@ -263,6 +263,7 @@ body.light-mode .site-footer__desc,
 body.light-mode .site-footer__links a { color: #4a5263; }
 body.light-mode .site-footer__links a:hover { color: var(--red); }
 body.light-mode .site-footer__copyright { color: #5a6273; }
+body.light-mode .site-footer__note { color: #5a6273; border-top-color: rgba(0,0,0,.1); }
 body.light-mode .price-slider__values { color: #3a4150; }
 body.light-mode .txt-green,
 body.light-mode .admin-badge--done { color: #1a7f37; }
