@@ -5,7 +5,3 @@ IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.don_ha
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.don_hangs') AND name = 'ma_van_don')
     ALTER TABLE [dbo].[don_hangs] ADD [ma_van_don] NVARCHAR(50) NULL;
 GO
-
-SELECT name, TYPE_NAME(user_type_id) AS kieu, max_length / 2 AS do_dai, is_nullable
-FROM sys.columns
-WHERE object_id = OBJECT_ID('dbo.don_hangs') AND name IN ('don_vi_van_chuyen', 'ma_van_don');

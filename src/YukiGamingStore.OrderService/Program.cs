@@ -17,6 +17,7 @@ builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<AdminOrderService>();
 builder.Services.AddScoped<StorefrontOrderService>();
 builder.Services.AddHostedService<UnpaidOrderExpiryService>();
+builder.Services.AddHostedService<CancelCleanupService>();
 builder.Services.AddHttpClient<IPaymentClient, PaymentClient>((services, client) =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();

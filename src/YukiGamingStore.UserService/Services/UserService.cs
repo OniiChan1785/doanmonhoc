@@ -79,7 +79,8 @@ public sealed class UserService(
             NgayTao = DateTime.Now
         };
         db.TaiKhoans.Add(user);
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveEmailAsync(email!, 0, cancellationToken))
+            return Failure("Email này đã được đăng ký.", "email");
         return Success(user, "Đăng ký thành công.");
     }
 
@@ -121,8 +122,28 @@ public sealed class UserService(
         user.GioiTinh = string.IsNullOrEmpty(request.Gender) ? null : request.Gender;
         if (!string.IsNullOrWhiteSpace(request.Avatar))
             user.Avatar = request.Avatar;
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveEmailAsync(email!, userId, cancellationToken))
+            return Failure("Email này đã được tài khoản khác sử dụng.", "email");
         return Success(user, "Đã cập nhật hồ sơ.");
+    }
+
+    // 2 yêu cầu dùng cùng một email chạy song song đều qua được bước AnyAsync phía trên; chỉ mục duy nhất của database
+    // (db/31) chỉ nhận 1. Trả false nếu email vừa bị tài khoản khác lấy; lỗi database khác thì ném tiếp.
+    private async Task<bool> TrySaveEmailAsync(string email, long ownId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.TaiKhoans.AnyAsync(
+                item => item.Id != ownId && item.Email == email && item.DeletedAt == null, cancellationToken))
+                return false;
+            throw;
+        }
     }
 
     public async Task<UserOperationResult> ChangePasswordAsync(
@@ -371,7 +392,9 @@ public sealed class UserService(
             user.Avatar = picture; // không ghi đè ảnh khách đã tự tải lên
 
         user.LanDangNhapCuoi = DateTime.Now;
-        await db.SaveChangesAsync(cancellationToken);
+        // Bấm đăng nhập 2 lần lúc chưa có tài khoản: lần sau vướng email duy nhất thì dùng tài khoản lần đầu vừa tạo.
+        if (!await TrySaveEmailAsync(email, user.Id, cancellationToken))
+            return await SocialLoginAsync(request, cancellationToken);
         return Success(user, "Đăng nhập thành công.");
     }
 
@@ -434,7 +457,8 @@ public sealed class UserService(
             NgayTao = DateTime.Now
         };
         db.TaiKhoans.Add(user);
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveEmailAsync(email, 0, cancellationToken))
+            return Failure("Email này đã được sử dụng.", "email");
         return Success(user, "Đã thêm tài khoản.");
     }
 
@@ -474,7 +498,8 @@ public sealed class UserService(
         }
         if (!string.IsNullOrWhiteSpace(request.Avatar))
             user.Avatar = request.Avatar;
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveEmailAsync(email, userId, cancellationToken))
+            return Failure("Email này đã được tài khoản khác sử dụng.", "email");
         return Success(user, "Đã cập nhật tài khoản.");
     }
 

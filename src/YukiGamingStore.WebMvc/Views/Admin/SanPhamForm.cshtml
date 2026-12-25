@@ -114,6 +114,11 @@
             <div class="admin-field">
                 <label class="admin-field__label">Số lượng tồn</label>
                 <input class="admin-field__input" type="number" name="SoLuongTon" id="productStock" value="@Model.SoLuongTon" min="0" required />
+                @if (Model.Id > 0)
+                {
+                    @* Tồn lúc mở form: lưu bị từ chối nếu khách vừa mua làm tồn đổi, tránh ghi đè số cũ. *@
+                    <input type="hidden" name="tonBanDau" value="@Model.SoLuongTon" />
+                }
                 <small class="admin-table__muted" id="productStockHint" hidden>Sản phẩm có từ 2 màu đang bán: tồn kho = tổng tồn các màu bên dưới.</small>
             </div>
             <div class="admin-field__row">

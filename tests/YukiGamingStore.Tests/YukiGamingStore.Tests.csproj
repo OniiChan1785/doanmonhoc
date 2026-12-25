@@ -24,6 +24,11 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\YukiGamingStore.WebMvc\YukiGamingStore.WebMvc.csproj" />
+    <ProjectReference Include="..\..\src\YukiGamingStore.CatalogService\YukiGamingStore.CatalogService.csproj" Aliases="catalog" />
+    <ProjectReference Include="..\..\src\YukiGamingStore.CartService\YukiGamingStore.CartService.csproj" Aliases="cart" />
+    <ProjectReference Include="..\..\src\YukiGamingStore.OrderService\YukiGamingStore.OrderService.csproj" Aliases="order" />
+    <ProjectReference Include="..\..\src\YukiGamingStore.PaymentService\YukiGamingStore.PaymentService.csproj" Aliases="payment" />
+    <ProjectReference Include="..\..\src\YukiGamingStore.UserService\YukiGamingStore.UserService.csproj" Aliases="user" />
   </ItemGroup>
 
 </Project>

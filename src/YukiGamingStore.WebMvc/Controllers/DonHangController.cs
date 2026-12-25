@@ -181,7 +181,18 @@ public class DonHangController : Controller
             DaDoc = false, CreatedAt = DateTime.Now,
         });
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Bấm gửi 2 lần liền: mỗi đơn chỉ 1 yêu cầu (db/31).
+            _db.ChangeTracker.Clear();
+            if (!await _db.YeuCauHoanTras.AnyAsync(x => x.DonHangId == don.Id, cancellationToken)) throw;
+            TempData["OrderErr"] = "Đơn hàng này đã có yêu cầu hoàn tiền/hoàn hàng trước đó.";
+            return Redirect("/don-hang/" + ma);
+        }
         TempData["OrderMsg"] = "Đã gửi yêu cầu hoàn tiền/hoàn hàng. Shop sẽ xem xét và phản hồi sớm.";
         return Redirect("/don-hang/" + ma);
     }

@@ -33,9 +33,11 @@ $coupons = "[$CartDatabase].dbo.ma_giam_gias"
 # Chon don theo MA DON (khong theo id) de khong dung nham don that neu database co them don moi.
 # updated_at doi cung created_at: trang don hang chi cho "Yeu cau hoan tra" khi updated_at trong 7 ngay,
 # va lich su don khong bi "cap nhat truoc khi tao".
+# QUOTED_IDENTIFIER ON: sqlcmd mac dinh tat, ma bang ma_giam_gias co chi muc kem dieu kien (db/31) thi bat buoc phai bat.
 $sql = @"
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+SET QUOTED_IDENTIFIER ON;
 BEGIN TRANSACTION;
 
 DECLARE @now datetime2 = GETDATE();

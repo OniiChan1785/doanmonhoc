@@ -314,7 +314,18 @@ public class ProductsController : Controller
                 IsActive = true,
                 NgayTao = DateTime.Now,
             });
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Bấm gửi 2 lần liền: lần sau vướng chỉ mục duy nhất (db/31). Không cộng điểm đánh giá lần hai.
+                _db.ChangeTracker.Clear();
+                if (!await _db.DanhGiaSanPhams.AnyAsync(d => d.TaiKhoanId == uid && d.SanPhamId == sp.Id)) throw;
+                TempData["ProductMsg"] = "Đánh giá của bạn đã được ghi nhận.";
+                return Redirect("/products/" + slug);
+            }
             await ApplyReviewQuietlyAsync(sp, soSao, null);
 
             _db.ThongBaos.Add(new ThongBao
@@ -365,7 +376,16 @@ public class ProductsController : Controller
         if (!await _db.Wishlists.AnyAsync(w => w.TaiKhoanId == uid && w.SanPhamId == sp.Id))
         {
             _db.Wishlists.Add(new Wishlist { TaiKhoanId = uid, SanPhamId = sp.Id, NgayTao = DateTime.Now });
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Bấm tim 2 lần liền: mục yêu thích đã có thì coi như xong.
+                _db.ChangeTracker.Clear();
+                if (!await _db.Wishlists.AnyAsync(w => w.TaiKhoanId == uid && w.SanPhamId == sp.Id)) throw;
+            }
         }
         return Redirect("/products/" + slug);
     }

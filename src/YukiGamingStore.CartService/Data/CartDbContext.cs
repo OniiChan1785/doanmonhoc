@@ -14,6 +14,9 @@ public sealed class CartDbContext(DbContextOptions<CartDbContext> options) : DbC
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        // Khớp db/31_rang_buoc_du_lieu.sql: không có 2 mã giảm giá (chưa xóa) trùng nhau.
+        modelBuilder.Entity<MaGiamGia>().HasIndex(item => item.MaCode).IsUnique()
+            .HasDatabaseName("UX_ma_giam_gias_ma_code").HasFilter("[deleted_at] IS NULL");
         modelBuilder.Entity<GioHang>().HasMany(cart => cart.Items).WithOne()
             .HasForeignKey(item => item.GioHangId).OnDelete(DeleteBehavior.Cascade);
 

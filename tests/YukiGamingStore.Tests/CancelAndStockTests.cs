@@ -1,0 +1,169 @@
+// Hủy đơn lúc service khác đang tắt, và admin lưu form sản phẩm khi khách vừa mua. SQLite tạm, không đụng SQL Server.
+extern alias order;
+extern alias catalog;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using catalog::YukiGamingStore.CatalogService.Data;
+using catalog::YukiGamingStore.CatalogService.Services;
+using order::YukiGamingStore.OrderService.Data;
+using order::YukiGamingStore.OrderService.Integrations;
+using order::YukiGamingStore.OrderService.Services;
+using CatalogProductRow = catalog::YukiGamingStore.CatalogService.Models.SanPham;
+using CategoryRow = catalog::YukiGamingStore.CatalogService.Models.DanhMuc;
+using OrderLineRow = order::YukiGamingStore.OrderService.Models.ChiTietDonHang;
+using OrderRow = order::YukiGamingStore.OrderService.Models.DonHang;
+using OrderSvc = order::YukiGamingStore.OrderService.Services.OrderService;
+
+namespace YukiGamingStore.Tests;
+
+public sealed class CancelAndStockTests : IDisposable
+{
+    private readonly string _file = Path.Combine(Path.GetTempPath(), $"cancel_{Guid.NewGuid():N}.db");
+    private DbContextOptions<T> Options<T>() where T : DbContext =>
+        new DbContextOptionsBuilder<T>().UseSqlite($"Data Source={_file};Pooling=False;Default Timeout=60").Options;
+    private OrderDbContext Orders() => new(Options<OrderDbContext>());
+    private CatalogDbContext Catalog() => new(Options<CatalogDbContext>());
+
+    // 3 service giả: Down = true thì ném lỗi như khi service tắt; Released = đơn đã được trả kho (sổ kho chống trả 2 lần).
+    private sealed class FakeServices : ICatalogClient, ICouponClient, IPaymentClient, INotificationClient
+    {
+        public bool CatalogDown, PaymentDown;
+        public HashSet<string> Released { get; } = [];
+        public int ReleaseCalls, CouponCalls;
+
+        public Task<StockResult> ReleaseAsync(string orderCode, IReadOnlyList<StockLine> items, bool requireReserved, CancellationToken cancellationToken)
+        {
+            ReleaseCalls++;
+            if (CatalogDown) throw new HttpRequestException("CatalogService tắt (test)");
+            Released.Add(orderCode);
+            return Task.FromResult(new StockResult(true, null));
+        }
+        public Task<bool> ReleaseAsync(string orderCode, CancellationToken cancellationToken) { CouponCalls++; return Task.FromResult(true); }
+        public Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken) =>
+            PaymentDown ? throw new HttpRequestException("PaymentService tắt (test)") : Task.CompletedTask;
+        public Task SendAsync(IReadOnlyList<OrderNotification> items, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<CatalogProduct>> GetProductsAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<StockResult> ReserveAsync(string orderCode, IReadOnlyList<StockLine> items, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<CouponClaimResult> ClaimAsync(string code, decimal subtotal, string orderCode, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<PaymentCreateResult> CreateAsync(long orderId, string gateway, decimal amount, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private static OrderSvc Service(OrderDbContext db, FakeServices fake) =>
+        new(db, fake, fake, fake, fake, NullLogger<OrderSvc>.Instance);
+
+    private void SeedOrder(string code, string payment = "cod", int ageMinutes = 0)
+    {
+        using var db = Orders();
+        db.Database.EnsureCreated();
+        var created = DateTime.Now.AddMinutes(-ageMinutes);
+        var row = new OrderRow { MaDonHang = code, TaiKhoanId = 7, TongTien = 100, TamTinh = 100, PhuongThucThanhToan = payment, MaGiamGiaId = 1, CreatedAt = created, UpdatedAt = created };
+        row.ChiTiets.Add(new OrderLineRow { SanPhamId = 3, TenSanPham = "Chuột", SoLuong = 1, DonGia = 100, ThanhTien = 100 });
+        db.DonHangs.Add(row);
+        db.SaveChanges();
+    }
+
+    private bool Pending(string code) { using var db = Orders(); return db.DonHangs.Single(x => x.MaDonHang == code).ChoHoanTatHuy; }
+    private async Task<int> RetryAsync(FakeServices fake) { await using var db = Orders(); return await Service(db, fake).RetryCancelCleanupAsync(TimeSpan.Zero, default); }
+
+    [Fact]
+    public async Task HuyDon_ServiceDuSong_KhongConViecCho()
+    {
+        SeedOrder("D1");
+        var fake = new FakeServices();
+        await using (var db = Orders()) Assert.True((await Service(db, fake).CancelAsync("D1", 7, default)).Success);
+        Assert.False(Pending("D1"));
+        Assert.Contains("D1", fake.Released);
+        Assert.Equal(0, await RetryAsync(fake));
+    }
+
+    [Fact]
+    public async Task HuyDon_LucCatalogTat_HangDuocTraKhiCatalogSongLai()
+    {
+        SeedOrder("D2");
+        var fake = new FakeServices { CatalogDown = true };
+        await using (var db = Orders()) Assert.True((await Service(db, fake).CancelAsync("D2", 7, default)).Success);
+        Assert.True(Pending("D2"));
+
+        Assert.Equal(0, await RetryAsync(fake)); // vẫn tắt: giữ cờ, không mất
+        Assert.True(Pending("D2"));
+
+        fake.CatalogDown = false;
+        Assert.Equal(1, await RetryAsync(fake));
+        Assert.Contains("D2", fake.Released);
+        Assert.False(Pending("D2"));
+        Assert.Equal(0, await RetryAsync(fake)); // xong rồi thì không gọi nữa
+    }
+
+    [Fact]
+    public async Task DonQrQuaHan_LucPaymentTat_CungDuocGoiLai()
+    {
+        SeedOrder("D3", payment: "qr", ageMinutes: 60);
+        var fake = new FakeServices { PaymentDown = true };
+        await using (var db = Orders()) Assert.Equal(1, await Service(db, fake).ExpireUnpaidOnlineOrdersAsync(TimeSpan.FromMinutes(15), default));
+        Assert.True(Pending("D3"));
+        fake.PaymentDown = false;
+        Assert.Equal(1, await RetryAsync(fake));
+        Assert.False(Pending("D3"));
+    }
+
+    [Theory]
+    [InlineData("da_huy", true)]
+    [InlineData("dang_chuan_bi", false)]
+    public async Task AdminDoiTrangThai_ChiDonHuyMoiCanDonDep(string status, bool pending)
+    {
+        SeedOrder("D4");
+        await using (var db = Orders())
+            Assert.True((await new AdminOrderService(db).ChangeStatusAsync(db.DonHangs.Single().Id, "cho_xac_nhan", status, default)).Success);
+        Assert.Equal(pending, Pending("D4"));
+    }
+
+    private long SeedProduct(int stock)
+    {
+        using var db = Catalog();
+        db.Database.EnsureCreated();
+        db.DanhMucs.Add(new CategoryRow { Id = 1, Ten = "Chuột", Slug = "chuot" });
+        db.SanPhams.Add(new CatalogProductRow { Id = 1, DanhMucId = 1, Ten = "Chuột A", Slug = "a", GiaBan = 100, SoLuongTon = stock });
+        db.SaveChanges();
+        return 1;
+    }
+
+    private static AdminProductSaveRequest Form(int stock, int? opened) => new()
+    {
+        Product = new CatalogProductRow { DanhMucId = 1, Ten = "Chuột A (sửa mô tả)", Slug = "a", GiaBan = 100, SoLuongTon = stock },
+        ExpectedStock = opened,
+    };
+
+    [Fact]
+    public async Task AdminLuuForm_KhachVuaMua_KhongGhiDeTonCu()
+    {
+        var id = SeedProduct(10);                       // admin mở form: tồn 10
+        using (var db = Catalog()) db.SanPhams.ExecuteUpdate(s => s.SetProperty(x => x.SoLuongTon, 8)); // khách mua 2
+        await using (var db = Catalog())
+        {
+            var result = await new AdminCatalogService(db).SaveProductAsync(id, Form(10, opened: 10), default);
+            Assert.False(result.Success);
+            Assert.Contains("từ 10 thành 8", result.Message);
+        }
+        using var check = Catalog();
+        Assert.Equal(8, check.SanPhams.Single().SoLuongTon);
+        Assert.Equal("Chuột A", check.SanPhams.Single().Ten);
+    }
+
+    [Fact]
+    public async Task AdminLuuForm_TonKhongDoi_LuuBinhThuong()
+    {
+        var id = SeedProduct(10);
+        await using (var db = Catalog())
+            Assert.True((await new AdminCatalogService(db).SaveProductAsync(id, Form(25, opened: 10), default)).Success);
+        using var check = Catalog();
+        Assert.Equal(25, check.SanPhams.Single().SoLuongTon);
+        Assert.Equal("Chuột A (sửa mô tả)", check.SanPhams.Single().Ten);
+    }
+
+    public void Dispose()
+    {
+        try { File.Delete(_file); } catch (IOException) { }
+    }
+}

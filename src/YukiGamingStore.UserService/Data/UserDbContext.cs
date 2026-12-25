@@ -12,6 +12,9 @@ public sealed class UserDbContext(DbContextOptions<UserDbContext> options) : DbC
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        // Khớp db/31_rang_buoc_du_lieu.sql: 1 email = 1 tài khoản chưa xóa.
+        modelBuilder.Entity<TaiKhoan>().HasIndex(item => item.Email).IsUnique()
+            .HasDatabaseName("UX_tai_khoans_email").HasFilter("[deleted_at] IS NULL");
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {
             foreach (var property in entity.GetProperties())

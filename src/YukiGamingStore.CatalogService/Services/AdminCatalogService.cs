@@ -71,6 +71,19 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         }
         else
         {
+            // Form gửi lại tồn kho lúc mở trang. Khách đặt hàng trong lúc admin đang sửa thì số đó đã cũ, ghi đè sẽ làm
+            // hàng vừa bán "sống lại". UPDATE có điều kiện vừa so tồn vừa khóa dòng sản phẩm tới hết transaction.
+            if (request.ExpectedStock is { } expected && await db.SanPhams
+                    .Where(product => product.Id == id && product.DeletedAt == null && product.SoLuongTon == expected)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(product => product.NgayCapNhat, now), cancellationToken) == 0)
+            {
+                var current = await db.SanPhams.AsNoTracking().Where(product => product.Id == id && product.DeletedAt == null)
+                    .Select(product => (int?)product.SoLuongTon).FirstOrDefaultAsync(cancellationToken);
+                return current is null
+                    ? AdminSaveResult.Fail("Không tìm thấy sản phẩm.", notFound: true)
+                    : AdminSaveResult.Fail($"Chưa lưu: tồn kho vừa đổi từ {expected} thành {current} trong lúc bạn đang sửa. "
+                        + "Trang đã tải lại số mới, vui lòng sửa và lưu lại.");
+            }
             item = await db.SanPhams.Include(product => product.HinhAnhs).Include(product => product.BienThes)
                 .FirstOrDefaultAsync(product => product.Id == id && product.DeletedAt == null, cancellationToken);
             if (item is null)
@@ -94,7 +107,20 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         item.Tag = input.Tag;
         item.IsActive = input.IsActive;
         item.NgayCapNhat = now;
-        await db.SaveChangesAsync(cancellationToken);
+        var slug = item.Slug;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Sản phẩm khác vừa lưu cùng slug sau bước UniqueSlugAsync: chỉ mục duy nhất (db/31) chặn lại.
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            if (await db.SanPhams.AnyAsync(product => product.Slug == slug && product.Id != (id ?? 0), cancellationToken))
+                return AdminSaveResult.Fail($"Đường dẫn \"{slug}\" vừa được sản phẩm khác dùng, vui lòng bấm Lưu lại.");
+            throw;
+        }
 
         // Cùng thứ tự với code cũ của WebMvc: xóa ảnh -> ảnh chính theo đường dẫn -> ảnh mới tải lên -> chọn ảnh chính -> màu.
         var removed = new List<string>();
@@ -238,7 +264,17 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         item.Ten = request.Ten.Trim();
         item.Slug = slug;
         item.ThuTu = request.ThuTu;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.DanhMucs.AnyAsync(category => category.Slug == slug && category.Id != (id ?? 0), cancellationToken))
+                return AdminSaveResult.Fail($"Slug \"{slug}\" đã được danh mục khác sử dụng.");
+            throw;
+        }
         return new AdminSaveResult(true, null, item.Id, new List<string>());
     }
 
@@ -313,6 +349,7 @@ public sealed class AdminCatalogService(CatalogDbContext db)
     private static async Task<string> UniqueSlugAsync(string? baseSlug, Func<string, Task<bool>> isTaken)
     {
         baseSlug = string.IsNullOrWhiteSpace(baseSlug) ? "san-pham" : baseSlug.Trim();
+        if (baseSlug.Length > 240) baseSlug = baseSlug[..240].TrimEnd('-'); // cột slug tối đa 255 ký tự, chừa chỗ cho -2, -3...
         var slug = baseSlug;
         for (var n = 2; await isTaken(slug); n++) slug = $"{baseSlug}-{n}";
         return slug;
@@ -327,6 +364,8 @@ public sealed class AdminProductSaveRequest
     public List<string> NewImages { get; set; } = new();
     public List<long> RemoveImageIds { get; set; } = new();
     public long? MainImageId { get; set; }
+    // Tồn kho lúc admin mở form sửa; null = không kiểm tra (thêm mới).
+    public int? ExpectedStock { get; set; }
 }
 
 public sealed class AdminVariantInput

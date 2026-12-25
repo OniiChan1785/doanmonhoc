@@ -392,7 +392,7 @@ public class AdminController : Controller
     }
 
     [HttpPost("san-pham/{id:long}")]
-    public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath, List<IFormFile>? hinhAnh, List<long>? xoaAnh, List<ProductVariantInput>? variants, long? anhChinhId)
+    public async Task<IActionResult> UpdateSanPham(long id, SanPham input, string? imagePath, List<IFormFile>? hinhAnh, List<long>? xoaAnh, List<ProductVariantInput>? variants, long? anhChinhId, int? tonBanDau)
     {
         ModelState.Remove(nameof(Models.SanPham.Slug));
         var error = ProductFormError(input, variants);
@@ -404,7 +404,7 @@ public class AdminController : Controller
 
         input.Slug = NormalizeSlug(input.Slug, input.Ten);
         var uploaded = await StoreUploadedImages(hinhAnh);
-        var result = await SaveProductViaApiAsync(id, input, variants, imagePath, uploaded, xoaAnh, anhChinhId);
+        var result = await SaveProductViaApiAsync(id, input, variants, imagePath, uploaded, xoaAnh, anhChinhId, tonBanDau);
         if (!result.Success)
         {
             DeleteImageFiles(uploaded);
@@ -1632,7 +1632,7 @@ public class AdminController : Controller
     // Gửi sản phẩm (kèm màu và thao tác ảnh) tới CatalogService. Slug đã chuẩn hóa ở đây; CatalogService thêm -2, -3...
     // nếu trùng, kiểm tra danh mục/thương hiệu, đồng bộ tồn kho theo màu (Shared/ColorStockRules.cs).
     private Task<AdminSaveApiResult> SaveProductViaApiAsync(long? id, SanPham input, List<ProductVariantInput>? variants, string? imagePath,
-        List<string> newImages, List<long>? removeImageIds, long? mainImageId) =>
+        List<string> newImages, List<long>? removeImageIds, long? mainImageId, int? expectedStock = null) =>
         _catalog.SaveProductAsync(id, new
         {
             product = new
@@ -1648,7 +1648,8 @@ public class AdminController : Controller
             mainImagePath = imagePath,
             newImages,
             removeImageIds = removeImageIds ?? new List<long>(),
-            mainImageId
+            mainImageId,
+            expectedStock
         }, HttpContext.RequestAborted);
 
     // Lưu file ảnh tải lên vào wwwroot/uploads/products, trả về đường dẫn để gửi cho CatalogService.
