@@ -61,6 +61,9 @@ $splitScripts = @(
     @{ File = "30_bo_synonym_webmvc.sql"; Vars = { @() } }
 )
 
+# Script bổ sung sau khi tách, chạy trên TỪNG database (bảng không có ở database đó thì script tự bỏ qua; chạy lại an toàn).
+$perDatabaseScripts = @("31_rang_buoc_du_lieu.sql", "32_don_huy_cho_hoan_tat.sql")
+
 # Bảng mà database chung phải có khi CHƯA tách (bảng thật, không phải synonym).
 $sharedTables = @("tai_khoans", "ma_giam_gias", "thanh_toans", "gio_hangs", "san_phams", "don_hangs")
 
@@ -160,6 +163,7 @@ if (-not $Force) {
     if (-not $webExists) { Write-Host "  - copy $SourceDatabase to $WebDatabase (BACKUP COPY_ONLY + RESTORE; $SourceDatabase is not changed)" }
     if (-not $webExists -or $webUnsplit) { Write-Host "  - apply schema 03..24 to $WebDatabase" }
     Write-Host "  - run db\25..30: create/fill the 5 service databases, REMOVE moved tables and old synonyms from $WebDatabase"
+    Write-Host "  - run db\31..32 on each of the 6 databases: add unique indexes, CHECK constraints and don_hangs.cho_hoan_tat_huy"
     $answer = Read-Host "Continue? (y/N)"
     if ($answer -notin @("y", "Y")) { Write-Host "Cancelled, nothing changed."; exit 0 }
 }
@@ -198,6 +202,15 @@ foreach ($step in $splitScripts) {
     Write-Host ("Running " + $step.File + " (" + ($vars -join ", ") + ")")
     & $sqlcmd.Source -S $Server -E -C -b -f 65001 -v @vars -i $path
     if ($LASTEXITCODE -ne 0) { throw "$($step.File) failed. Fix the error and run this script again (each step is safe to re-run)." }
+}
+
+# 3b. Ràng buộc dữ liệu 31..32 trên từng database. Gặp dữ liệu trùng/sai thì dừng, không tự sửa dữ liệu.
+foreach ($name in $targets) {
+    foreach ($file in $perDatabaseScripts) {
+        Write-Host "Running $file on $name"
+        & $sqlcmd.Source -S $Server -d $name -E -C -b -f 65001 -i (Resolve-ScriptPath $file)
+        if ($LASTEXITCODE -ne 0) { throw "$file failed on $name. No change was kept for that script; fix the data and run again." }
+    }
 }
 
 # 4. Kiểm tra kết quả: mỗi bảng chính nằm ở đúng database của service sở hữu.

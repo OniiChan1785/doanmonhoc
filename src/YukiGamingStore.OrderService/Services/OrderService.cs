@@ -243,17 +243,19 @@ public sealed class OrderService(
 
     // Trả kho ở CatalogService. CatalogService tắt đúng lúc này thì chỉ ghi log lỗi để xử lý tay
     // (sổ giữ/trả kho theo mã đơn ở CatalogService giúp gọi lại an toàn; tự thử lại cần hàng đợi/outbox — ngoài phạm vi).
-    private async Task ReleaseStockAsync(string orderCode, IReadOnlyList<StockLine> lines, bool requireReserved)
+    private async Task<bool> ReleaseStockAsync(string orderCode, IReadOnlyList<StockLine> lines, bool requireReserved)
     {
         try
         {
             var result = await catalogClient.ReleaseAsync(orderCode, lines, requireReserved, CancellationToken.None);
             if (!result.Success)
                 logger.LogError("CatalogService refused to release stock of order {OrderCode}: {Message}", orderCode, result.Message);
+            return result.Success;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            logger.LogError(exception, "Could not release stock of order {OrderCode} at CatalogService; release it manually.", orderCode);
+            logger.LogError(exception, "Could not release stock of order {OrderCode} at CatalogService.", orderCode);
+            return false;
         }
     }
 
@@ -273,17 +275,18 @@ public sealed class OrderService(
         }
     }
 
-    // Trả lượt mã ở CartService. CartService tắt đúng lúc này thì chỉ ghi log lỗi để xử lý tay:
-    // muốn tự thử lại cần thêm hàng đợi/outbox — ngoài phạm vi bản thử này.
-    private async Task ReleaseCouponAsync(string orderCode, CancellationToken cancellationToken)
+    // Trả lượt mã ở CartService. false = CartService không phản hồi; đơn đã hủy thì CancelCleanupService gọi lại.
+    private async Task<bool> ReleaseCouponAsync(string orderCode, CancellationToken cancellationToken)
     {
         try
         {
             await couponClient.ReleaseAsync(orderCode, cancellationToken);
+            return true;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            logger.LogError(exception, "Could not release coupon usage of order {OrderCode} at CartService; release it manually.", orderCode);
+            logger.LogError(exception, "Could not release coupon usage of order {OrderCode} at CartService.", orderCode);
+            return false;
         }
     }
 
@@ -350,6 +353,7 @@ public sealed class OrderService(
             .Where(item => item.Id == order.Id && (item.TrangThaiDonHang == "cho_xac_nhan" || item.TrangThaiDonHang == "dang_chuan_bi"))
             .ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.TrangThaiDonHang, "da_huy")
+                    .SetProperty(item => item.ChoHoanTatHuy, true)
                     .SetProperty(item => item.UpdatedAt, now),
                 cancellationToken);
         if (cancelled == 0)
@@ -360,10 +364,7 @@ public sealed class OrderService(
 
         // Saga hủy đơn: đơn đã hủy xong trong database của OrderService, giờ báo các service chủ dữ liệu khác:
         // trả kho (CatalogService), trả lượt mã (CartService), cập nhật bản ghi thanh toán (PaymentService).
-        await ReleaseStockAsync(order.MaDonHang, StockLinesOf(order), requireReserved: false);
-        if (order.MaGiamGiaId.HasValue)
-            await ReleaseCouponAsync(order.MaDonHang, CancellationToken.None);
-        await CancelPaymentAsync(order);
+        await FinishCancelAsync(order);
         // Báo admin biết khách tự hủy.
         await NotifyAsync(new[]
         {
@@ -414,6 +415,7 @@ public sealed class OrderService(
                     && item.TrangThaiThanhToan != "da_thanh_toan" && item.TrangThaiThanhToan != "da_hoan_tien")
                 .ExecuteUpdateAsync(setters => setters
                         .SetProperty(item => item.TrangThaiDonHang, "da_huy")
+                        .SetProperty(item => item.ChoHoanTatHuy, true)
                         .SetProperty(item => item.UpdatedAt, now),
                     cancellationToken);
             if (cancelled == 0)
@@ -426,10 +428,7 @@ public sealed class OrderService(
             await transaction.CommitAsync(cancellationToken);
 
             var minutes = (int)maxAge.TotalMinutes;
-            await ReleaseStockAsync(order.MaDonHang, StockLinesOf(order), requireReserved: false);
-            if (order.MaGiamGiaId.HasValue)
-                await ReleaseCouponAsync(order.MaDonHang, CancellationToken.None);
-            await CancelPaymentAsync(order);
+            await FinishCancelAsync(order);
             await NotifyAsync(new[]
             {
                 new OrderNotification("customer", "trang_thai_don", "Đơn " + order.MaDonHang + " đã tự hủy",
@@ -444,6 +443,38 @@ public sealed class OrderService(
                 order.MaDonHang, minutes);
         }
         return expired;
+    }
+
+    // Báo 3 service chủ dữ liệu rằng đơn đã hủy. Cả 3 xong mới tắt cờ cho_hoan_tat_huy (bật cùng câu UPDATE hủy đơn),
+    // nên service tắt đúng lúc hủy, hoặc chính OrderService bị dừng giữa chừng, thì đơn vẫn còn cờ để gọi lại.
+    private async Task<bool> FinishCancelAsync(DonHang order)
+    {
+        var stock = await ReleaseStockAsync(order.MaDonHang, StockLinesOf(order), requireReserved: false);
+        var coupon = !order.MaGiamGiaId.HasValue || await ReleaseCouponAsync(order.MaDonHang, CancellationToken.None);
+        var payment = await CancelPaymentAsync(order);
+        if (!stock || !coupon || !payment)
+            return false;
+        await db.DonHangs.Where(item => item.Id == order.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.ChoHoanTatHuy, false), CancellationToken.None);
+        return true;
+    }
+
+    // Gọi định kỳ từ CancelCleanupService. Trả về số đơn đã dọn xong.
+    public async Task<int> RetryCancelCleanupAsync(TimeSpan minAge, CancellationToken cancellationToken)
+    {
+        var cutoff = DateTime.Now - minAge;
+        var orders = await db.DonHangs.AsNoTracking().Include(item => item.ChiTiets)
+            .Where(item => item.ChoHoanTatHuy && item.TrangThaiDonHang == "da_huy" && item.UpdatedAt < cutoff)
+            .OrderBy(item => item.Id)
+            .Take(50)
+            .ToListAsync(cancellationToken);
+        var finished = 0;
+        foreach (var order in orders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await FinishCancelAsync(order)) finished++;
+        }
+        return finished;
     }
 
     // Phần việc trong database đơn hàng khi một đơn chuyển sang "da_huy" (khách tự hủy hoặc tự hủy vì quá hạn thanh toán).
@@ -494,16 +525,18 @@ public sealed class OrderService(
     }
 
     // Báo PaymentService rằng đơn đã hủy (chờ -> thất bại, đã thu -> đã hoàn tiền). Gọi SAU khi commit việc hủy.
-    // PaymentService tắt đúng lúc này thì chỉ ghi log lỗi (cần hàng đợi/outbox để tự thử lại — ngoài phạm vi bản thử).
-    private async Task CancelPaymentAsync(DonHang order)
+    // false = PaymentService không phản hồi, CancelCleanupService sẽ gọi lại.
+    private async Task<bool> CancelPaymentAsync(DonHang order)
     {
         try
         {
             await paymentClient.CancelForOrderAsync(order.Id, CancellationToken.None);
+            return true;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             logger.LogError(exception, "Could not update the payment record of cancelled order {OrderCode} at PaymentService.", order.MaDonHang);
+            return false;
         }
     }
 

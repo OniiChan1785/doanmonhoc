@@ -11,6 +11,9 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        // Khớp db/31_rang_buoc_du_lieu.sql: 1 mã giao dịch ngân hàng chỉ dùng cho 1 đơn.
+        modelBuilder.Entity<ThanhToan>().HasIndex(item => item.MaGiaoDich).IsUnique()
+            .HasDatabaseName("UX_thanh_toans_ma_giao_dich").HasFilter("[ma_giao_dich] IS NOT NULL");
 
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {

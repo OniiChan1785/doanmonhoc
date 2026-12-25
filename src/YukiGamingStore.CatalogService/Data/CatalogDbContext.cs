@@ -18,6 +18,10 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbCo
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        // Khớp db/31_rang_buoc_du_lieu.sql: đường dẫn (slug) không trùng nhau.
+        modelBuilder.Entity<SanPham>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_san_phams_slug");
+        modelBuilder.Entity<DanhMuc>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_danh_mucs_slug");
+        modelBuilder.Entity<ThuongHieu>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_thuong_hieu_slug");
 
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {

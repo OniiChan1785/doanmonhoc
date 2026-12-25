@@ -64,7 +64,8 @@ public sealed class CouponService(CartDbContext db) : ICouponService
             UpdatedAt = now
         };
         db.MaGiamGias.Add(coupon);
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveCodeAsync(coupon.MaCode, 0, cancellationToken))
+            return new CouponSaveResult(false, $"Mã {coupon.MaCode} đã tồn tại.");
         return new CouponSaveResult(true, $"Đã thêm mã {coupon.MaCode}.", coupon.Id);
     }
 
@@ -86,8 +87,26 @@ public sealed class CouponService(CartDbContext db) : ICouponService
         coupon.NgayBatDau = request.NgayBatDau;
         coupon.NgayHetHan = request.NgayHetHan;
         coupon.UpdatedAt = DateTime.Now;
-        await db.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveCodeAsync(coupon.MaCode, id, cancellationToken))
+            return new CouponSaveResult(false, $"Mã {coupon.MaCode} đã tồn tại.", id);
         return new CouponSaveResult(true, "Đã cập nhật mã giảm giá.", id);
+    }
+
+    // 2 lần lưu cùng một mã chạy song song đều qua được ValidateAsync; chỉ mục duy nhất (db/31) chỉ nhận 1.
+    private async Task<bool> TrySaveCodeAsync(string code, long ownId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.MaGiamGias.AnyAsync(item => item.Id != ownId && item.MaCode == code && item.DeletedAt == null, cancellationToken))
+                return false;
+            throw;
+        }
     }
 
     public async Task<CouponSaveResult> ToggleAsync(long id, CancellationToken cancellationToken)

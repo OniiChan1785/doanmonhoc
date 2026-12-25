@@ -50,6 +50,11 @@ public class YukiDbContext : DbContext
             b.Ignore<ChiTietDonHang>();
         }
 
+        // Khớp db/31_rang_buoc_du_lieu.sql: mỗi khách 1 đánh giá, 1 lượt yêu thích cho 1 sản phẩm; mỗi đơn 1 yêu cầu hoàn trả.
+        b.Entity<DanhGiaSanPham>().HasIndex(x => new { x.TaiKhoanId, x.SanPhamId }).IsUnique().HasDatabaseName("UX_danh_gia_khach_san_pham");
+        b.Entity<Wishlist>().HasIndex(x => new { x.TaiKhoanId, x.SanPhamId }).IsUnique().HasDatabaseName("UX_wishlists_khach_san_pham");
+        b.Entity<YeuCauHoanTra>().HasIndex(x => x.DonHangId).IsUnique().HasDatabaseName("UX_yeu_cau_hoan_tra_don");
+
         foreach (var entity in b.Model.GetEntityTypes())
         {
             foreach (var prop in entity.GetProperties())

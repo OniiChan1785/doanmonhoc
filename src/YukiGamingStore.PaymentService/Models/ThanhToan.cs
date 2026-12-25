@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace YukiGamingStore.PaymentService.Models;
@@ -7,6 +8,7 @@ public sealed class ThanhToan
 {
     public long Id { get; set; }
     public long DonHangId { get; set; }
+    [MaxLength(255)]
     public string? MaGiaoDich { get; set; }
     public string CongThanhToan { get; set; } = "cod";
     public decimal SoTien { get; set; }

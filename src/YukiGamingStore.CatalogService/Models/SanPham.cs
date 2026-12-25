@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,7 @@ public class SanPham
     public long DanhMucId { get; set; }
     public long? ThuongHieuId { get; set; }
     public string Ten { get; set; } = "";
+    [MaxLength(255)]
     public string Slug { get; set; } = "";
     public string? MoTaNgan { get; set; }
     public string? MoTaDayDu { get; set; }

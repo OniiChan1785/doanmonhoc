@@ -90,6 +90,8 @@ public sealed class AdminOrderService(OrderDbContext db)
         var claimed = await db.DonHangs.Where(order => order.Id == id && order.TrangThaiDonHang == expected && order.DeletedAt == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(order => order.TrangThaiDonHang, status)
+                // WebMvc trả kho/mã/thanh toán ngay sau bước này; lời gọi nào hỏng thì CancelCleanupService gọi lại.
+                .SetProperty(order => order.ChoHoanTatHuy, status == "da_huy")
                 .SetProperty(order => order.UpdatedAt, now), cancellationToken);
         if (claimed == 0)
             return new AdminStatusResult(false, "Đơn vừa được cập nhật ở nơi khác, vui lòng tải lại trang.", null, false);

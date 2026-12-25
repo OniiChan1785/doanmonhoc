@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace YukiGamingStore.CatalogService.Models;
@@ -7,6 +8,7 @@ public class DanhMuc
 {
     public long Id { get; set; }
     public string Ten { get; set; } = "";
+    [MaxLength(255)]
     public string Slug { get; set; } = "";
     public string? Icon { get; set; }
     public string? MoTa { get; set; }

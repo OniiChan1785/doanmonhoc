@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.PaymentService.Data;
 using YukiGamingStore.PaymentService.DTOs;
@@ -102,28 +103,43 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
 
         // Một mã giao dịch ngân hàng chỉ được ghi nhận cho một đơn.
         var transactionCode = string.IsNullOrWhiteSpace(request.TransactionCode) ? null : request.TransactionCode.Trim();
-        if (transactionCode is not null && await db.ThanhToans.AsNoTracking()
-                .AnyAsync(item => item.MaGiaoDich == transactionCode && item.Id != paymentId, cancellationToken))
+        if (transactionCode?.Length > 255)
+            return Failure("Mã giao dịch không hợp lệ.");
+        if (await UsedElsewhereAsync())
             return Failure("Mã giao dịch đã được dùng cho đơn khác.");
+
+        async Task<bool> UsedElsewhereAsync() => transactionCode is not null && await db.ThanhToans.AsNoTracking()
+            .AnyAsync(item => item.MaGiaoDich == transactionCode && item.Id != paymentId, cancellationToken);
 
         var fromStatus = payment.TrangThai;
         var now = DateTime.Now;
         // UPDATE có điều kiện trạng thái cũ: 2 yêu cầu đổi cùng lúc thì chỉ 1 yêu cầu được ghi.
         var paymentQuery = db.ThanhToans.Where(item => item.Id == paymentId && item.TrangThai == fromStatus);
-        var rows = status == "success"
-            ? await paymentQuery.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(item => item.TrangThai, status)
-                    .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
-                    .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
-                    .SetProperty(item => item.ThoiGianThanhToan, item => item.ThoiGianThanhToan ?? now)
-                    .SetProperty(item => item.UpdatedAt, now),
-                cancellationToken)
-            : await paymentQuery.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(item => item.TrangThai, status)
-                    .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
-                    .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
-                    .SetProperty(item => item.UpdatedAt, now),
-                cancellationToken);
+        int rows;
+        try
+        {
+            rows = status == "success"
+                ? await paymentQuery.ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.TrangThai, status)
+                        .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
+                        .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
+                        .SetProperty(item => item.ThoiGianThanhToan, item => item.ThoiGianThanhToan ?? now)
+                        .SetProperty(item => item.UpdatedAt, now),
+                    cancellationToken)
+                : await paymentQuery.ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.TrangThai, status)
+                        .SetProperty(item => item.MaGiaoDich, item => transactionCode ?? item.MaGiaoDich)
+                        .SetProperty(item => item.DuLieuCallback, item => request.CallbackData ?? item.DuLieuCallback)
+                        .SetProperty(item => item.UpdatedAt, now),
+                    cancellationToken);
+        }
+        catch (DbException)
+        {
+            // Cùng một mã giao dịch được ghi cho 2 đơn song song: đơn sau vướng chỉ mục duy nhất (db/31).
+            if (await UsedElsewhereAsync())
+                return Failure("Mã giao dịch đã được dùng cho đơn khác.");
+            throw;
+        }
         var updated = await db.ThanhToans.AsNoTracking().FirstAsync(item => item.Id == paymentId, cancellationToken);
         if (rows == 0)
         {
