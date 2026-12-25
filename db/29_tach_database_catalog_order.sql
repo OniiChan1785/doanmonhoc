@@ -108,11 +108,13 @@ GO
 /* ---------- Database còn lại (WebMvc): xóa bảng đã chuyển ---------- */
 USE [$(NguonDb)];
 GO
-DECLARE @moved TABLE (name sysname PRIMARY KEY, target sysname NOT NULL);
+DECLARE @moved TABLE (name sysname PRIMARY KEY);
 INSERT @moved VALUES
-    (N'san_phams', N'$(CatalogDb)'), (N'bien_the_san_pham', N'$(CatalogDb)'), (N'hinh_anh_san_pham', N'$(CatalogDb)'),
-    (N'thong_so_san_pham', N'$(CatalogDb)'), (N'danh_mucs', N'$(CatalogDb)'), (N'thuong_hieu', N'$(CatalogDb)'),
-    (N'san_pham_2nd', N'$(CatalogDb)'), (N'don_hangs', N'$(OrderDb)'), (N'chi_tiet_don_hangs', N'$(OrderDb)');
+    -- sang $(CatalogDb)
+    (N'san_phams'), (N'bien_the_san_pham'), (N'hinh_anh_san_pham'), (N'thong_so_san_pham'),
+    (N'danh_mucs'), (N'thuong_hieu'), (N'san_pham_2nd'),
+    -- sang $(OrderDb)
+    (N'don_hangs'), (N'chi_tiet_don_hangs');
 DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'ALTER TABLE ' + QUOTENAME(OBJECT_NAME(fk.parent_object_id)) + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N';' + CHAR(10)
 FROM sys.foreign_keys fk

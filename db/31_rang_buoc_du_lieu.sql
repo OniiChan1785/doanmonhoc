@@ -5,6 +5,7 @@
 -- Chạy được trên TỪNG database của kiến trúc 6 database (bảng nào không có ở database đó thì bỏ qua) và trên
 -- 1 database chung của Azure. Chạy lại không thay đổi gì.
 -- KHÔNG xóa/sửa dữ liệu: gặp dữ liệu trùng, quá dài hoặc sai luật thì báo lỗi và hủy toàn bộ thay đổi.
+-- Có xóa 3 chỉ mục cũ đã được chỉ mục duy nhất mới thay thế (xóa chỉ mục không làm mất dòng dữ liệu nào).
 --
 -- Lưu ý: bảng có chỉ mục kèm điều kiện (WHERE) đòi QUOTED_IDENTIFIER ON khi ghi. EF Core luôn bật; sqlcmd mặc định TẮT,
 -- nên script sqlcmd nào ghi vào tai_khoans, ma_giam_gias, thanh_toans phải có SET QUOTED_IDENTIFIER ON.
@@ -42,6 +43,13 @@ INSERT INTO @chiMuc (bang, ten, duy_nhat, khoa, dieu_kien, cot_rut_gon, do_dai) 
     (N'thong_baos', N'IX_thong_baos_khach', 0, N'[tai_khoan_id], [created_at] DESC', NULL, NULL, NULL),
     (N'lich_su_diem', N'IX_lich_su_diem_khach', 0, N'[tai_khoan_id]', NULL, NULL, NULL);
 
+-- Chỉ mục cũ dư: cột của nó là cột đầu của chỉ mục duy nhất mới cùng bảng, nên chỉ mục mới phục vụ được cùng câu tìm.
+DECLARE @thayThe TABLE (stt int IDENTITY(1,1) PRIMARY KEY, bang sysname, ten_cu sysname, ten_moi sysname);
+INSERT INTO @thayThe (bang, ten_cu, ten_moi) VALUES
+    (N'yeu_cau_hoan_tra', N'IX_yeu_cau_hoan_tra_don_hang_id', N'UX_yeu_cau_hoan_tra_don'),
+    (N'danh_gia_san_pham', N'IX_danh_gia_san_pham_tai_khoan_id', N'UX_danh_gia_khach_san_pham'),
+    (N'wishlists', N'IX_wishlists_tai_khoan_id', N'UX_wishlists_khach_san_pham');
+
 DECLARE @kiemTra TABLE (stt int IDENTITY(1,1) PRIMARY KEY, bang sysname, ten sysname, luat nvarchar(200));
 INSERT INTO @kiemTra (bang, ten, luat) VALUES
     (N'san_phams', N'CK_san_phams_ton', N'[so_luong_ton] >= 0'),
@@ -55,7 +63,7 @@ INSERT INTO @kiemTra (bang, ten, luat) VALUES
 
 DECLARE @i int, @bang sysname, @ten sysname, @duyNhat bit, @khoa nvarchar(200), @dieuKien nvarchar(200),
         @cot sysname, @doDai int, @luat nvarchar(200), @doiTuong int, @sql nvarchar(max), @loi nvarchar(400), @dem int,
-        @null nvarchar(10), @collation sysname;
+        @null nvarchar(10), @collation sysname, @toiDa int, @tenCu sysname;
 
 BEGIN TRANSACTION;
 
@@ -89,7 +97,6 @@ BEGIN
     BEGIN
         SET @sql = N'SELECT @dem = COUNT(*) FROM dbo.' + QUOTENAME(@bang) + N' WHERE DATALENGTH(' + QUOTENAME(@cot) + N') > @toiDa';
         SET @dem = 0;
-        DECLARE @toiDa int = @doDai * 2;
         SET @toiDa = @doDai * 2;
         EXEC sys.sp_executesql @sql, N'@toiDa int, @dem int OUTPUT', @toiDa, @dem OUTPUT;
         IF @dem > 0
@@ -120,6 +127,23 @@ BEGIN
         + N' ON dbo.' + QUOTENAME(@bang) + N' (' + @khoa + N')' + ISNULL(N' WHERE ' + @dieuKien, N'');
     EXEC sys.sp_executesql @sql;
     PRINT N'  + ' + @bang + N': ' + @ten;
+END
+
+-- Xóa chỉ mục cũ dư, chỉ khi chỉ mục duy nhất thay thế đã có và đang bật.
+SET @i = 0;
+WHILE 1 = 1
+BEGIN
+    SELECT TOP 1 @i = stt, @bang = bang, @tenCu = ten_cu, @ten = ten_moi FROM @thayThe WHERE stt > @i ORDER BY stt;
+    IF @@ROWCOUNT = 0 BREAK;
+
+    SET @doiTuong = OBJECT_ID(N'dbo.' + QUOTENAME(@bang), N'U');
+    IF @doiTuong IS NULL
+       OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = @doiTuong AND name = @ten AND is_unique = 1 AND is_disabled = 0)
+       OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = @doiTuong AND name = @tenCu) CONTINUE;
+
+    SET @sql = N'DROP INDEX ' + QUOTENAME(@tenCu) + N' ON dbo.' + QUOTENAME(@bang);
+    EXEC sys.sp_executesql @sql;
+    PRINT N'  - ' + @bang + N': ' + @tenCu + N' (đã có ' + @ten + N')';
 END
 
 SET @i = 0;

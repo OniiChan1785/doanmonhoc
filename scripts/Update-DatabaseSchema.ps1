@@ -61,7 +61,8 @@ $splitScripts = @(
     @{ File = "30_bo_synonym_webmvc.sql"; Vars = { @() } }
 )
 
-# Script bổ sung sau khi tách, chạy trên TỪNG database (bảng không có ở database đó thì script tự bỏ qua; chạy lại an toàn).
+# Script bổ sung chạy sau cùng: trên database chung (kiến trúc 1 database) hoặc trên TỪNG database (sau khi tách).
+# Bảng không có ở database đó thì script tự bỏ qua; chạy lại an toàn.
 $perDatabaseScripts = @("31_rang_buoc_du_lieu.sql", "32_don_huy_cho_hoan_tat.sql")
 
 # Bảng mà database chung phải có khi CHƯA tách (bảng thật, không phải synonym).
@@ -116,6 +117,15 @@ function Invoke-SchemaUpdate([string]$database) {
     }
 }
 
+# Ràng buộc dữ liệu 31..32 trên một database. Gặp dữ liệu trùng/sai thì dừng, không tự sửa dữ liệu.
+function Invoke-PerDatabaseScripts([string]$name) {
+    foreach ($file in $perDatabaseScripts) {
+        Write-Host "Running $file on $name"
+        & $sqlcmd.Source -S $Server -d $name -E -C -b -f 65001 -i (Resolve-ScriptPath $file)
+        if ($LASTEXITCODE -ne 0) { throw "$file failed on $name. No change was kept for that script; fix the data and run again." }
+    }
+}
+
 # Tên database chỉ gồm chữ, số, gạch dưới (được ghép vào câu SQL).
 $allNames = @($Database, $SourceDatabase, $WebDatabase, $CartDatabase, $PaymentDatabase, $UserDatabase, $CatalogDatabase, $OrderDatabase)
 foreach ($name in $allNames) {
@@ -130,8 +140,9 @@ if (-not $SplitDatabases) {
             "Schema 03..24 only applies to the shared database before splitting. " +
             "For the 6-database architecture run: .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases")
     }
-    if ($CheckOnly) { Write-Host "$Database exists and is not split: schema 03..24 can be applied."; exit 0 }
+    if ($CheckOnly) { Write-Host "$Database exists and is not split: schema 03..24 and 31..32 can be applied."; exit 0 }
     Invoke-SchemaUpdate $Database
+    Invoke-PerDatabaseScripts $Database
     Write-Host "Database schema updates completed."
     exit 0
 }
@@ -163,7 +174,7 @@ if (-not $Force) {
     if (-not $webExists) { Write-Host "  - copy $SourceDatabase to $WebDatabase (BACKUP COPY_ONLY + RESTORE; $SourceDatabase is not changed)" }
     if (-not $webExists -or $webUnsplit) { Write-Host "  - apply schema 03..24 to $WebDatabase" }
     Write-Host "  - run db\25..30: create/fill the 5 service databases, REMOVE moved tables and old synonyms from $WebDatabase"
-    Write-Host "  - run db\31..32 on each of the 6 databases: add unique indexes, CHECK constraints and don_hangs.cho_hoan_tat_huy"
+    Write-Host "  - run db\31..32 on each of the 6 databases: add unique indexes (drop 3 old indexes they replace), CHECK constraints and don_hangs.cho_hoan_tat_huy"
     $answer = Read-Host "Continue? (y/N)"
     if ($answer -notin @("y", "Y")) { Write-Host "Cancelled, nothing changed."; exit 0 }
 }
@@ -204,14 +215,8 @@ foreach ($step in $splitScripts) {
     if ($LASTEXITCODE -ne 0) { throw "$($step.File) failed. Fix the error and run this script again (each step is safe to re-run)." }
 }
 
-# 3b. Ràng buộc dữ liệu 31..32 trên từng database. Gặp dữ liệu trùng/sai thì dừng, không tự sửa dữ liệu.
-foreach ($name in $targets) {
-    foreach ($file in $perDatabaseScripts) {
-        Write-Host "Running $file on $name"
-        & $sqlcmd.Source -S $Server -d $name -E -C -b -f 65001 -i (Resolve-ScriptPath $file)
-        if ($LASTEXITCODE -ne 0) { throw "$file failed on $name. No change was kept for that script; fix the data and run again." }
-    }
-}
+# 3b. Ràng buộc dữ liệu 31..32 trên từng database.
+foreach ($name in $targets) { Invoke-PerDatabaseScripts $name }
 
 # 4. Kiểm tra kết quả: mỗi bảng chính nằm ở đúng database của service sở hữu.
 $expected = @(

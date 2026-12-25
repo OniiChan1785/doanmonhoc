@@ -60,15 +60,20 @@ SET ma_gio = CASE WHEN tai_khoan_id IS NOT NULL AND rn = 1
                   ELSE N'cu-' + CAST(id AS nvarchar(20)) END
 WHERE ma_gio IS NULL;
 
--- Số thứ tự dòng trong giỏ (trang giỏ hàng dùng số này để sửa/xóa dòng) và tên/ảnh/thương hiệu chép từ catalog.
+-- Số thứ tự dòng trong giỏ (trang giỏ hàng dùng số này để sửa/xóa dòng).
 WITH numbered AS (
     SELECT so_thu_tu, ROW_NUMBER() OVER (PARTITION BY gio_hang_id ORDER BY id) AS rn
     FROM dbo.gio_hang_items
 )
 UPDATE numbered SET so_thu_tu = rn WHERE so_thu_tu IS NULL;
 
+-- Tên/ảnh/thương hiệu chép từ catalog cho dòng giỏ cũ. Chạy lại sau khi file 29 đã chuyển san_phams khỏi $(NguonDb)
+-- thì bỏ qua (tên đã chép từ lần đầu). Dùng SQL động để không bị lỗi tên bảng khi bảng nguồn không còn.
+IF OBJECT_ID(N'[$(NguonDb)].dbo.san_phams', N'U') IS NOT NULL
+   AND EXISTS (SELECT 1 FROM dbo.gio_hang_items WHERE ten IS NULL)
+    EXEC sys.sp_executesql N'
 UPDATE i
-SET ten = ISNULL(sp.ten, N'Sản phẩm #' + CAST(i.san_pham_id AS nvarchar(20))),
+SET ten = ISNULL(sp.ten, N''Sản phẩm #'' + CAST(i.san_pham_id AS nvarchar(20))),
     slug = sp.slug,
     thuong_hieu = th.ten,
     anh = (SELECT TOP 1 h.duong_dan FROM [$(NguonDb)].dbo.hinh_anh_san_pham h
@@ -76,7 +81,7 @@ SET ten = ISNULL(sp.ten, N'Sản phẩm #' + CAST(i.san_pham_id AS nvarchar(20))
 FROM dbo.gio_hang_items i
 LEFT JOIN [$(NguonDb)].dbo.san_phams sp ON sp.id = i.san_pham_id
 LEFT JOIN [$(NguonDb)].dbo.thuong_hieu th ON th.id = sp.thuong_hieu_id
-WHERE i.ten IS NULL;
+WHERE i.ten IS NULL;';
 GO
 
 ALTER TABLE dbo.gio_hangs ALTER COLUMN ma_gio nvarchar(80) NOT NULL;
