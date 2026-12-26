@@ -10,6 +10,10 @@ public interface IPaymentClient
 
     // Đơn đã hủy xong ở database đơn hàng: báo PaymentService (chờ -> thất bại, đã thu -> đã hoàn tiền).
     Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken);
+
+    // Đơn đã giao: ghi nhận đã thu tiền. Đơn đã hoàn tiền: chuyển bản ghi sang "refunded". Gọi lại không đổi gì thêm.
+    Task MarkCollectedAsync(long orderId, CancellationToken cancellationToken);
+    Task RefundForOrderAsync(long orderId, CancellationToken cancellationToken);
 }
 
 public sealed class PaymentCreateResult

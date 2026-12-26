@@ -52,6 +52,12 @@ public sealed class PaymentsController(IPaymentService paymentService) : Control
     public async Task<ActionResult<OrderPaymentResult>> RefundForOrder(long orderId, CancellationToken cancellationToken) =>
         Ok(await paymentService.RefundForOrderAsync(orderId, cancellationToken));
 
+    // Giữ mã giao dịch cho đơn này trước khi phía đơn hàng ghi "đã thanh toán".
+    [HttpPost("{paymentId:long}/transaction")]
+    public async Task<ActionResult<PaymentOperationResult>> ReserveTransaction(
+        long paymentId, [FromBody] ReserveTransactionRequest request, CancellationToken cancellationToken) =>
+        Ok(await paymentService.ReserveTransactionAsync(paymentId, request.TransactionCode, cancellationToken));
+
     [HttpPut("{paymentId:long}/status")]
     [ProducesResponseType<PaymentOperationResult>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PaymentOperationResult>> UpdateStatus(

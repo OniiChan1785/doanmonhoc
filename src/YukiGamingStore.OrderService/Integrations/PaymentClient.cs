@@ -21,9 +21,13 @@ public sealed class PaymentClient(HttpClient httpClient) : IPaymentClient
             ?? throw new HttpRequestException("PaymentService returned an empty response.");
     }
 
-    public async Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken)
+    public Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken) => PostAsync(orderId, "cancel", cancellationToken);
+    public Task MarkCollectedAsync(long orderId, CancellationToken cancellationToken) => PostAsync(orderId, "collected", cancellationToken);
+    public Task RefundForOrderAsync(long orderId, CancellationToken cancellationToken) => PostAsync(orderId, "refund", cancellationToken);
+
+    private async Task PostAsync(long orderId, string action, CancellationToken cancellationToken)
     {
-        using var response = await httpClient.PostAsJsonAsync($"api/payments/order/{orderId}/cancel", new { }, cancellationToken);
+        using var response = await httpClient.PostAsJsonAsync($"api/payments/order/{orderId}/{action}", new { }, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 }

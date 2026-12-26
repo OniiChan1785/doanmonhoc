@@ -1,10 +1,10 @@
 # Database per Service — bản thử: cả 5 service có database riêng, WebMvc chỉ dùng API
 
-Nhánh: `thu/database-per-service`. Chưa đưa lên Azure, chưa gộp vào `main`.
+Đã gộp vào `main`. Trên Azure, các service dùng chung 1 database vật lý để tiết kiệm chi phí (xem `db/README.md`).
 
 ## Trước và sau
 
-| | Trước (`main`) | Sau (nhánh này) |
+| | Trước | Sau |
 |---|---|---|
 | Bảng `ma_giam_gias` | Nằm trong database chung `YukiGamingStore` | Nằm trong database riêng **`YukiGamingStore_Cart`** của CartService |
 | OrderService | Đọc và ghi thẳng `ma_giam_gias` (kiểm tra mã, cộng lượt, trả lượt khi hủy) | Gọi API của CartService: `claim` / `release` |
@@ -326,18 +326,16 @@ Phần còn lại (trang phía khách, VietQR, nhánh dự phòng) chuyển sang
 
 ## Giới hạn (nên nói khi bảo vệ)
 
-- Nếu CartService tắt **đúng lúc** cần trả lượt (hủy đơn), lượt không được trả và chỉ được ghi log lỗi.
-  Hướng hoàn chỉnh: Outbox pattern hoặc hàng đợi (message broker) để tự thử lại.
-- Tương tự với PaymentService: nếu nó tắt **đúng lúc** sau khi đơn đã hủy / đã giao / đã duyệt hoàn tiền, bản ghi
-  giao dịch không được cập nhật, chỉ ghi log lỗi. Trạng thái trên đơn hàng (khách và admin nhìn thấy) vẫn đúng.
-- Đơn tạo lúc PaymentService tắt chưa có bản ghi giao dịch; bản ghi được tạo lại khi ghi nhận VietQR.
-  Đơn COD tạo lúc đó sẽ không có bản ghi (trang admin hiện "Chưa có bản ghi giao dịch").
+- Service khác tắt **đúng lúc** đơn vừa tạo / hủy / đã giao / đã hoàn tiền: đơn được bật cờ `cho_hoan_tat_huy` (`db/32`), tác vụ nền
+  `CancelCleanupService` của OrderService gọi lại mỗi phút tới khi trả xong kho, lượt mã và bản ghi giao dịch.
+  Đơn tạo lúc PaymentService tắt cũng được tạo bù bản ghi giao dịch theo cách này. Đơn tạo từ trước khi có cơ chế này thì không
+  được bù (trang admin hiện "Chưa có bản ghi giao dịch").
+- Đặt hàng đứt giữa chừng (đã giữ kho/lượt mã nhưng chưa có đơn): dòng sổ `don_hang_dang_tao` (`db/33`) còn lại, quá 2 phút thì
+  tác vụ nền trả kho và lượt mã. Hệ thống lớn hơn nên dùng Outbox pattern hoặc hàng đợi (message broker).
 - Không còn nhánh dự phòng đọc/ghi thẳng database: OrderService tắt thì khách không đặt hàng, không xem/hủy đơn được
   (báo 503 hoặc thông báo thử lại); CatalogService tắt thì trang sản phẩm, sitemap báo 503.
 - Đánh giá lưu ở WebMvc, điểm tổng ở CatalogService: nếu CatalogService tắt **đúng lúc** sau khi lưu đánh giá,
   điểm tổng chưa được cộng và chỉ ghi log lỗi (hướng hoàn chỉnh: Outbox/hàng đợi).
-- Nếu CatalogService tắt **đúng lúc** sau khi đơn đã hủy, kho chưa được trả và chỉ ghi log lỗi (giống trả lượt mã).
-  Sổ giữ/trả kho cho phép gọi lại an toàn; tự thử lại cần Outbox/hàng đợi.
 - CatalogService tắt thì không đặt hàng qua OrderService được (không kiểm tra được giá, không giữ được kho).
 - Trang admin phụ thuộc service chủ dữ liệu: OrderService tắt thì tổng quan, đơn hàng, hoàn trả báo 503;
   CatalogService tắt thì sản phẩm, danh mục, hàng 2nd, nhập kho báo 503 (trước đây đọc thẳng database nên vẫn mở).
@@ -367,6 +365,9 @@ sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu UserDb=YukiGamingSto
 sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu CartDb=YukiGamingStore_Cart -f 65001 -i db\28_tach_database_gio_hang.sql
 sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu CatalogDb=YukiGamingStore_Catalog OrderDb=YukiGamingStore_Order -f 65001 -i db\29_tach_database_catalog_order.sql
 sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu -f 65001 -i db\30_bo_synonym_webmvc.sql
+# Ràng buộc dữ liệu: chạy 31 rồi 32 trên TỪNG database trong 6 database (bảng không có ở đó thì script tự bỏ qua), ví dụ:
+sqlcmd -S localhost -d YukiGamingStore_Order -E -C -b -I -f 65001 -i db\31_rang_buoc_du_lieu.sql
+sqlcmd -S localhost -d YukiGamingStore_Order -E -C -b -I -f 65001 -i db\32_don_huy_cho_hoan_tat.sql
 # 2. Mở Visual Studio trên nhánh này, chạy "Yuki Full Microservices".
 #    appsettings của nhánh đã trỏ CartService -> YukiGamingStore_Cart, PaymentService -> YukiGamingStore_Payment,
 #    UserService -> YukiGamingStore_User, CatalogService -> YukiGamingStore_Catalog, OrderService -> YukiGamingStore_Order,

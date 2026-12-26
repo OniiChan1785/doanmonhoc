@@ -17,7 +17,7 @@ YukiGamingStore.ApiGateway (YARP)
         `-- UserService
 ```
 
-Các project đang dùng chung SQL Server `YukiGamingStore` trong giai đoạn chuyển đổi, nhưng mỗi service có `DbContext` riêng và chỉ ánh xạ dữ liệu thuộc nghiệp vụ của nó.
+Mỗi service có database riêng (Database per Service): `YukiGamingStore_Catalog`, `_Cart`, `_Order`, `_Payment`, `_User`, còn WebMvc dùng `YukiGamingStore_Thu`. Các service không đọc database của nhau mà gọi API. Chi tiết: `docs/DATABASE_PER_SERVICE.md`; ý nghĩa từng file SQL: `db/README.md`.
 
 ## Công nghệ
 
@@ -84,11 +84,8 @@ dotnet dev-certs https --trust
 
 # 3. Khôi phục db/YukiGamingStore.bak bằng SSMS (xem docs/HUONG-DAN-CHAY.md, mục 3)
 
-# 4. Bổ sung bảng/cột mới mà file backup chưa có (bắt buộc, chạy lại nhiều lần vẫn an toàn)
-powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1
-
-# 4b. Nhánh Database per Service (6 database): sao chép YukiGamingStore rồi tách ra 6 database
-#     (YukiGamingStore không bị đổi; xem docs/DATABASE_PER_SERVICE.md)
+# 4. Dựng 6 database (bắt buộc, chạy lại nhiều lần vẫn an toàn): sao chép YukiGamingStore, bổ sung bảng/cột,
+#    tách ra 6 database rồi thêm ràng buộc (YukiGamingStore không bị đổi; xem docs/DATABASE_PER_SERVICE.md)
 powershell -ExecutionPolicy Bypass -File .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases
 
 # 5. Mở YukiGamingStore.sln, chọn profile "Yuki Full Microservices", nhấn Ctrl+F5
@@ -98,8 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Test-Microservices.ps1
 
 Nếu máy đã cài PowerShell 7 thì có thể dùng `pwsh -File ...` thay cho
 `powershell -ExecutionPolicy Bypass -File ...`; cả hai script chạy được trên cả hai bản.
-Bỏ qua bước 4 sẽ gặp lỗi kiểu `Invalid column name 'hien_trang_chu'` hoặc
-`Invalid column name 'khoa_dang_nhap_den'`.
+Bỏ qua bước 4 thì các service báo lỗi không mở được database `YukiGamingStore_...`.
 
 Các `appsettings.json` được commit chỉ chứa cấu hình localhost an toàn để chạy
 development. Cấu hình riêng từng máy đặt trong `appsettings.Development.local.json`
@@ -159,14 +155,14 @@ tắt thử một instance để kiểm tra chịu lỗi, rồi tự tắt các 
 dotnet test YukiGamingStore.sln
 ```
 
-Bộ test xUnit (306 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
+Bộ test xUnit (360 test) chạy trên SQLite trong bộ nhớ, không cần SQL Server và không đụng database `YukiGamingStore`.
 Test bao gồm giỏ hàng, giá theo màu, tồn kho (kể cả hai đơn tranh món cuối), tồn theo màu, VietQR/webhook, VNPAY (chữ ký, ReturnUrl, IPN),
 bảo mật, xuất Excel và hóa đơn PDF.
 
 ## Phạm vi service
 
 - `CatalogService`: sản phẩm mới, sản phẩm 2ND, danh mục, thương hiệu, chi tiết sản phẩm, giá và tồn theo màu.
-- `CartService`: thao tác giỏ hàng, tính tổng và kiểm tra coupon; chặn vượt tồn của từng màu. Session vẫn nằm tại WebMvc ở giai đoạn hiện tại.
+- `CartService`: thao tác giỏ hàng, tính tổng và kiểm tra coupon; chặn vượt tồn của từng màu. Giỏ hàng lưu trong database của CartService.
 - `OrderService`: tạo đơn, chi tiết, lịch sử, hủy đơn và cập nhật tồn kho. Sản phẩm có từ 2 màu thì trừ và hoàn tồn riêng từng màu.
 - `PaymentService`: khởi tạo và cập nhật trạng thái thanh toán. Đơn chọn **Chuyển khoản tự động VietQR** được chuyển tới
   trang `/thanh-toan/qr/{mã đơn}`; trang tự hỏi trạng thái mỗi 2 giây và tự chuyển sang trang hoàn thành khi đơn đã trả.

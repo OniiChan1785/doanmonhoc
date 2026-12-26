@@ -19,6 +19,7 @@
      sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu CatalogDb=YukiGamingStore_Catalog OrderDb=YukiGamingStore_Order -f 65001 -i db\29_tach_database_catalog_order.sql
    File sao lưu tạm: <thư mục Backup mặc định của SQL Server>\$(NguonDb)_tach_29.bak (xóa tay nếu không cần).
    ===================================================================== */
+:on error exit
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 USE master;
@@ -46,6 +47,43 @@ BEGIN
     BEGIN
         SET @mdf = @dir + N'$(OrderDb).mdf'; SET @ldf = @dir + N'$(OrderDb)_log.ldf';
         RESTORE DATABASE [$(OrderDb)] FROM DISK = @bak WITH MOVE @dataName TO @mdf, MOVE @logName TO @ldf;
+    END
+END
+GO
+
+/* ---------- Kiểm tra trước khi xóa bất cứ bảng nào ----------
+   $(CatalogDb)/$(OrderDb) có sẵn từ trước (không phải vừa khôi phục ở trên) thì có thể là bản cũ hoặc database khác.
+   Bảng nào còn ở $(NguonDb) thì mọi dòng của nó phải nằm nguyên vẹn ở database mới, không thì dừng, chưa xóa gì.
+   Đã tách xong rồi chạy lại: $(NguonDb) không còn các bảng này nên bỏ qua. */
+USE [$(NguonDb)];
+GO
+DECLARE @chuyen TABLE (stt int IDENTITY(1,1) PRIMARY KEY, bang sysname, sang sysname);
+INSERT INTO @chuyen (bang, sang) VALUES
+    (N'san_phams', N'$(CatalogDb)'), (N'bien_the_san_pham', N'$(CatalogDb)'), (N'hinh_anh_san_pham', N'$(CatalogDb)'),
+    (N'thong_so_san_pham', N'$(CatalogDb)'), (N'danh_mucs', N'$(CatalogDb)'), (N'thuong_hieu', N'$(CatalogDb)'),
+    (N'san_pham_2nd', N'$(CatalogDb)'), (N'don_hangs', N'$(OrderDb)'), (N'chi_tiet_don_hangs', N'$(OrderDb)');
+DECLARE @i int = 0, @bang sysname, @sang sysname, @cot nvarchar(max), @sql nvarchar(max), @khac int, @loi nvarchar(1000);
+WHILE 1 = 1
+BEGIN
+    SELECT TOP 1 @i = stt, @bang = bang, @sang = sang FROM @chuyen WHERE stt > @i ORDER BY stt;
+    IF @@ROWCOUNT = 0 BREAK;
+    IF OBJECT_ID(N'dbo.' + QUOTENAME(@bang), N'U') IS NULL CONTINUE;
+
+    SET @khac = 1;
+    IF OBJECT_ID(QUOTENAME(@sang) + N'.dbo.' + QUOTENAME(@bang), N'U') IS NOT NULL
+    BEGIN
+        SET @cot = N'';
+        SELECT @cot += CASE WHEN @cot = N'' THEN N'' ELSE N', ' END + QUOTENAME(name)
+        FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.' + QUOTENAME(@bang)) ORDER BY column_id;
+        SET @sql = N'SELECT @khac = COUNT(*) FROM (SELECT ' + @cot + N' FROM dbo.' + QUOTENAME(@bang)
+            + N' EXCEPT SELECT ' + @cot + N' FROM ' + QUOTENAME(@sang) + N'.dbo.' + QUOTENAME(@bang) + N') t';
+        EXEC sys.sp_executesql @sql, N'@khac int OUTPUT', @khac OUTPUT;
+    END
+    IF ISNULL(@khac, 1) <> 0
+    BEGIN
+        SET @loi = N'Bảng ' + @bang + N' ở $(NguonDb) có dòng chưa có (hoặc khác) ở ' + @sang
+            + N'. Chưa xóa gì. Nếu ' + @sang + N' là database cũ còn sót thì sao lưu rồi đổi tên nó, sau đó chạy lại.';
+        THROW 50029, @loi, 1;
     END
 END
 GO
@@ -92,7 +130,7 @@ GO
 USE [$(OrderDb)];
 GO
 DECLARE @keep TABLE (name sysname PRIMARY KEY);
-INSERT @keep VALUES (N'don_hangs'), (N'chi_tiet_don_hangs');
+INSERT @keep VALUES (N'don_hangs'), (N'chi_tiet_don_hangs'), (N'don_hang_dang_tao'); -- don_hang_dang_tao: db/33
 DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'ALTER TABLE ' + QUOTENAME(OBJECT_NAME(fk.parent_object_id)) + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N';' + CHAR(10)
 FROM sys.foreign_keys fk

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace YukiGamingStore.CatalogService.Models;
@@ -7,6 +8,7 @@ public class BienTheSanPham
 {
     public long Id { get; set; }
     public long SanPhamId { get; set; }
+    [MaxLength(100)] // khớp db/31: nằm trong chỉ mục duy nhất (san_pham_id, ten_bien_the)
     public string TenBienThe { get; set; } = "";
     public string? MaHex { get; set; }
     public long? HinhAnhId { get; set; }

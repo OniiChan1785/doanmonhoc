@@ -29,7 +29,8 @@ public sealed class DonHang
     public string? GhiChu { get; set; }
     public string? DonViVanChuyen { get; set; }
     public string? MaVanDon { get; set; }
-    // Đơn đã hủy nhưng chưa trả xong kho/lượt mã/thanh toán ở service khác (db/32). CancelCleanupService sẽ gọi lại.
+    // Còn việc chưa làm xong ở service khác (db/32): đơn mới chưa có bản ghi thanh toán, đơn hủy/hoàn tiền chưa trả kho,
+    // đơn giao xong chưa ghi thu tiền... CancelCleanupService sẽ gọi lại cho tới khi xong.
     public bool ChoHoanTatHuy { get; set; }
     public DateTime? DeletedAt { get; set; }
     public DateTime? CreatedAt { get; set; }

@@ -42,5 +42,5 @@ public static class OrderStock
             .Where(s => !(AwaitingOnlinePayment(order) && IsShippingStatus(s)))
             .ToList();
 
-    // Hoàn kho khi đơn rời trạng thái giữ hàng: gọi API CatalogService sau khi commit (StockApiClientExtensions.ReleaseQuietlyAsync).
+    // Hoàn kho khi đơn rời trạng thái giữ hàng: OrderService làm (AdminOrderApiClient.FinishQuietlyAsync, OrderService.FinishAsync).
 }

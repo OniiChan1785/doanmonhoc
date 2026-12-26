@@ -28,16 +28,14 @@ public class AdminController : Controller
     private readonly ICouponApiClient _coupons;
     private readonly IPaymentApiClient _payments;
     private readonly IUserApiClient _users;
-    private readonly IStockApiClient _stock;
     private readonly AdminCatalogApiClient _catalog;
     private readonly AdminOrderApiClient _orders;
-    public AdminController(YukiDbContext db, IWebHostEnvironment env, IEmailSender emailSender, ILogger<AdminController> logger, ICouponApiClient coupons, IPaymentApiClient payments, IUserApiClient users, IStockApiClient stock,
+    public AdminController(YukiDbContext db, IWebHostEnvironment env, IEmailSender emailSender, ILogger<AdminController> logger, ICouponApiClient coupons, IPaymentApiClient payments, IUserApiClient users,
         AdminCatalogApiClient catalog, AdminOrderApiClient orders)
     {
         _coupons = coupons;
         _payments = payments;
         _users = users;
-        _stock = stock;
         _catalog = catalog;
         _orders = orders;
         _db = db;
@@ -358,6 +356,7 @@ public class AdminController : Controller
         if (named.Any(v => v.SoLuongTon < 0 || v.SoLuongTon > MaxStock))
             return $"Tồn kho của mỗi màu phải từ 0 đến {MaxStock:N0}.";
         var duplicate = named.GroupBy(v => v.TenBienThe!.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (named.Any(v => v.TenBienThe!.Trim().Length > 100)) return "Tên màu tối đa 100 ký tự.";
         if (duplicate != null)
             return $"Màu \"{duplicate.Key}\" bị trùng tên: mỗi màu cần một tên riêng để giữ tồn kho riêng.";
         var activeStock = named.Where(v => v.IsActive).Sum(v => (long)v.SoLuongTon);
@@ -993,11 +992,7 @@ public class AdminController : Controller
             }
             order = changed.Order;
 
-            // Bước 2 (sau khi đơn đã đổi xong): thông báo ở database WebMvc, rồi báo các service chủ dữ liệu khác.
-            // Đơn rời trạng thái giữ hàng (hủy, hoặc đã giao -> hoàn tiền) thì trả kho ở CatalogService. Không có chiều
-            // ngược lại vì OrderStock.CanChange không cho mở lại đơn đã hủy/đã hoàn tiền.
-            var releaseStock = OrderStock.HoldsStock(oldCode) && !OrderStock.HoldsStock(trangThai);
-            var refundPayment = trangThai == "da_hoan_tien" && changed.PaymentRefunded;
+            // Bước 2 (sau khi đơn đã đổi xong): thông báo ở database WebMvc, rồi OrderService báo kho, mã giảm giá, thanh toán.
             var oldStatus = ViewHelpers.StatusText(oldCode);
             _db.ThongBaos.Add(new ThongBao
             {
@@ -1023,16 +1018,8 @@ public class AdminController : Controller
             });
             await _db.SaveChangesAsync();
 
-            if (releaseStock)
-                await _stock.ReleaseQuietlyAsync(order.MaDonHang, order.ChiTiets.StockLines(), requireReserved: false, _logger);
-            if (trangThai == "da_huy" && order.MaGiamGiaId.HasValue)
-                await _coupons.ReleaseQuietlyAsync(order.MaDonHang, _logger);
-            if (trangThai == "da_huy")
-                await _payments.QuietlyAsync(p => p.CancelForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
-            else if (trangThai == "da_giao")
-                await _payments.QuietlyAsync(p => p.MarkCollectedAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
-            else if (refundPayment)
-                await _payments.QuietlyAsync(p => p.RefundForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
+            if (trangThai is "da_huy" or "da_giao" or "da_hoan_tien")
+                await _orders.FinishQuietlyAsync(order.Id, _logger);
             HttpContext.RequestServices.GetService<OrderMailer>()?.Queue(order.MaDonHang, OrderMailKind.StatusChanged, trangThai);
         }
         return Back();
@@ -1134,9 +1121,6 @@ public class AdminController : Controller
             return Redirect("/admin/hoan-tra");
         }
         var order = refund.Order;
-        var refundPayment = refund.PaymentRefunded;
-        // Đơn còn giữ hàng (chưa hủy) thì trả kho qua API CatalogService sau khi commit.
-        var releaseStock = OrderStock.HoldsStock(refund.PreviousStatus);
         if (order != null)
         {
             _db.ThongBaos.Add(new ThongBao
@@ -1150,11 +1134,9 @@ public class AdminController : Controller
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
-        if (releaseStock && order != null)
-            await _stock.ReleaseQuietlyAsync(order.MaDonHang, order.ChiTiets.StockLines(), requireReserved: false, _logger);
-        // Bản ghi giao dịch nằm ở database riêng của PaymentService: chuyển "refunded" qua API sau khi commit.
-        if (refundPayment && order != null)
-            await _payments.QuietlyAsync(p => p.RefundForOrderAsync(order.Id, CancellationToken.None), _logger, order.MaDonHang);
+        // Trả kho và chuyển bản ghi giao dịch sang "refunded": OrderService báo các service đó sau khi commit.
+        if (order != null)
+            await _orders.FinishQuietlyAsync(order.Id, _logger);
         TempData["AdminMsg"] = "Đã duyệt yêu cầu và hoàn lại hàng vào kho.";
         return Redirect("/admin/hoan-tra");
     }
@@ -1187,9 +1169,18 @@ public class AdminController : Controller
             return Redirect("/admin/hoan-tra");
         }
 
-        yc.TrangThai = "tu_choi";
-        yc.GhiChuAdmin = ghiChu.Trim();
-        yc.XuLyLuc = DateTime.Now;
+        // Đổi trạng thái có điều kiện như lúc duyệt: Duyệt và Từ chối bấm cùng lúc thì chỉ 1 bên thành công.
+        var reason = ghiChu.Trim();
+        var now = DateTime.Now;
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var claimed = await _db.YeuCauHoanTras.Where(x => x.Id == id && x.TrangThai == "cho_duyet")
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.TrangThai, "tu_choi")
+                .SetProperty(x => x.GhiChuAdmin, reason).SetProperty(x => x.XuLyLuc, now));
+        if (claimed == 0)
+        {
+            TempData["AdminError"] = "Yêu cầu này đã được xử lý trước đó.";
+            return Redirect("/admin/hoan-tra");
+        }
 
         if (donHang != null)
         {
@@ -1197,12 +1188,13 @@ public class AdminController : Controller
             {
                 TaiKhoanId = donHang.TaiKhoanId, DoiTuong = "customer", Loai = "hoan_tra",
                 TieuDe = "Yêu cầu hoàn tiền/hoàn hàng bị từ chối",
-                NoiDung = $"Đơn {donHang.MaDonHang}: {yc.GhiChuAdmin}",
+                NoiDung = $"Đơn {donHang.MaDonHang}: {reason}",
                 Link = $"/don-hang/{donHang.MaDonHang}", DaDoc = false, CreatedAt = DateTime.Now,
             });
         }
 
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         TempData["AdminMsg"] = "Đã từ chối yêu cầu.";
         return Redirect("/admin/hoan-tra");
     }

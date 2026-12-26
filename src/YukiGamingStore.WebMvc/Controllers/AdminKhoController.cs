@@ -278,7 +278,8 @@ public class AdminKhoController : Controller
         var now = DateTime.Now;
         var receipt = new PhieuNhap
         {
-            MaPhieu = "PN" + now.ToString("yyMMddHHmmssfff"),
+            // 4 ký tự ngẫu nhiên: 2 phiếu gửi cùng mili-giây không trùng mã (trùng mã thì sổ kho coi là một phiếu).
+            MaPhieu = $"PN{now:yyMMddHHmmssfff}{Random.Shared.Next(0x10000):X4}",
             NhaPhanPhoiId = nhaPhanPhoiId,
             TaiKhoanId = long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : null,
             GhiChu = ghiChu,
@@ -301,18 +302,22 @@ public class AdminKhoController : Controller
         receipt.TongTien = receipt.ChiTiets.Sum(c => c.ThanhTien);
 
         // Tồn kho thuộc database của CatalogService: cộng kho qua API TRƯỚC, rồi mới lưu phiếu (database của WebMvc).
-        // Lưu phiếu lỗi thì trừ lại (bù trừ). CatalogService ghi sổ theo mã phiếu nên gọi lại không cộng hai lần.
+        // Hết thời gian chờ hoặc lưu phiếu lỗi thì trừ lại (bù trừ, chỉ trừ nếu đã cộng). Đã bắt đầu thì làm cho xong,
+        // không dừng theo trình duyệt (CancellationToken.None). CatalogService ghi sổ theo mã phiếu nên gọi lại không cộng hai lần.
         var stockLines = lines.Select(l => new StockApiLine(l.SanPhamId, l.MauSac, l.SoLuong)).ToList();
         StockApiResult received;
         try
         {
-            received = await _stock.ReceiveAsync(receipt.MaPhieu, stockLines, cancellationToken);
+            received = await _stock.ReceiveAsync(receipt.MaPhieu, stockLines, CancellationToken.None);
         }
-        catch (Exception exception) when (StockApiClientExtensions.IsUnavailable(exception) && !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (StockApiClientExtensions.IsUnavailable(exception))
         {
             _logger.LogWarning(exception, "CatalogService unavailable while receiving stock for {ReceiptCode}.", receipt.MaPhieu);
-            return await ReceiptForm(nhaPhanPhoiId, ghiChu, lines,
-                "Dịch vụ sản phẩm đang tạm thời không phản hồi nên chưa nhập được kho. Phiếu chưa được lưu, vui lòng thử lại sau ít phút.", cancellationToken);
+            // Có thể kho đã cộng xong rồi mới mất kết nối: trừ lại để không có hàng nhập mà thiếu phiếu.
+            var message = await UndoReceiveAsync(receipt.MaPhieu, stockLines)
+                ? "Dịch vụ sản phẩm đang tạm thời không phản hồi nên chưa nhập được kho. Phiếu chưa được lưu, vui lòng thử lại sau ít phút."
+                : $"Dịch vụ sản phẩm không phản hồi, phiếu {receipt.MaPhieu} chưa được lưu và chưa rõ kho đã cộng hay chưa. Hãy kiểm tra tồn kho các sản phẩm này trước khi nhập lại.";
+            return await ReceiptForm(nhaPhanPhoiId, ghiChu, lines, message, cancellationToken);
         }
         if (!received.Success)
             return await ReceiptForm(nhaPhanPhoiId, ghiChu, lines, received.Message ?? "Chưa nhập được kho.", cancellationToken);
@@ -320,26 +325,33 @@ public class AdminKhoController : Controller
         try
         {
             _db.PhieuNhaps.Add(receipt);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {
             _logger.LogError(exception, "Saving receipt {ReceiptCode} failed after stock was received; undoing the stock.", receipt.MaPhieu);
-            try
-            {
-                var undone = await _stock.UnreceiveAsync(receipt.MaPhieu, stockLines, CancellationToken.None);
-                if (!undone.Success)
-                    _logger.LogError("Could not undo stock of receipt {ReceiptCode}: {Message}", receipt.MaPhieu, undone.Message);
-            }
-            catch (Exception undoException) when (StockApiClientExtensions.IsUnavailable(undoException))
-            {
-                _logger.LogError(undoException, "Could not undo stock of receipt {ReceiptCode}; fix it manually.", receipt.MaPhieu);
-            }
+            await UndoReceiveAsync(receipt.MaPhieu, stockLines);
             throw;
         }
 
         TempData["AdminMsg"] = $"Đã nhập kho phiếu {receipt.MaPhieu}: {receipt.TongSoLuong} sản phẩm, {ViewHelpers.Vnd(receipt.TongTien)}.";
         return Redirect($"/admin/nhap-hang/{receipt.Id}");
+    }
+
+    private async Task<bool> UndoReceiveAsync(string receiptCode, IReadOnlyList<StockApiLine> lines)
+    {
+        try
+        {
+            var undone = await _stock.UnreceiveAsync(receiptCode, lines, CancellationToken.None, requireReceived: true);
+            if (!undone.Success)
+                _logger.LogError("Could not undo stock of receipt {ReceiptCode}: {Message}", receiptCode, undone.Message);
+            return undone.Success;
+        }
+        catch (Exception exception) when (StockApiClientExtensions.IsUnavailable(exception))
+        {
+            _logger.LogError(exception, "Could not undo stock of receipt {ReceiptCode}; fix it manually.", receiptCode);
+            return false;
+        }
     }
 
     [HttpGet("nhap-hang/{id:long}")]

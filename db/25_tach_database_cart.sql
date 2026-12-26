@@ -12,6 +12,7 @@
    Chạy (ví dụ trên database THỬ, không phải database thật):
      sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu CartDb=YukiGamingStore_Cart -f 65001 -i db\25_tach_database_cart.sql
    ===================================================================== */
+:on error exit
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
@@ -24,14 +25,17 @@ GO
 
 IF OBJECT_ID(N'dbo.ma_giam_gias') IS NULL
 BEGIN
+    BEGIN TRANSACTION;
     -- SELECT INTO giữ nguyên kiểu cột và thuộc tính IDENTITY của cột id.
     SELECT * INTO dbo.ma_giam_gias FROM [$(NguonDb)].dbo.ma_giam_gias;
     ALTER TABLE dbo.ma_giam_gias ADD CONSTRAINT PK_ma_giam_gias PRIMARY KEY CLUSTERED (id);
+    COMMIT TRANSACTION;
 END
 GO
 
 IF OBJECT_ID(N'dbo.luot_dung_ma_giam_gias') IS NULL
 BEGIN
+    BEGIN TRANSACTION; -- tạo bảng và ghi lượt cũ cùng lúc: đứt giữa chừng thì chạy lại vẫn ghi đủ
     CREATE TABLE dbo.luot_dung_ma_giam_gias (
         id             BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_luot_dung_ma_giam_gias PRIMARY KEY,
         ma_giam_gia_id BIGINT        NOT NULL CONSTRAINT FK_luot_dung_ma_giam_gia REFERENCES dbo.ma_giam_gias(id),
@@ -48,19 +52,26 @@ BEGIN
     FROM [$(NguonDb)].dbo.don_hangs d
     WHERE d.ma_giam_gia_id IS NOT NULL
       AND EXISTS (SELECT 1 FROM dbo.ma_giam_gias m WHERE m.id = d.ma_giam_gia_id);
+    COMMIT TRANSACTION;
 END
 GO
 
 USE [$(NguonDb)];
 GO
 
-DECLARE @fk SYSNAME = (SELECT TOP 1 name FROM sys.foreign_keys
-                       WHERE parent_object_id = OBJECT_ID(N'dbo.don_hangs')
-                         AND referenced_object_id = OBJECT_ID(N'dbo.ma_giam_gias'));
-IF @fk IS NOT NULL
-    EXEC(N'ALTER TABLE dbo.don_hangs DROP CONSTRAINT [' + @fk + N']');
-IF OBJECT_ID(N'dbo.ma_giam_gias') IS NOT NULL
+IF OBJECT_ID(N'dbo.ma_giam_gias', N'U') IS NOT NULL
+BEGIN
+    -- Chỉ xóa bảng gốc khi MỌI dòng của nó đã nằm nguyên vẹn ở database mới.
+    IF EXISTS (SELECT * FROM dbo.ma_giam_gias EXCEPT SELECT * FROM [$(CartDb)].dbo.ma_giam_gias)
+        THROW 50025, N'Bảng ma_giam_gias ở $(NguonDb) có dòng chưa có (hoặc khác) ở $(CartDb). Chưa xóa gì ở $(NguonDb). Nếu $(CartDb) là database cũ còn sót thì sao lưu rồi đổi tên nó, sau đó chạy lại.', 1;
+
+    DECLARE @fk SYSNAME = (SELECT TOP 1 name FROM sys.foreign_keys
+                           WHERE parent_object_id = OBJECT_ID(N'dbo.don_hangs')
+                             AND referenced_object_id = OBJECT_ID(N'dbo.ma_giam_gias'));
+    IF @fk IS NOT NULL
+        EXEC(N'ALTER TABLE dbo.don_hangs DROP CONSTRAINT [' + @fk + N']');
     DROP TABLE dbo.ma_giam_gias;
+END
 GO
 
 PRINT N'Đã tách mã giảm giá sang database $(CartDb).';

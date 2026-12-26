@@ -60,6 +60,12 @@ public sealed class AdminCatalogService(CatalogDbContext db)
             return AdminSaveResult.Fail("Vui lòng chọn danh mục.");
         if (input.ThuongHieuId is { } brandId && !await db.ThuongHieus.AnyAsync(item => item.Id == brandId, cancellationToken))
             return AdminSaveResult.Fail("Thương hiệu không hợp lệ.");
+        var colorNames = request.Variants.Where(variant => !string.IsNullOrWhiteSpace(variant.TenBienThe))
+            .Select(variant => variant.TenBienThe!.Trim()).ToList();
+        if (colorNames.Any(name => name.Length > 100))
+            return AdminSaveResult.Fail("Tên màu tối đa 100 ký tự.");
+        if (colorNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != colorNames.Count)
+            return AdminSaveResult.Fail("Mỗi màu của sản phẩm cần một tên riêng.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         SanPham? item;
@@ -133,7 +139,23 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         await UpsertMainImageAsync(item.Id, request.MainImagePath, cancellationToken);
         await AddImagesAsync(item.Id, request.NewImages, cancellationToken);
         await SetMainImageAsync(item.Id, request.MainImageId, cancellationToken);
-        await SaveVariantsAsync(item, request.Variants, cancellationToken);
+        try
+        {
+            await SaveVariantsAsync(item, request.Variants, cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Hai admin cùng thêm một màu cho sản phẩm này: chỉ mục duy nhất (db/31) chỉ nhận một bên.
+            var productId = item.Id;
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            var saved = await db.BienTheSanPhams.AsNoTracking().Where(variant => variant.SanPhamId == productId)
+                .ToListAsync(cancellationToken);
+            var submittedIds = request.Variants.Select(variant => variant.Id).ToHashSet();
+            if (saved.Any(variant => !submittedIds.Contains(variant.Id) && colorNames.Contains(variant.TenBienThe, StringComparer.OrdinalIgnoreCase)))
+                return AdminSaveResult.Fail("Màu của sản phẩm vừa được người khác thay đổi. Vui lòng tải lại trang rồi lưu lại.");
+            throw;
+        }
 
         await transaction.CommitAsync(cancellationToken);
         return new AdminSaveResult(true, null, item.Id, removed);
@@ -150,7 +172,7 @@ public sealed class AdminCatalogService(CatalogDbContext db)
     }
 
     public async Task<bool> ToggleProductAsync(long id, CancellationToken cancellationToken) =>
-        await db.SanPhams.Where(item => item.Id == id)
+        await db.SanPhams.Where(item => item.Id == id && item.DeletedAt == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(item => item.IsActive, item => !item.IsActive)
                 .SetProperty(item => item.NgayCapNhat, DateTime.Now), cancellationToken) > 0;
@@ -203,7 +225,18 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         var submittedIds = submitted.Where(item => item.Id.HasValue).Select(item => item.Id!.Value).ToHashSet();
         foreach (var variant in existing.Where(item => !submittedIds.Contains(item.Id)).ToList())
             db.BienTheSanPhams.Remove(variant);
+        // Đổi tên màu này thành tên màu kia đang mang (vd. đổi chỗ Đen và Trắng): đặt tên tạm và xóa màu bỏ trước,
+        // không thì vướng chỉ mục duy nhất theo tên giữa chừng. Tất cả vẫn trong 1 transaction.
+        foreach (var variant in existing.Where(item => submittedIds.Contains(item.Id)))
+        {
+            var newName = submitted.First(input => input.Id == variant.Id).TenBienThe!.Trim();
+            if (existing.Any(other => other.Id != variant.Id && ColorStockRules.SameColor(other.TenBienThe, newName)))
+                variant.TenBienThe = $"~{variant.Id}";
+        }
+        await db.SaveChangesAsync(cancellationToken);
 
+        // Chỉ nhận ảnh đang thuộc đúng sản phẩm này (ảnh vừa xóa trong form này thì bỏ liên kết).
+        var imageIds = await db.HinhAnhSanPhams.Where(image => image.SanPhamId == product.Id).Select(image => image.Id).ToListAsync(cancellationToken);
         foreach (var input in submitted)
         {
             var item = input.Id.HasValue ? existing.FirstOrDefault(variant => variant.Id == input.Id.Value) : null;
@@ -214,7 +247,7 @@ public sealed class AdminCatalogService(CatalogDbContext db)
             }
             item.TenBienThe = input.TenBienThe!.Trim();
             item.MaHex = string.IsNullOrWhiteSpace(input.MaHex) ? "#1a1a1a" : input.MaHex;
-            item.HinhAnhId = input.HinhAnhId;
+            item.HinhAnhId = input.HinhAnhId is { } imageId && imageIds.Contains(imageId) ? imageId : null;
             item.GiaChenhLech = input.GiaChenhLech;
             item.SoLuongTon = Math.Max(input.SoLuongTon, 0);
             item.IsActive = input.IsActive;
@@ -335,7 +368,19 @@ public sealed class AdminCatalogService(CatalogDbContext db)
         item.AnhPhu = input.AnhPhu;
         item.IsActive = input.IsActive;
         item.NgayCapNhat = now;
-        await db.SaveChangesAsync(cancellationToken);
+        var slug = item.Slug;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Sản phẩm khác vừa lưu cùng slug sau bước UniqueSlugAsync: chỉ mục duy nhất chặn lại.
+            db.ChangeTracker.Clear();
+            if (await db.SanPham2nds.AnyAsync(product => product.Slug == slug && product.Id != (id ?? 0), cancellationToken))
+                return AdminSaveResult.Fail($"Đường dẫn \"{slug}\" vừa được sản phẩm khác dùng, vui lòng bấm Lưu lại.");
+            throw;
+        }
         return new AdminSaveResult(true, null, item.Id, new List<string>());
     }
 

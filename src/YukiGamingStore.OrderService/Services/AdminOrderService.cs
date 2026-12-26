@@ -77,21 +77,22 @@ public sealed class AdminOrderService(OrderDbContext db)
     // Đơn đã giao trong năm (trang Doanh thu và file Excel).
     public Task<List<DonHang>> DeliveredInYearAsync(int year, CancellationToken cancellationToken) =>
         db.DonHangs.AsNoTracking()
-            .Where(order => order.TrangThaiDonHang == "da_giao" && order.CreatedAt != null && order.CreatedAt.Value.Year == year)
+            .Where(order => order.DeletedAt == null && order.TrangThaiDonHang == "da_giao" && order.CreatedAt != null && order.CreatedAt.Value.Year == year)
             .ToListAsync(cancellationToken);
 
     // Đổi trạng thái có điều kiện. Kèm phần thanh toán thuộc database đơn hàng:
     //   đã giao -> đã thu tiền; hủy đơn đã thanh toán online -> đã hoàn tiền; hoàn tiền đơn đã thanh toán -> đã hoàn tiền.
-    // Kho, lượt mã, bản ghi giao dịch, thông báo, email: WebMvc báo các service khác sau khi bước này thành công.
+    // Kho, lượt mã, bản ghi giao dịch: WebMvc gọi tiếp {id}/finish (OrderService.FinishPendingAsync). Thông báo, email: WebMvc.
     public async Task<AdminStatusResult> ChangeStatusAsync(long id, string expected, string status, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = DateTime.Now;
+        var ended = status is "da_huy" or "da_giao" or "da_hoan_tien";
         var claimed = await db.DonHangs.Where(order => order.Id == id && order.TrangThaiDonHang == expected && order.DeletedAt == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(order => order.TrangThaiDonHang, status)
-                // WebMvc trả kho/mã/thanh toán ngay sau bước này; lời gọi nào hỏng thì CancelCleanupService gọi lại.
-                .SetProperty(order => order.ChoHoanTatHuy, status == "da_huy")
+                // Đang có cờ (đơn mới chưa ghi được thanh toán) thì giữ nguyên cờ, không tắt nhầm.
+                .SetProperty(order => order.ChoHoanTatHuy, order => order.ChoHoanTatHuy || ended)
                 .SetProperty(order => order.UpdatedAt, now), cancellationToken);
         if (claimed == 0)
             return new AdminStatusResult(false, "Đơn vừa được cập nhật ở nơi khác, vui lòng tải lại trang.", null, false);
@@ -120,6 +121,9 @@ public sealed class AdminOrderService(OrderDbContext db)
         var paymentRefunded = order.TrangThaiThanhToan == "da_thanh_toan";
         if (paymentRefunded) order.TrangThaiThanhToan = "da_hoan_tien";
         order.TrangThaiDonHang = "da_hoan_tien";
+        // Trả kho và ghi hoàn tiền làm sau bước này (WebMvc gọi {id}/finish). WebMvc mất kết nối giữa chừng thì còn cờ này
+        // để CancelCleanupService làm nốt. Duyệt lại thì giữ nguyên cờ.
+        if (previous is not ("da_huy" or "da_hoan_tien")) order.ChoHoanTatHuy = true;
         order.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

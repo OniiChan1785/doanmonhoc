@@ -3,7 +3,7 @@ using YukiGamingStore.Models;
 namespace YukiGamingStore.Integrations.Coupons;
 
 // Mã giảm giá thuộc database riêng của CartService (Database per Service). WebMvc không còn đọc/ghi
-// bảng ma_giam_gias; mọi thao tác với mã (kiểm tra, giữ/trả lượt, admin quản lý) đi qua ApiGateway -> CartService.
+// bảng ma_giam_gias; mọi thao tác với mã (kiểm tra, admin quản lý; giữ/trả lượt do OrderService gọi) đi qua ApiGateway -> CartService.
 public interface ICouponApiClient
 {
     Task<List<MaGiamGia>> ListAsync(CancellationToken cancellationToken = default);
@@ -12,8 +12,6 @@ public interface ICouponApiClient
     Task<CouponSaveApiResult> UpdateAsync(long id, CouponSaveApiRequest request, CancellationToken cancellationToken = default);
     Task<CouponSaveApiResult> ToggleAsync(long id, CancellationToken cancellationToken = default);
     Task<CouponCheckApiResult> CheckAsync(string code, decimal subtotal, CancellationToken cancellationToken = default);
-    Task<CouponClaimApiResult> ClaimAsync(string code, decimal subtotal, string orderCode, CancellationToken cancellationToken = default);
-    Task<bool> ReleaseAsync(string orderCode, CancellationToken cancellationToken = default);
 }
 
 public sealed class CouponSaveApiRequest
@@ -41,12 +39,4 @@ public sealed class CouponCheckApiResult
     public decimal Discount { get; init; }
     public long? CouponId { get; init; }
     public string? Code { get; init; }
-}
-
-public sealed class CouponClaimApiResult
-{
-    public bool Success { get; init; }
-    public string? Message { get; init; }
-    public decimal Discount { get; init; }
-    public long? CouponId { get; init; }
 }

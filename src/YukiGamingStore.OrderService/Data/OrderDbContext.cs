@@ -8,6 +8,7 @@ public sealed class OrderDbContext(DbContextOptions<OrderDbContext> options) : D
 {
     public DbSet<DonHang> DonHangs => Set<DonHang>();
     public DbSet<ChiTietDonHang> ChiTietDonHangs => Set<ChiTietDonHang>();
+    public DbSet<DonHangDangTao> DonHangDangTaos => Set<DonHangDangTao>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

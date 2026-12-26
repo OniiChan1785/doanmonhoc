@@ -7,7 +7,7 @@ namespace YukiGamingStore.OrderService.Controllers;
 // API quản trị đơn hàng cho trang admin của WebMvc (bắt buộc khóa nội bộ như mọi /api/*; phân quyền làm ở WebMvc).
 [ApiController]
 [Route("api/orders/admin")]
-public sealed class AdminOrdersController(AdminOrderService admin) : ControllerBase
+public sealed class AdminOrdersController(AdminOrderService admin, IOrderService orders) : ControllerBase
 {
     [HttpGet("")]
     public async Task<ActionResult<List<DonHang>>> List(string? status, string? q, long? userId, int? take, CancellationToken cancellationToken) =>
@@ -40,6 +40,12 @@ public sealed class AdminOrdersController(AdminOrderService admin) : ControllerB
     [HttpPost("{id:long}/refund-approved")]
     public async Task<ActionResult<AdminRefundResult>> ApproveRefund(long id, CancellationToken cancellationToken) =>
         Ok(await admin.ApproveRefundAsync(id, cancellationToken));
+
+    // WebMvc gọi sau khi đã lưu xong phần của mình (thông báo, yêu cầu hoàn trả): báo kho, mã giảm giá, thanh toán ngay
+    // thay vì chờ tác vụ nền. Trả về true khi mọi service đã xác nhận.
+    [HttpPost("{id:long}/finish")]
+    public async Task<ActionResult<bool>> Finish(long id, CancellationToken cancellationToken) =>
+        Ok(await orders.FinishPendingAsync(id, cancellationToken));
 
     [HttpPost("{id:long}/shipping")]
     public async Task<ActionResult<AdminShippingResult>> Shipping(long id, [FromBody] AdminShippingRequest request, CancellationToken cancellationToken) =>

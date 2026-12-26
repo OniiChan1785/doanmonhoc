@@ -62,7 +62,7 @@ public sealed class UserService(
             return Failure(emailError, "email");
         if (AccountRules.ValidatePassword(request.Password) is { } passwordError)
             return Failure(passwordError, "password");
-        if (await db.TaiKhoans.AnyAsync(item => item.Email == email, cancellationToken))
+        if (await db.TaiKhoans.AnyAsync(item => item.Email == email && item.DeletedAt == null, cancellationToken))
             return Failure("Email này đã được đăng ký.", "email");
 
         var user = new TaiKhoan
@@ -198,7 +198,8 @@ public sealed class UserService(
         var token = new PasswordResetToken
         {
             TaiKhoanId = user.Id,
-            Token = otp,
+            // Chỉ lưu bản băm (BCrypt, có muối) như mật khẩu: ai đọc được database cũng không lấy được mã 6 số còn hạn.
+            Token = BCrypt.Net.BCrypt.HashPassword(otp),
             ExpiresAt = now.AddMinutes(10),
             CreatedAt = now
         };
@@ -239,6 +240,10 @@ public sealed class UserService(
     // Email không có tài khoản và tài khoản chưa yêu cầu mã nhận cùng một câu, không lộ email nào đã đăng ký.
     private const string OtpExpiredMessage = "Mã OTP đã hết hạn hoặc chưa được yêu cầu. Hãy bấm gửi lại mã.";
 
+    // Mã lưu dạng chữ thường từ bản code cũ (chỉ sống 10 phút) coi như sai: khách bấm gửi lại mã.
+    private static bool OtpMatches(string otp, string stored) =>
+        stored.StartsWith("$2", StringComparison.Ordinal) && BCrypt.Net.BCrypt.Verify(otp, stored);
+
     private const int MaxOtpAttempts = 5;
     private const int OtpResendSeconds = 60;
 
@@ -269,7 +274,7 @@ public sealed class UserService(
             return Failure(OtpExpiredMessage, "otp");
 
         var tokenId = active.Id;
-        if (active.Token != request.Otp.Trim())
+        if (!OtpMatches(request.Otp.Trim(), active.Token))
         {
             // Đếm lần sai bằng 1 câu UPDATE có điều kiện (như trừ kho): nhiều request đoán mã gửi cùng lúc
             // không thể cùng đọc "còn lượt" rồi ghi đè nhau để thử quá 5 lần. Lần thứ 5 hủy luôn mã.
@@ -354,7 +359,7 @@ public sealed class UserService(
     public Task<bool> EmailExistsAsync(string? email, long? exceptUserId, CancellationToken cancellationToken)
     {
         var normalized = email?.Trim() ?? "";
-        return db.TaiKhoans.AnyAsync(item => item.Email == normalized && (exceptUserId == null || item.Id != exceptUserId), cancellationToken);
+        return db.TaiKhoans.AnyAsync(item => item.Email == normalized && item.DeletedAt == null && (exceptUserId == null || item.Id != exceptUserId), cancellationToken);
     }
 
     // ---------- Đăng nhập Google/Facebook ----------

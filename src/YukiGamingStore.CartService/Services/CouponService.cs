@@ -166,9 +166,10 @@ public sealed class CouponService(CartDbContext db) : ICouponService
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = DateTime.Now;
-        // Cộng lượt bằng 1 câu UPDATE có điều kiện: 2 đơn tranh lượt cuối thì chỉ 1 đơn được cộng.
+        // Cộng lượt bằng 1 câu UPDATE có điều kiện: 2 đơn tranh lượt cuối thì chỉ 1 đơn được cộng,
+        // và mã vừa bị admin tắt/xóa sau bước đọc ở trên thì không dùng được nữa.
         var claimed = await db.MaGiamGias
-            .Where(item => item.Id == coupon!.Id
+            .Where(item => item.Id == coupon!.Id && item.TrangThai && item.DeletedAt == null
                 && (item.SoLanSuDungToiDa == null || item.SoLanDaDung < item.SoLanSuDungToiDa))
             .ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.SoLanDaDung, item => item.SoLanDaDung + 1)
@@ -177,20 +178,32 @@ public sealed class CouponService(CartDbContext db) : ICouponService
         if (claimed == 0)
         {
             await transaction.RollbackAsync(cancellationToken);
-            return new CouponClaimResult(false, "Mã đã hết lượt sử dụng.", 0, coupon!.Id);
+            var stillOn = await db.MaGiamGias.AsNoTracking()
+                .AnyAsync(item => item.Id == coupon!.Id && item.TrangThai && item.DeletedAt == null, cancellationToken);
+            return new CouponClaimResult(false, stillOn ? "Mã đã hết lượt sử dụng." : "Mã giảm giá không hợp lệ.", 0, coupon!.Id);
         }
 
         if (existing is not null)
         {
             // Đơn từng giữ lượt rồi trả (đặt thất bại), nay đặt lại cùng mã đơn: dùng lại dòng cũ.
-            await db.LuotDungMaGiamGias
-                .Where(item => item.Id == existing.Id)
+            // Điều kiện "đang ở trạng thái đã trả": 2 yêu cầu cùng mã đơn chạy song song thì chỉ 1 yêu cầu được tính lượt.
+            var reused = await db.LuotDungMaGiamGias
+                .Where(item => item.Id == existing.Id && item.ReleasedAt != null)
                 .ExecuteUpdateAsync(setters => setters
                         .SetProperty(item => item.MaGiamGiaId, coupon!.Id)
                         .SetProperty(item => item.SoTienGiam, discount)
                         .SetProperty(item => item.CreatedAt, now)
                         .SetProperty(item => item.ReleasedAt, (DateTime?)null),
                     cancellationToken);
+            if (reused == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken); // bỏ phần cộng lượt của yêu cầu này
+                var winner = await db.LuotDungMaGiamGias.AsNoTracking()
+                    .FirstOrDefaultAsync(item => item.MaDonHang == orderCode, cancellationToken);
+                return winner is { ReleasedAt: null } && winner.MaGiamGiaId == coupon!.Id
+                    ? new CouponClaimResult(true, null, winner.SoTienGiam, winner.MaGiamGiaId)
+                    : new CouponClaimResult(false, "Đơn này đang được xử lý, vui lòng thử lại.", 0, coupon!.Id);
+            }
         }
         else
         {

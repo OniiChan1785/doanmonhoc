@@ -140,7 +140,8 @@ public sealed record ReserveStockRequest(string OrderCode, List<StockLineDto> It
 public sealed record ReleaseStockRequest(string OrderCode, List<StockLineDto> Items, bool RequireReserved = false);
 
 // Nhập kho theo phiếu nhập (WebMvc, trang admin Nhập hàng): cộng tồn khi tạo phiếu, trừ lại khi hủy phiếu.
-public sealed record ReceiptStockRequest(string ReceiptCode, List<StockLineDto> Items);
+// RequireReceived (chỉ dùng khi hủy nhập): bước bù trừ, chỉ trừ lại nếu phiếu này đã thật sự được cộng kho.
+public sealed record ReceiptStockRequest(string ReceiptCode, List<StockLineDto> Items, bool RequireReceived = false);
 
 public sealed record StockResult(bool Success, string? Message);
 

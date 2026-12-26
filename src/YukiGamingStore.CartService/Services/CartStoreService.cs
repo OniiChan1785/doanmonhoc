@@ -2,17 +2,20 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using YukiGamingStore.CartService.Data;
 using YukiGamingStore.CartService.DTOs;
+using YukiGamingStore.CartService.Integrations;
 using YukiGamingStore.CartService.Models;
 
 namespace YukiGamingStore.CartService.Services;
 
 // Giỏ hàng lưu ở database riêng của CartService (bảng gio_hangs, gio_hang_items).
 // Luật giỏ (tồn kho, giá theo màu, mã giảm giá) dùng lại nguyên CartService.cs: mỗi thao tác
-//   1) khóa dòng giỏ (UPDLOCK) để 2 request cùng lúc của một khách không ghi đè nhau,
-//   2) đọc giỏ đang lưu -> chạy luật -> 3) lưu kết quả trong cùng transaction.
-public sealed partial class CartStoreService(CartDbContext db, ICartService carts) : ICartStoreService
+//   1) hỏi CatalogService giá/tồn của các sản phẩm cần dùng TRƯỚC khi mở transaction, để không giữ khóa trong lúc chờ mạng,
+//   2) khóa dòng giỏ (UPDLOCK) để 2 request cùng lúc của một khách không ghi đè nhau,
+//   3) đọc lại giỏ đang lưu -> chạy luật -> lưu kết quả trong cùng transaction.
+public sealed partial class CartStoreService(CartDbContext db, ICartService carts, ICatalogClient catalog) : ICartStoreService
 {
     private const int MaxLines = 100;
+    private const int MaxAttempts = 3;
 
     [GeneratedRegex("^(u-[1-9][0-9]{0,18}|g-[0-9a-f]{32})$")]
     private static partial Regex KeyPattern();
@@ -27,7 +30,7 @@ public sealed partial class CartStoreService(CartDbContext db, ICartService cart
     }
 
     public Task<CartOperationResult> AddItemAsync(string cartKey, StoredAddItemRequest request, CancellationToken cancellationToken) =>
-        RunAsync(cartKey, snapshot => carts.AddItemAsync(new AddCartItemRequest
+        RunWithProductsAsync(cartKey, _ => [request.ProductId], (rules, snapshot) => rules.AddItemAsync(new AddCartItemRequest
         {
             Items = snapshot.Items,
             CouponCode = snapshot.CouponCode,
@@ -38,13 +41,14 @@ public sealed partial class CartStoreService(CartDbContext db, ICartService cart
         }, cancellationToken), cancellationToken);
 
     public Task<CartOperationResult> UpdateItemAsync(string cartKey, int itemId, int quantity, CancellationToken cancellationToken) =>
-        RunAsync(cartKey, snapshot => carts.UpdateItemAsync(itemId, new UpdateCartItemRequest
-        {
-            Items = snapshot.Items,
-            CouponCode = snapshot.CouponCode,
-            CouponDiscount = snapshot.CouponDiscount,
-            Quantity = quantity
-        }, cancellationToken), cancellationToken);
+        RunWithProductsAsync(cartKey, snapshot => snapshot.Items.Where(item => item.Id == itemId).Select(item => item.ProductId),
+            (rules, snapshot) => rules.UpdateItemAsync(itemId, new UpdateCartItemRequest
+            {
+                Items = snapshot.Items,
+                CouponCode = snapshot.CouponCode,
+                CouponDiscount = snapshot.CouponDiscount,
+                Quantity = quantity
+            }, cancellationToken), cancellationToken);
 
     public Task<CartOperationResult> RemoveItemAsync(string cartKey, int itemId, CancellationToken cancellationToken) =>
         RunAsync(cartKey, snapshot => Task.FromResult(carts.RemoveItem(itemId, snapshot)), cancellationToken);
@@ -60,7 +64,8 @@ public sealed partial class CartStoreService(CartDbContext db, ICartService cart
 
     // Lấy lại giá/tồn kho từ Catalog, bỏ sản phẩm ngừng bán, tính lại mã giảm giá (trang giỏ hàng, trang thanh toán).
     public Task<CartOperationResult> RefreshAsync(string cartKey, CancellationToken cancellationToken) =>
-        RunAsync(cartKey, snapshot => carts.RefreshAsync(snapshot, cancellationToken), cancellationToken);
+        RunWithProductsAsync(cartKey, snapshot => snapshot.Items.Select(item => item.ProductId),
+            (rules, snapshot) => rules.RefreshAsync(snapshot, cancellationToken), cancellationToken);
 
     // Đẩy bản WebMvc giữ trong session lên: dùng khi CartService vừa tắt và khách đã sửa giỏ ở bản dự phòng.
     // merge = false: bản session vốn lấy từ đây rồi sửa tiếp -> ghi đè.
@@ -97,14 +102,64 @@ public sealed partial class CartStoreService(CartDbContext db, ICartService cart
         return merged;
     }
 
+    // Thao tác không cần CatalogService.
     private async Task<CartOperationResult> RunAsync(
         string cartKey,
+        Func<CartSnapshotRequest, Task<CartOperationResult>> operation,
+        CancellationToken cancellationToken) =>
+        (await TryRunAsync(cartKey, _ => true, operation, cancellationToken))!;
+
+    // Thao tác cần giá/tồn từ CatalogService: lấy hết sản phẩm cần dùng trước, trong transaction chỉ dùng bản đã lấy.
+    // Giỏ bị request khác thêm sản phẩm lạ đúng lúc đó thì nhả khóa, lấy thêm rồi làm lại.
+    private async Task<CartOperationResult> RunWithProductsAsync(
+        string cartKey,
+        Func<CartSnapshotRequest, IEnumerable<long>> productIds,
+        Func<ICartService, CartSnapshotRequest, Task<CartOperationResult>> operation,
+        CancellationToken cancellationToken)
+    {
+        var products = new FetchedProducts();
+        var rules = new CartService(products, db);
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            var seen = ToSnapshot(await db.GioHangs.AsNoTracking().Include(item => item.Items)
+                .FirstOrDefaultAsync(item => item.MaGio == cartKey, cancellationToken));
+            foreach (var id in productIds(seen).Distinct().Where(id => !products.Items.ContainsKey(id)).ToList())
+                products.Items[id] = await catalog.GetCartProductAsync(id, cancellationToken);
+
+            var result = await TryRunAsync(cartKey,
+                snapshot => productIds(snapshot).All(products.Items.ContainsKey),
+                snapshot => operation(rules, snapshot), cancellationToken);
+            if (result is not null)
+                return result;
+        }
+        return new CartOperationResult(false, "Giỏ hàng vừa được thay đổi ở nơi khác. Vui lòng thử lại.", null);
+    }
+
+    // Sản phẩm đã lấy sẵn từ CatalogService (null = không còn bán), đưa cho CartService.cs dùng thay cho lời gọi mạng.
+    private sealed class FetchedProducts : ICatalogClient
+    {
+        public Dictionary<long, CatalogProductDto?> Items { get; } = [];
+        public Task<CatalogProductDto?> GetCartProductAsync(long productId, CancellationToken cancellationToken) =>
+            Task.FromResult(Items[productId]);
+    }
+
+    // null = giỏ đã đổi so với lúc chuẩn bị (ready trả về false), chưa ghi gì.
+    private async Task<CartOperationResult?> TryRunAsync(
+        string cartKey,
+        Func<CartSnapshotRequest, bool> ready,
         Func<CartSnapshotRequest, Task<CartOperationResult>> operation,
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var cart = await LoadForUpdateAsync(cartKey, cancellationToken);
-        var result = await operation(ToSnapshot(cart));
+        var snapshot = ToSnapshot(cart);
+        if (!ready(snapshot))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            return null;
+        }
+        var result = await operation(snapshot);
         if (result.Success && result.Data is not null)
         {
             await SaveAsync(cartKey, cart, result.Data, cancellationToken);

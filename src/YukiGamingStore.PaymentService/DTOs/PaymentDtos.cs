@@ -14,6 +14,8 @@ public sealed class UpdatePaymentStatusRequest
     public string? CallbackData { get; init; }
 }
 
+public sealed record ReserveTransactionRequest(string? TransactionCode);
+
 public sealed record PaymentDto(
     long Id,
     long OrderId,

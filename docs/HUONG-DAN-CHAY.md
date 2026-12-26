@@ -125,7 +125,10 @@ Script làm theo thứ tự:
    không còn nằm ở database này.
 3. Chạy `db\25_tach_database_cart.sql` .. `db\30_bo_synonym_webmvc.sql`: tạo 5 database của service, chép bảng,
    xóa bảng đã chuyển khỏi `YukiGamingStore_Thu` (30 xóa synonym do bản cũ của 29 tạo). Mỗi bước kiểm tra bảng/database đã có nên chạy lại vẫn an toàn.
-4. Kiểm tra mỗi bảng chính nằm đúng database của service sở hữu.
+   Trước khi xóa, script so từng dòng với bản đã chép; còn dòng thiếu hoặc khác thì dừng, không xóa gì.
+4. Chạy `db\31_rang_buoc_du_lieu.sql`, `db\32_don_huy_cho_hoan_tat.sql` và `db\33_don_hang_dang_tao.sql` trên từng database: chặn dữ liệu
+   trùng/sai, thêm cờ và bảng sổ tạm để hệ thống tự làm nốt việc còn dở của đơn.
+5. Kiểm tra mỗi bảng chính nằm đúng database của service sở hữu.
 
 Lưu ý tránh lệch schema:
 - Đừng chạy `Update-DatabaseSchema.ps1` (không có `-SplitDatabases`) vào `YukiGamingStore_Thu` đã tách: script dừng và báo lỗi.
@@ -192,4 +195,4 @@ công khai (Azure) và khai báo URL IPN trong trang quản trị merchant của
 - ✅ CatalogService, CartService, OrderService, PaymentService và UserService đã có API riêng.
 - ✅ ApiGateway dùng YARP chuyển tiếp các route `/api/catalog`, `/api/cart`, `/api/orders`, `/api/payments` và `/api/users`.
 - ✅ Mỗi service có database riêng; service tạm ngừng thì trang liên quan báo lỗi gọn (503 hoặc thông báo thử lại), giỏ hàng vẫn được giữ.
-- ✅ 306 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.
+- ✅ 360 test tự động (`dotnet test YukiGamingStore.sln`) đều đạt.

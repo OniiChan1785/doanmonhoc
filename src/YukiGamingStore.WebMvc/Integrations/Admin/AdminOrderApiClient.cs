@@ -44,6 +44,21 @@ public sealed class AdminOrderApiClient(HttpClient httpClient)
     public Task<AdminShippingApiResult> UpdateShippingAsync(long id, string carrier, string? trackingCode, CancellationToken cancellationToken = default) =>
         SendAsync<AdminShippingApiResult>($"{Base}/{id}/shipping", new { carrier, trackingCode }, cancellationToken);
 
+    // Nhờ OrderService báo kho, mã giảm giá, thanh toán ngay sau khi đổi trạng thái. Không phản hồi thì chỉ ghi log:
+    // đơn còn cờ cho_hoan_tat_huy nên tác vụ nền của OrderService tự làm nốt.
+    public async Task FinishQuietlyAsync(long id, ILogger logger)
+    {
+        try
+        {
+            using var response = await httpClient.PostAsJsonAsync($"{Base}/{id}/finish", new { });
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning(exception, "OrderService did not finish order {OrderId} right away; its background job will.", id);
+        }
+    }
+
     private static string Format(DateTime value) => Uri.EscapeDataString(value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
 
     private async Task<T> GetAsync<T>(string uri, CancellationToken cancellationToken) =>

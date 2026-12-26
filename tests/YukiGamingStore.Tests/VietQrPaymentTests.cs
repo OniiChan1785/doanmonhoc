@@ -143,9 +143,17 @@ public class VietQrPaymentTests
             var updated = Replace(current, status, transactionCode ?? current.TransactionCode);
             return Task.FromResult(new PaymentApiResult { Success = true, Payment = updated });
         }
-        public Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task MarkCollectedAsync(long orderId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task RefundForOrderAsync(long orderId, CancellationToken cancellationToken) => Task.CompletedTask;
+        // Chạy ngay trước khi giữ mã: giả lập đơn khác giữ đúng mã đó cùng lúc.
+        public Action? BeforeReserve { get; set; }
+        public Task<PaymentApiResult> ReserveTransactionAsync(long paymentId, string transactionCode, CancellationToken cancellationToken)
+        {
+            ThrowIfDown();
+            BeforeReserve?.Invoke();
+            if (Payments.Any(p => p.TransactionCode == transactionCode && p.Id != paymentId))
+                return Task.FromResult(new PaymentApiResult { Success = false, Message = "Mã giao dịch đã được dùng cho đơn khác." });
+            var current = Payments.Single(p => p.Id == paymentId);
+            return Task.FromResult(new PaymentApiResult { Success = true, Payment = Replace(current, current.Status, transactionCode) });
+        }
 
         public PaymentApiModel Add(long orderId, string gateway, decimal amount, string status)
         {
@@ -266,6 +274,25 @@ public class VietQrPaymentTests
         await Confirm(database, payments);
 
         Assert.Equal(QrPaymentOutcome.DuplicateTransaction, (await Confirm(database, payments, code: "SKT999")).Outcome);
+    }
+
+    // Hai thông báo cùng mã giao dịch cho 2 đơn đến cùng lúc: đơn không giữ được mã thì không được ghi "đã thanh toán".
+    [Fact]
+    public async Task HaiDonCungMaGiaoDichCungLuc_ChiMotDonDuocThanhToan()
+    {
+        using var database = TestDatabase.InMemory();
+        var payments = new FakePaymentApi();
+        var first = SeedOrder(database, payments);
+        SeedOrder(database, payments, code: "SKT999");
+        payments.BeforeReserve = () =>
+        {
+            payments.BeforeReserve = null;
+            Assert.Equal(QrPaymentOutcome.Paid, Confirm(database, payments).GetAwaiter().GetResult().Outcome);
+        };
+
+        Assert.Equal(QrPaymentOutcome.DuplicateTransaction, (await Confirm(database, payments, code: "SKT999")).Outcome);
+        using var db = database.CreateContext();
+        Assert.Equal(first, db.DonHangs.Single(x => x.TrangThaiThanhToan == "da_thanh_toan").Id);
     }
 
     [Fact]

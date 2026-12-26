@@ -18,14 +18,8 @@ public interface IPaymentApiClient
     Task<PaymentApiResult> UpdateStatusAsync(
         long paymentId, string status, string? transactionCode, string? callbackData, CancellationToken cancellationToken);
 
-    // Đơn đã hủy: chờ -> thất bại, đã thu -> đã hoàn tiền.
-    Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken);
-
-    // Đơn COD đã giao: ghi nhận đã thu tiền.
-    Task MarkCollectedAsync(long orderId, CancellationToken cancellationToken);
-
-    // Đơn được duyệt hoàn tiền.
-    Task RefundForOrderAsync(long orderId, CancellationToken cancellationToken);
+    // Giữ mã giao dịch cho bản ghi này (Success = false: mã đã thuộc về đơn khác).
+    Task<PaymentApiResult> ReserveTransactionAsync(long paymentId, string transactionCode, CancellationToken cancellationToken);
 }
 
 public sealed class PaymentApiClient(HttpClient httpClient) : IPaymentApiClient
@@ -56,14 +50,13 @@ public sealed class PaymentApiClient(HttpClient httpClient) : IPaymentApiClient
             ?? throw new HttpRequestException("PaymentService returned an empty response.");
     }
 
-    public Task CancelForOrderAsync(long orderId, CancellationToken cancellationToken) =>
-        PostAsync($"api/payments/order/{orderId}/cancel", cancellationToken);
-
-    public Task MarkCollectedAsync(long orderId, CancellationToken cancellationToken) =>
-        PostAsync($"api/payments/order/{orderId}/collected", cancellationToken);
-
-    public Task RefundForOrderAsync(long orderId, CancellationToken cancellationToken) =>
-        PostAsync($"api/payments/order/{orderId}/refund", cancellationToken);
+    public async Task<PaymentApiResult> ReserveTransactionAsync(long paymentId, string transactionCode, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"api/payments/{paymentId}/transaction", new { transactionCode }, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<PaymentApiResult>(cancellationToken)
+            ?? throw new HttpRequestException("PaymentService returned an empty response.");
+    }
 
     private async Task<PaymentApiModel?> GetOrNullAsync(string uri, CancellationToken cancellationToken)
     {
@@ -73,12 +66,6 @@ public sealed class PaymentApiClient(HttpClient httpClient) : IPaymentApiClient
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<PaymentApiModel>(cancellationToken);
     }
-
-    private async Task PostAsync(string uri, CancellationToken cancellationToken)
-    {
-        using var response = await httpClient.PostAsJsonAsync(uri, new { }, cancellationToken);
-        response.EnsureSuccessStatusCode();
-    }
 }
 
 public static class PaymentApiClientExtensions
@@ -86,21 +73,6 @@ public static class PaymentApiClientExtensions
     public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken = default) =>
         exception is HttpRequestException or JsonException
         || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
-
-    // Cập nhật bản ghi thanh toán sau khi phía đơn hàng đã commit (hủy, giao, hoàn tiền) mà không làm hỏng thao tác đó:
-    // PaymentService không phản hồi thì ghi log lỗi để xử lý tay. Muốn tự thử lại cần hàng đợi/outbox — ngoài phạm vi bản thử.
-    public static async Task QuietlyAsync(
-        this IPaymentApiClient payments, Func<IPaymentApiClient, Task> action, ILogger logger, string orderCode)
-    {
-        try
-        {
-            await action(payments);
-        }
-        catch (Exception exception) when (IsUnavailable(exception))
-        {
-            logger.LogError(exception, "Could not update the payment record of order {OrderCode} at PaymentService; fix it manually.", orderCode);
-        }
-    }
 }
 
 public sealed class PaymentApiModel

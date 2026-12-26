@@ -115,12 +115,14 @@ public sealed class StockService(CatalogDbContext db, ILogger<StockService> logg
 
         foreach (var line in request.Items.OrderBy(line => line.ProductId))
         {
+            var place = await FindPlaceAsync(line, cancellationToken);
+            var added = place.InTotal ? line.Quantity : 0;
             await db.SanPhams.Where(item => item.Id == line.ProductId)
                 .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + line.Quantity)
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + added)
                         .SetProperty(item => item.LuotBan, item => item.LuotBan > line.Quantity ? item.LuotBan - line.Quantity : 0),
                     cancellationToken);
-            await ReleaseColorAsync(line, cancellationToken);
+            await AddColorAsync(place.VariantId, line.Quantity, cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -135,24 +137,28 @@ public sealed class StockService(CatalogDbContext db, ILogger<StockService> logg
             return new StockResult(false, "Yêu cầu nhập kho không hợp lệ.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Ghi sổ trước rồi mới xem phiếu đã bị hủy chưa: bước hủy chạy song song thì hai bên chờ nhau, không bên nào bỏ sót.
+        var first = await TryLogAsync(code, Received, cancellationToken);
         if (await db.KhoTheoDons.AnyAsync(item => item.MaDonHang == code && item.Loai == Unreceived, cancellationToken))
-            return new StockResult(false, "Phiếu nhập này đã bị hủy.");
-        if (!await TryLogAsync(code, Received, cancellationToken))
+            return await FailAsync(transaction, "Phiếu nhập này đã bị hủy.", cancellationToken);
+        if (!first)
             return new StockResult(true, "Phiếu đã được nhập kho trước đó.");
 
         var ids = request.Items.Select(line => line.ProductId).Distinct().ToList();
-        if (await db.SanPhams.CountAsync(item => ids.Contains(item.Id), cancellationToken) != ids.Count)
-            return await FailAsync(transaction, "Có sản phẩm trong phiếu không còn tồn tại.", cancellationToken);
+        if (await db.SanPhams.CountAsync(item => ids.Contains(item.Id) && item.DeletedAt == null, cancellationToken) != ids.Count)
+            return await FailAsync(transaction, "Có sản phẩm trong phiếu không còn tồn tại hoặc đã bị xóa.", cancellationToken);
 
         var now = DateTime.Now;
         foreach (var line in request.Items.OrderBy(line => line.ProductId))
         {
+            var place = await FindPlaceAsync(line, cancellationToken);
+            var added = place.InTotal ? line.Quantity : 0;
             await db.SanPhams.Where(item => item.Id == line.ProductId)
                 .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + line.Quantity)
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + added)
                         .SetProperty(item => item.NgayCapNhat, now),
                     cancellationToken);
-            await ReleaseColorAsync(line, cancellationToken);
+            await AddColorAsync(place.VariantId, line.Quantity, cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -169,13 +175,22 @@ public sealed class StockService(CatalogDbContext db, ILogger<StockService> logg
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (!await TryLogAsync(code, Unreceived, cancellationToken))
             return new StockResult(true, "Phiếu đã được hủy nhập kho trước đó.");
+        if (request.RequireReceived
+            && !await db.KhoTheoDons.AnyAsync(item => item.MaDonHang == code && item.Loai == Received, cancellationToken))
+        {
+            // Phiếu chưa từng được cộng kho: không có gì để trừ. Dòng "huy_nhap" vẫn được ghi để lần nhập đến muộn bị từ chối.
+            await transaction.CommitAsync(cancellationToken);
+            return new StockResult(true, "Phiếu chưa được nhập kho, không có gì để trừ.");
+        }
 
         var now = DateTime.Now;
         foreach (var line in request.Items.OrderBy(line => line.ProductId))
         {
-            var rows = await db.SanPhams.Where(item => item.Id == line.ProductId && item.SoLuongTon >= line.Quantity)
+            var place = await FindPlaceAsync(line, cancellationToken);
+            var taken = place.InTotal ? line.Quantity : 0;
+            var rows = await db.SanPhams.Where(item => item.Id == line.ProductId && item.SoLuongTon >= taken)
                 .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - line.Quantity)
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - taken)
                         .SetProperty(item => item.NgayCapNhat, now),
                     cancellationToken);
             if (rows == 0)
@@ -187,7 +202,10 @@ public sealed class StockService(CatalogDbContext db, ILogger<StockService> logg
                     : $"Không thể hủy phiếu: \"{product.Ten}\" chỉ còn {product.SoLuongTon} trong kho (cần trừ {line.Quantity}) vì đã bán bớt.",
                     cancellationToken);
             }
-            if (!await TakeColorAsync(line, cancellationToken))
+            if (place.VariantId is { } variantId && await db.BienTheSanPhams
+                    .Where(item => item.Id == variantId && item.SoLuongTon >= line.Quantity)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - line.Quantity), cancellationToken) == 0)
                 return await FailAsync(transaction,
                     $"Không thể hủy phiếu: sản phẩm #{line.ProductId} màu {line.Color} không còn đủ {line.Quantity} cái trong kho vì đã bán bớt.",
                     cancellationToken);
@@ -197,42 +215,32 @@ public sealed class StockService(CatalogDbContext db, ILogger<StockService> logg
         return new StockResult(true, "Đã trừ lại tồn kho của phiếu.");
     }
 
-    // Trừ tồn của màu khi hủy phiếu nhập. Màu đã bị xóa/tắt hoặc sản phẩm không chia tồn theo màu: chỉ trừ tồn sản phẩm.
-    private async Task<bool> TakeColorAsync(StockLineDto line, CancellationToken cancellationToken)
+    // Số hàng của 1 dòng được cộng/trừ ở đâu. Luật (Shared/ColorStockRules.cs): từ 2 màu đang bán thì tồn sản phẩm = tổng tồn
+    // các màu ĐANG BÁN, nên hàng của màu đang ẩn chỉ nằm ở màu đó, bật màu lại và lưu sản phẩm thì mới tính vào tổng.
+    // Màu đã bị xóa thì không còn chỗ ghi: ghi log để admin nhập lại vào màu khác nếu hàng còn bán được.
+    private async Task<(bool InTotal, long? VariantId)> FindPlaceAsync(StockLineDto line, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(line.Color))
-            return true;
-        var variants = await db.BienTheSanPhams.AsNoTracking()
-            .Where(item => item.SanPhamId == line.ProductId && item.IsActive)
-            .OrderBy(item => item.Id)
-            .ToListAsync(cancellationToken);
-        if (!ColorStockRules.IsTracked(variants.Count))
-            return true;
-        var variant = variants.FirstOrDefault(item => ColorStockRules.SameColor(item.TenBienThe, line.Color));
-        if (variant is null)
-            return true;
-        return await db.BienTheSanPhams.Where(item => item.Id == variant.Id && item.SoLuongTon >= line.Quantity)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon - line.Quantity), cancellationToken) > 0;
-    }
-
-    // Cộng tồn của màu (trả hàng hoặc nhập kho; sản phẩm có từ 2 màu đang bán). Màu đã bị xóa thì bỏ qua, tồn sản phẩm vẫn được cộng.
-    private async Task ReleaseColorAsync(StockLineDto line, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(line.Color))
-            return;
+            return (true, null);
         var variants = await db.BienTheSanPhams.AsNoTracking()
             .Where(item => item.SanPhamId == line.ProductId)
             .OrderByDescending(item => item.IsActive).ThenBy(item => item.Id)
             .ToListAsync(cancellationToken);
         if (!ColorStockRules.IsTracked(variants.Count(item => item.IsActive)))
-            return;
+            return (true, null);
         var variant = variants.FirstOrDefault(item => ColorStockRules.SameColor(item.TenBienThe, line.Color));
         if (variant is null)
-            return;
-        await db.BienTheSanPhams.Where(item => item.Id == variant.Id)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + line.Quantity), cancellationToken);
+            logger.LogWarning("Color {Color} of product {ProductId} no longer exists; {Quantity} item(s) were not counted in stock.",
+                line.Color, line.ProductId, line.Quantity);
+        return (variant is { IsActive: true }, variant?.Id);
+    }
+
+    private async Task AddColorAsync(long? variantId, int quantity, CancellationToken cancellationToken)
+    {
+        if (variantId is { } id)
+            await db.BienTheSanPhams.Where(item => item.Id == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.SoLuongTon, item => item.SoLuongTon + quantity), cancellationToken);
     }
 
     // Ghi 1 dòng vào sổ. Trùng (ma_don_hang, loai) nghĩa là thao tác này đã làm rồi: trả false.

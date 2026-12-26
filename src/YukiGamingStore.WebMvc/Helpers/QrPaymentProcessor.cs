@@ -21,7 +21,8 @@ public enum PaymentChannel { VietQr, VnPay }
 // Database per Service: bản ghi giao dịch nằm ở database riêng của PaymentService, đơn hàng ở database của OrderService
 // (đọc/ghi qua API api/orders/storefront/...), thông báo ở database của WebMvc.
 // Không còn transaction chung, nên làm theo thứ tự:
-//   1. Kiểm tra với PaymentService: có bản ghi (thiếu thì tạo), mã giao dịch chưa dùng cho đơn khác; kiểm tra số tiền.
+//   1. Kiểm tra với PaymentService: có bản ghi (thiếu thì tạo), mã giao dịch chưa dùng cho đơn khác; kiểm tra số tiền;
+//      giữ mã giao dịch cho đơn này.
 //   2. OrderService QUYẾT ĐỊNH bằng 1 câu UPDATE có điều kiện "đơn chưa hủy": ghi "đã thanh toán" và chuyển
 //      "Chờ xác nhận" -> "Đang chuẩn bị". Hủy đơn cũng khóa đúng dòng này nên hai việc không thể cùng thành công.
 //   3. Báo khách và admin, rồi ghi bản ghi giao dịch "success" ở PaymentService.
@@ -87,6 +88,18 @@ public sealed class QrPaymentProcessor(
             if (payment.Status is not ("pending" or "failed" or "success"))
                 return await RejectAsync(order, amount, transactionCode,
                     $"Không thể chuyển thanh toán từ \"{payment.Status}\" sang \"success\".", simulated, cancellationToken);
+
+            // Giữ mã giao dịch trước khi ghi đơn "đã thanh toán": 2 đơn cùng gửi một mã đúng một lúc đều qua được bước đọc
+            // ở trên, chỉ mục duy nhất của PaymentService chỉ cho 1 đơn giữ được.
+            if (payment.Status != "success")
+            {
+                var reserved = await paymentApi.ReserveTransactionAsync(payment.Id, transactionCode, cancellationToken);
+                if (!reserved.Success)
+                {
+                    logger.LogWarning("Payment {Transaction} could not be reserved for order {OrderCode}: {Message}", transactionCode, order.MaDonHang, reserved.Message);
+                    return new(QrPaymentOutcome.DuplicateTransaction, reserved.Message ?? "Mã giao dịch đã được dùng cho đơn khác.");
+                }
+            }
 
             // Bước 2: OrderService quyết định (không ghi nhận tiền cho đơn đã hủy / đã hoàn tiền).
             var now = DateTime.Now;

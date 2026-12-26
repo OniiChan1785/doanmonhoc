@@ -14,6 +14,7 @@
    Chạy (trên database THỬ, không phải database thật):
      sqlcmd -S localhost -E -C -b -v NguonDb=YukiGamingStore_Thu CartDb=YukiGamingStore_Cart -f 65001 -i db\28_tach_database_gio_hang.sql
    ===================================================================== */
+:on error exit
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
@@ -26,11 +27,13 @@ GO
 
 IF OBJECT_ID(N'dbo.gio_hangs') IS NULL
 BEGIN
+    BEGIN TRANSACTION; -- 2 bảng cùng sang hoặc không bảng nào sang
     SELECT * INTO dbo.gio_hangs FROM [$(NguonDb)].dbo.gio_hangs;
     ALTER TABLE dbo.gio_hangs ADD CONSTRAINT PK_gio_hangs PRIMARY KEY CLUSTERED (id);
 
     SELECT * INTO dbo.gio_hang_items FROM [$(NguonDb)].dbo.gio_hang_items;
     ALTER TABLE dbo.gio_hang_items ADD CONSTRAINT PK_gio_hang_items PRIMARY KEY CLUSTERED (id);
+    COMMIT TRANSACTION;
 END
 GO
 
@@ -100,6 +103,19 @@ GO
 
 USE [$(NguonDb)];
 GO
+
+-- Chỉ xóa bảng gốc khi MỌI dòng của nó đã nằm nguyên vẹn ở database mới (so theo cột của bảng gốc, vì bảng mới có thêm cột).
+IF (OBJECT_ID(N'dbo.gio_hangs', N'U') IS NOT NULL AND OBJECT_ID(N'[$(CartDb)].dbo.gio_hangs', N'U') IS NULL)
+   OR (OBJECT_ID(N'dbo.gio_hang_items', N'U') IS NOT NULL AND OBJECT_ID(N'[$(CartDb)].dbo.gio_hang_items', N'U') IS NULL)
+    THROW 50028, N'$(CartDb) thiếu bảng gio_hangs hoặc gio_hang_items. Chưa xóa gì ở $(NguonDb).', 1;
+IF OBJECT_ID(N'dbo.gio_hangs', N'U') IS NOT NULL
+    IF EXISTS (SELECT id, tai_khoan_id, session_id, created_at, updated_at FROM dbo.gio_hangs
+               EXCEPT SELECT id, tai_khoan_id, session_id, created_at, updated_at FROM [$(CartDb)].dbo.gio_hangs)
+        THROW 50028, N'Bảng gio_hangs ở $(NguonDb) có dòng chưa có (hoặc khác) ở $(CartDb). Chưa xóa gì ở $(NguonDb). Nếu $(CartDb) là database cũ còn sót thì sao lưu rồi đổi tên nó, sau đó chạy lại.', 1;
+IF OBJECT_ID(N'dbo.gio_hang_items', N'U') IS NOT NULL
+    IF EXISTS (SELECT id, gio_hang_id, san_pham_id, so_luong, gia_tai_thoi_diem, mau_sac FROM dbo.gio_hang_items
+               EXCEPT SELECT id, gio_hang_id, san_pham_id, so_luong, gia_tai_thoi_diem, mau_sac FROM [$(CartDb)].dbo.gio_hang_items)
+        THROW 50028, N'Bảng gio_hang_items ở $(NguonDb) có dòng chưa có (hoặc khác) ở $(CartDb). Chưa xóa gì ở $(NguonDb). Nếu $(CartDb) là database cũ còn sót thì sao lưu rồi đổi tên nó, sau đó chạy lại.', 1;
 
 IF OBJECT_ID(N'dbo.gio_hang_items') IS NOT NULL
     DROP TABLE dbo.gio_hang_items;   -- khóa ngoại của chính bảng này (tới gio_hangs, san_phams) bị xóa theo

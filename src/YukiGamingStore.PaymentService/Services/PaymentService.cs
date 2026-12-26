@@ -151,6 +151,34 @@ public sealed class PaymentService(PaymentDbContext db) : IPaymentService
         return Success(Map(updated), "Cập nhật trạng thái thanh toán thành công.");
     }
 
+    // Ghi mã giao dịch vào bản ghi CHƯA thành công, chưa đổi trạng thái. Hai đơn cùng gửi một mã song song thì chỉ mục
+    // duy nhất (db/31) chỉ nhận 1 đơn, nên đơn kia bị từ chối TRƯỚC khi được ghi "đã thanh toán".
+    public async Task<PaymentOperationResult> ReserveTransactionAsync(long paymentId, string? transactionCode, CancellationToken cancellationToken)
+    {
+        var code = (transactionCode ?? "").Trim();
+        if (code.Length is 0 or > 255)
+            return Failure("Mã giao dịch không hợp lệ.");
+        Task<bool> UsedElsewhereAsync() => db.ThanhToans.AsNoTracking()
+            .AnyAsync(item => item.MaGiaoDich == code && item.Id != paymentId, cancellationToken);
+        if (await UsedElsewhereAsync())
+            return Failure("Mã giao dịch đã được dùng cho đơn khác.");
+        try
+        {
+            await db.ThanhToans.Where(item => item.Id == paymentId && (item.TrangThai == "pending" || item.TrangThai == "failed"))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.MaGiaoDich, code)
+                    .SetProperty(item => item.UpdatedAt, DateTime.Now), cancellationToken);
+        }
+        catch (DbException)
+        {
+            if (await UsedElsewhereAsync())
+                return Failure("Mã giao dịch đã được dùng cho đơn khác.");
+            throw;
+        }
+        var payment = await db.ThanhToans.AsNoTracking().FirstOrDefaultAsync(item => item.Id == paymentId, cancellationToken);
+        return payment is null ? Failure("Không tìm thấy giao dịch thanh toán.") : Success(Map(payment), "Đã giữ mã giao dịch.");
+    }
+
     // Đơn bị hủy: thanh toán đang chờ -> thất bại; đã thu (online, mô phỏng) -> đã hoàn tiền.
     // Gọi lại nhiều lần không đổi gì thêm. Đồ án không nối cổng thật nên "hoàn tiền" chỉ là ghi nhận.
     public async Task<OrderPaymentResult> CancelForOrderAsync(long orderId, CancellationToken cancellationToken)

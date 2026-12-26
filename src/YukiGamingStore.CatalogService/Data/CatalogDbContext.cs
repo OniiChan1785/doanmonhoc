@@ -20,8 +20,12 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbCo
         base.OnModelCreating(modelBuilder);
         // Khớp db/31_rang_buoc_du_lieu.sql: đường dẫn (slug) không trùng nhau.
         modelBuilder.Entity<SanPham>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_san_phams_slug");
+        modelBuilder.Entity<SanPham2nd>().HasIndex(item => item.Slug).IsUnique();
         modelBuilder.Entity<DanhMuc>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_danh_mucs_slug");
         modelBuilder.Entity<ThuongHieu>().HasIndex(item => item.Slug).IsUnique().HasDatabaseName("UX_thuong_hieu_slug");
+        // Khớp db/31: 1 sản phẩm không có 2 màu trùng tên.
+        modelBuilder.Entity<BienTheSanPham>().HasIndex(item => new { item.SanPhamId, item.TenBienThe }).IsUnique()
+            .HasDatabaseName("UX_bien_the_san_pham_ten");
 
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {
@@ -39,6 +43,11 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbCo
             foreach (var foreignKey in entity.GetForeignKeys())
                 foreignKey.DeleteBehavior = DeleteBehavior.Restrict;
         }
+
+        // Xóa ảnh thì màu đang dùng ảnh đó tự bỏ liên kết (db/31). Đặt sau vòng lặp trên để không bị đổi thành Restrict.
+        modelBuilder.Entity<BienTheSanPham>().HasOne<HinhAnhSanPham>().WithMany()
+            .HasForeignKey(item => item.HinhAnhId).OnDelete(DeleteBehavior.SetNull)
+            .HasConstraintName("FK_bien_the_san_pham_hinh_anh");
     }
 
     private static string ToSnakeCase(string name)

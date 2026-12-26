@@ -2,6 +2,9 @@ param(
     [string]$Server = "localhost",
     # Kiến trúc 1 database (mặc định): database cần đồng bộ schema.
     [string]$Database = "YukiGamingStore",
+    # Thêm cả bảng/cột của 5 service vào $Database để chạy web với 1 database (như Azure).
+    # Database đã chạy kiểu này thì không tách thành 6 được nữa (phải khôi phục lại file .bak).
+    [switch]$SingleDatabase,
 
     # Kiến trúc Database per Service (6 database). Xem docs/DATABASE_PER_SERVICE.md.
     [switch]$SplitDatabases,
@@ -63,10 +66,13 @@ $splitScripts = @(
 
 # Script bổ sung chạy sau cùng: trên database chung (kiến trúc 1 database) hoặc trên TỪNG database (sau khi tách).
 # Bảng không có ở database đó thì script tự bỏ qua; chạy lại an toàn.
-$perDatabaseScripts = @("31_rang_buoc_du_lieu.sql", "32_don_huy_cho_hoan_tat.sql")
+$perDatabaseScripts = @("31_rang_buoc_du_lieu.sql", "32_don_huy_cho_hoan_tat.sql", "33_don_hang_dang_tao.sql")
 
 # Bảng mà database chung phải có khi CHƯA tách (bảng thật, không phải synonym).
 $sharedTables = @("tai_khoans", "ma_giam_gias", "thanh_toans", "gio_hangs", "san_phams", "don_hangs")
+
+# Thay cho 25..30 khi chạy web với 1 database (-SingleDatabase); phải chạy trước 31..33.
+$singleDatabaseScript = "mot-database-cho-6-service.sql"
 
 function Resolve-ScriptPath([string]$name) {
     $path = Join-Path $repositoryRoot ("db\" + $name)
@@ -92,6 +98,11 @@ function Test-Unsplit([string]$name) {
     return (Invoke-SqlScalar $query) -eq "1"
 }
 
+# Database đã thêm bảng của 5 service (-SingleDatabase): db/25 không tách được vì bảng mới tham chiếu ma_giam_gias.
+function Test-SingleDatabase([string]$name) {
+    return (Invoke-SqlScalar "SELECT CASE WHEN OBJECT_ID(N'[$name].dbo.luot_dung_ma_giam_gias', N'U') IS NULL THEN 0 ELSE 1 END") -eq "1"
+}
+
 function Invoke-SchemaUpdate([string]$database) {
     $paths = foreach ($script in $scripts) { Resolve-ScriptPath $script }
     $batchPath = Join-Path ([IO.Path]::GetTempPath()) ("yuki-schema-" + [Guid]::NewGuid().ToString("N") + ".sql")
@@ -107,7 +118,8 @@ function Invoke-SchemaUpdate([string]$database) {
         Set-Content -LiteralPath $batchPath -Value $batch -Encoding utf8
 
         Write-Host ("Applying schema updates (03..24) to " + $database + " on " + $Server)
-        & $sqlcmd.Source -S $Server -d $database -E -C -b -i $batchPath
+        # -f 65001: đọc đúng tiếng Việt trong file và trong đường dẫn; -I: bảng có chỉ mục kèm điều kiện (db/31) đòi bật khi ghi.
+        & $sqlcmd.Source -S $Server -d $database -E -C -b -I -f 65001 -i $batchPath
         if ($LASTEXITCODE -ne 0) {
             throw "Database update failed. The connection was closed without committing the transaction."
         }
@@ -117,11 +129,11 @@ function Invoke-SchemaUpdate([string]$database) {
     }
 }
 
-# Ràng buộc dữ liệu 31..32 trên một database. Gặp dữ liệu trùng/sai thì dừng, không tự sửa dữ liệu.
+# Script bổ sung 31..33 trên một database. Gặp dữ liệu trùng/sai thì dừng, không tự sửa dữ liệu.
 function Invoke-PerDatabaseScripts([string]$name) {
     foreach ($file in $perDatabaseScripts) {
         Write-Host "Running $file on $name"
-        & $sqlcmd.Source -S $Server -d $name -E -C -b -f 65001 -i (Resolve-ScriptPath $file)
+        & $sqlcmd.Source -S $Server -d $name -E -C -b -I -f 65001 -i (Resolve-ScriptPath $file)
         if ($LASTEXITCODE -ne 0) { throw "$file failed on $name. No change was kept for that script; fix the data and run again." }
     }
 }
@@ -132,6 +144,8 @@ foreach ($name in $allNames) {
     if ($name -notmatch '^[A-Za-z0-9_]+$') { throw "Invalid database name: $name" }
 }
 
+if ($SingleDatabase -and $SplitDatabases) { throw "Choose either -SingleDatabase or -SplitDatabases, not both." }
+
 # ---------------- Kiến trúc 1 database ----------------
 if (-not $SplitDatabases) {
     if (-not (Test-Database $Database)) { throw "Database $Database does not exist on $Server. Restore db\YukiGamingStore.bak first." }
@@ -140,10 +154,22 @@ if (-not $SplitDatabases) {
             "Schema 03..24 only applies to the shared database before splitting. " +
             "For the 6-database architecture run: .\scripts\Update-DatabaseSchema.ps1 -SplitDatabases")
     }
-    if ($CheckOnly) { Write-Host "$Database exists and is not split: schema 03..24 and 31..32 can be applied."; exit 0 }
+    if ($CheckOnly) { Write-Host "$Database exists and is not split: schema 03..24 and 31..33 can be applied."; exit 0 }
     Invoke-SchemaUpdate $Database
+    if ($SingleDatabase) {
+        Write-Host "Running $singleDatabaseScript on $Database"
+        & $sqlcmd.Source -S $Server -d $Database -E -C -b -I -f 65001 -i (Resolve-ScriptPath $singleDatabaseScript)
+        if ($LASTEXITCODE -ne 0) { throw "$singleDatabaseScript failed on $Database. No change was kept for that script." }
+    }
     Invoke-PerDatabaseScripts $Database
     Write-Host "Database schema updates completed."
+    if ($SingleDatabase -or (Test-SingleDatabase $Database)) {
+        Write-Host "$Database has the tables of all 6 services: point the 6 connection strings to it to run the web."
+    }
+    else {
+        Write-Warning ("$Database is NOT enough to run the web yet: kho_theo_don, luot_dung_ma_giam_gias and the new cart columns are missing. " +
+            "Next step: run this script with -SplitDatabases (6 databases, default) or with -SingleDatabase (1 database).")
+    }
     exit 0
 }
 
@@ -168,13 +194,18 @@ if (-not $webExists -and -not (Test-Database $SourceDatabase)) {
     throw "Neither $WebDatabase nor $SourceDatabase exists. Restore db\YukiGamingStore.bak as $SourceDatabase first."
 }
 
+$notSplitYet = if ($webUnsplit) { $WebDatabase } elseif (-not $webExists) { $SourceDatabase } else { "" }
+if ($notSplitYet -and (Test-SingleDatabase $notSplitYet)) {
+    throw "$notSplitYet was prepared with -SingleDatabase and cannot be split. Restore db\YukiGamingStore.bak again first."
+}
+
 if (-not $Force) {
     Write-Host ""
     Write-Host "This will CHANGE databases on $Server :" -ForegroundColor Yellow
     if (-not $webExists) { Write-Host "  - copy $SourceDatabase to $WebDatabase (BACKUP COPY_ONLY + RESTORE; $SourceDatabase is not changed)" }
     if (-not $webExists -or $webUnsplit) { Write-Host "  - apply schema 03..24 to $WebDatabase" }
     Write-Host "  - run db\25..30: create/fill the 5 service databases, REMOVE moved tables and old synonyms from $WebDatabase"
-    Write-Host "  - run db\31..32 on each of the 6 databases: add unique indexes (drop 3 old indexes they replace), CHECK constraints and don_hangs.cho_hoan_tat_huy"
+    Write-Host "  - run db\31..33 on each of the 6 databases: add unique indexes (drop 3 old indexes they replace), CHECK constraints, don_hangs.cho_hoan_tat_huy and table don_hang_dang_tao"
     $answer = Read-Host "Continue? (y/N)"
     if ($answer -notin @("y", "Y")) { Write-Host "Cancelled, nothing changed."; exit 0 }
 }
@@ -211,11 +242,11 @@ foreach ($step in $splitScripts) {
     $path = Resolve-ScriptPath $step.File
     $vars = @("NguonDb=$WebDatabase") + (& $step.Vars)
     Write-Host ("Running " + $step.File + " (" + ($vars -join ", ") + ")")
-    & $sqlcmd.Source -S $Server -E -C -b -f 65001 -v @vars -i $path
+    & $sqlcmd.Source -S $Server -E -C -b -I -f 65001 -v @vars -i $path
     if ($LASTEXITCODE -ne 0) { throw "$($step.File) failed. Fix the error and run this script again (each step is safe to re-run)." }
 }
 
-# 3b. Ràng buộc dữ liệu 31..32 trên từng database.
+# 3b. Script bổ sung 31..33 trên từng database.
 foreach ($name in $targets) { Invoke-PerDatabaseScripts $name }
 
 # 4. Kiểm tra kết quả: mỗi bảng chính nằm ở đúng database của service sở hữu.

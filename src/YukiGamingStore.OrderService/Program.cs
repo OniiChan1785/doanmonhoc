@@ -6,6 +6,10 @@ using YukiGamingStore.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// File cấu hình cá nhân, không commit vào git (xem .gitignore: appsettings.*.local.json).
+builder.Configuration.AddJsonFile(
+    $"appsettings.{builder.Environment.EnvironmentName}.local.json", optional: true, reloadOnChange: true);
+
 builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddProblemDetails();
